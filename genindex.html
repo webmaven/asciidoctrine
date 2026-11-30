@@ -44,6 +44,7 @@
 <li class="toctree-l1"><a class="reference internal" href="architecture.html">Architecture &amp; Design</a></li>
 <li class="toctree-l1"><a class="reference internal" href="how-to-custom-renderer.html">How-to: Custom ASG Renderer Tutorial</a></li>
 <li class="toctree-l1"><a class="reference internal" href="feature-matrix.html">AsciiDoc Feature Matrix</a></li>
+<li class="toctree-l1"><a class="reference internal" href="benchmarking.html">Benchmarking AsciiDoctrine</a></li>
 <li class="toctree-l1"><a class="reference internal" href="contributing.html">Contributor’s Guide</a></li>
 <li class="toctree-l1"><a class="reference internal" href="changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="apidocs/index.html">API Reference</a></li>
@@ -116,23 +117,47 @@
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.preprocessor.html#asciidoctrine.preprocessor.ConditionalStack.__bool__">__bool__() (asciidoctrine.preprocessor.ConditionalStack method)</a>
 </li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._FastItem.__eq__">__eq__() (asciidoctrine.lark_parser._FastItem method)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._FastItem.__hash__">__hash__() (asciidoctrine.lark_parser._FastItem method)</a>
+</li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.nodes.html#asciidoctrine.nodes.ChildCollection.__len__">__len__() (asciidoctrine.nodes.ChildCollection method)</a>
 </li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._EarleyState.__slots__">__slots__ (asciidoctrine.lark_parser._EarleyState attribute)</a>
+
+      <ul>
+        <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._FastItem.__slots__">(asciidoctrine.lark_parser._FastItem attribute)</a>
+</li>
+      </ul></li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser.AsciiDocSyntaxError.__str__">__str__() (asciidoctrine.lark_parser.AsciiDocSyntaxError method)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.html#asciidoctrine.__version__">__version__ (in module asciidoctrine)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.docutils_backend.html#asciidoctrine.docutils_backend.DocutilsRenderer._append_attribution">_append_attribution() (asciidoctrine.docutils_backend.DocutilsRenderer method)</a>
 </li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._BLOCK_DROP_INLINE_TERMINALS">_BLOCK_DROP_INLINE_TERMINALS (in module asciidoctrine.lark_parser)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._build_block_grammar">_build_block_grammar() (in module asciidoctrine.lark_parser)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._build_inline_grammar">_build_inline_grammar() (in module asciidoctrine.lark_parser)</a>
+</li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._cached_parse_to_ast">_cached_parse_to_ast() (in module asciidoctrine.lark_parser)</a>
 </li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._check_earley_capabilities">_check_earley_capabilities() (in module asciidoctrine.lark_parser)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._check_unclosed_inline_footnote">_check_unclosed_inline_footnote() (in module asciidoctrine.lark_parser)</a>
+</li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._DOCUMENT_PARSERS">_DOCUMENT_PARSERS (in module asciidoctrine.lark_parser)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._EarleyState">_EarleyState (class in asciidoctrine.lark_parser)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.preprocessor.html#asciidoctrine.preprocessor.Preprocessor._evaluate_condition">_evaluate_condition() (asciidoctrine.preprocessor.Preprocessor method)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.preprocessor.html#asciidoctrine.preprocessor.Preprocessor._evaluate_ifeval_condition">_evaluate_ifeval_condition() (asciidoctrine.preprocessor.Preprocessor method)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.resolver.html#asciidoctrine.resolver.ASGResolver._extract_inline_text">_extract_inline_text() (asciidoctrine.resolver.ASGResolver method)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._FastItem">_FastItem (class in asciidoctrine.lark_parser)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser.AsciiDocTransformer._finalize_document_blocks">_finalize_document_blocks() (asciidoctrine.lark_parser.AsciiDocTransformer method)</a>
 </li>
@@ -150,19 +175,29 @@
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.preprocessor.html#asciidoctrine.preprocessor.Preprocessor._handle_include_directive">_handle_include_directive() (asciidoctrine.preprocessor.Preprocessor method)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._INLINE_FAST_PATH_STOP_CHARS">_INLINE_FAST_PATH_STOP_CHARS (in module asciidoctrine.lark_parser)</a>
+</li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._INLINE_PARSERS">_INLINE_PARSERS (in module asciidoctrine.lark_parser)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._INLINE_TRIGGER_RE">_INLINE_TRIGGER_RE (in module asciidoctrine.lark_parser)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._FastItem._key">_key (asciidoctrine.lark_parser._FastItem attribute)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser.AsciiDocTransformer._nest_sections">_nest_sections() (asciidoctrine.lark_parser.AsciiDocTransformer method)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser.AsciiDocTransformer._NEWLINE">_NEWLINE() (asciidoctrine.lark_parser.AsciiDocTransformer method)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.loader.html#asciidoctrine.loader.MemoryLoader._normalize_posix_path">_normalize_posix_path() (asciidoctrine.loader.MemoryLoader static method)</a>
 </li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._optimize_earley_parser">_optimize_earley_parser() (in module asciidoctrine.lark_parser)</a>
+</li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.preprocessor.html#asciidoctrine.preprocessor.Preprocessor._parse_attributes">_parse_attributes() (asciidoctrine.preprocessor.Preprocessor method)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.preprocessor.html#asciidoctrine.preprocessor.Preprocessor._parse_ifeval_operand">_parse_ifeval_operand() (asciidoctrine.preprocessor.Preprocessor method)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser.AsciiDocTransformer._parse_raw_inline_token">_parse_raw_inline_token() (asciidoctrine.lark_parser.AsciiDocTransformer method)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._parse_to_ast_impl">_parse_to_ast_impl() (in module asciidoctrine.lark_parser)</a>
 </li>
@@ -170,9 +205,13 @@
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.preprocessor.html#asciidoctrine.preprocessor.Preprocessor._record_line">_record_line() (asciidoctrine.preprocessor.Preprocessor method)</a>
 </li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._regex_first_chars">_regex_first_chars() (in module asciidoctrine.lark_parser)</a>
+</li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.resolver.html#asciidoctrine.resolver.ASGResolver._resolve_docinfo_files">_resolve_docinfo_files() (asciidoctrine.resolver.ASGResolver method)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser.AsciiDocTransformer._set_location_from_meta">_set_location_from_meta() (asciidoctrine.lark_parser.AsciiDocTransformer method)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._shift_node_locations">_shift_node_locations() (in module asciidoctrine.lark_parser)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.nodes.html#asciidoctrine.nodes.Attributes._should_serialize_attributes">_should_serialize_attributes (asciidoctrine.nodes.Attributes attribute)</a>
 
@@ -189,6 +228,8 @@
       <li><a href="apidocs/asciidoctrine/asciidoctrine.nodes.html#asciidoctrine.nodes.Node._source_text">_source_text (asciidoctrine.nodes.Node attribute)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.preprocessor.html#asciidoctrine.preprocessor.Preprocessor._split_ifeval_expression">_split_ifeval_expression() (asciidoctrine.preprocessor.Preprocessor method)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._FastItem._state">_state (asciidoctrine.lark_parser._FastItem attribute)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._TERMINAL_NAMES">_TERMINAL_NAMES (in module asciidoctrine.lark_parser)</a>
 </li>
@@ -215,6 +256,8 @@
       <li><a href="apidocs/asciidoctrine/asciidoctrine.preprocessor.html#asciidoctrine.preprocessor.ConditionalFrame.active">active (asciidoctrine.preprocessor.ConditionalFrame attribute)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.nodes.html#asciidoctrine.nodes.Admonition">Admonition (class in asciidoctrine.nodes)</a>
+</li>
+      <li><a href="apidocs/asciidoctrine/asciidoctrine.lark_parser.html#asciidoctrine.lark_parser._FastItem.advance">advance() (asciidoctrine.lark_parser._FastItem method)</a>
 </li>
       <li><a href="apidocs/asciidoctrine/asciidoctrine.columns.html#asciidoctrine.columns.ALIGN_MAP">ALIGN_MAP (in module asciidoctrine.columns)</a>
 </li>

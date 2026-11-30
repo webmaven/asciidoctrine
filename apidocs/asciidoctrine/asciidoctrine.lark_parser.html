@@ -47,6 +47,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../architecture.html">Architecture &amp; Design</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../how-to-custom-renderer.html">How-to: Custom ASG Renderer Tutorial</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../feature-matrix.html">AsciiDoc Feature Matrix</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../benchmarking.html">Benchmarking AsciiDoctrine</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../contributing.html">Contributor’s Guide</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../changelog.html">Changelog</a></li>
 <li class="toctree-l1 current"><a class="reference internal" href="../index.html">API Reference</a><ul class="current">
@@ -115,6 +116,12 @@ that Lark’s permissive Earley parser falls back on (e.g. malformed paragraphs 
 <tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.PermissiveSyntaxWarningAuditor" title="asciidoctrine.lark_parser.PermissiveSyntaxWarningAuditor"><code class="xref py py-obj docutils literal notranslate"><span class="pre">PermissiveSyntaxWarningAuditor</span></code></a></p></td>
 <td><p>Emit diagnostics for recoverable syntax that strict mode rejects.</p></td>
 </tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._EarleyState" title="asciidoctrine.lark_parser._EarleyState"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_EarleyState</span></code></a></p></td>
+<td><p>Precomputed static metadata for an Earley (rule, ptr) state.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._FastItem" title="asciidoctrine.lark_parser._FastItem"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_FastItem</span></code></a></p></td>
+<td><p>Lightweight Earley Item using precomputed state and an integer identity key.</p></td>
+</tr>
 </tbody>
 </table>
 </section>
@@ -122,6 +129,18 @@ that Lark’s permissive Earley parser falls back on (e.g. malformed paragraphs 
 <h3>Functions<a class="headerlink" href="#functions" title="Link to this heading"></a></h3>
 <table class="autosummary longtable docutils align-left">
 <tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._build_block_grammar" title="asciidoctrine.lark_parser._build_block_grammar"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_build_block_grammar</span></code></a></p></td>
+<td><p>Derives the Pass-1 block-only Earley grammar from grammar.lark.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._build_inline_grammar" title="asciidoctrine.lark_parser._build_inline_grammar"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_build_inline_grammar</span></code></a></p></td>
+<td><p>Derives the Pass-2 inline-only Earley grammar from grammar.lark.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._shift_node_locations" title="asciidoctrine.lark_parser._shift_node_locations"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_shift_node_locations</span></code></a></p></td>
+<td><p>Shifts inline AST node locations from 1-based line-local coords to document coords.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._check_unclosed_inline_footnote" title="asciidoctrine.lark_parser._check_unclosed_inline_footnote"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_check_unclosed_inline_footnote</span></code></a></p></td>
+<td><p>Raises a descriptive AsciiDocSyntaxError if an unclosed inline footnote exists.</p></td>
+</tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._format_expected_terminals" title="asciidoctrine.lark_parser._format_expected_terminals"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_format_expected_terminals</span></code></a></p></td>
 <td><p>Formats expected tokens from Lark’s UnexpectedInput into human-readable descriptions.</p></td>
 </tr>
@@ -167,15 +186,24 @@ that Lark’s permissive Earley parser falls back on (e.g. malformed paragraphs 
 <tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.clear_parser_cache" title="asciidoctrine.lark_parser.clear_parser_cache"><code class="xref py py-obj docutils literal notranslate"><span class="pre">clear_parser_cache</span></code></a></p></td>
 <td><p>Clears all cached compiled Lark parser instances.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.get_document_parser" title="asciidoctrine.lark_parser.get_document_parser"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_document_parser</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._regex_first_chars" title="asciidoctrine.lark_parser._regex_first_chars"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_regex_first_chars</span></code></a></p></td>
+<td><p>Conservative FIRST1 character set for a regex. None means any/unknown.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._check_earley_capabilities" title="asciidoctrine.lark_parser._check_earley_capabilities"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_check_earley_capabilities</span></code></a></p></td>
+<td><p>Verify private Lark Earley internals match expected contracts.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._optimize_earley_parser" title="asciidoctrine.lark_parser._optimize_earley_parser"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_optimize_earley_parser</span></code></a></p></td>
+<td><p>Apply lossless prediction memoization, originator indexing, and precomputed states.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.get_document_parser" title="asciidoctrine.lark_parser.get_document_parser"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_document_parser</span></code></a></p></td>
 <td><p>Returns a cached compiled Lark Earley parser for document parsing.
 Recompiles only when grammar path, file modification timestamp, or custom URI schemes change.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.get_inline_parser" title="asciidoctrine.lark_parser.get_inline_parser"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_inline_parser</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.get_inline_parser" title="asciidoctrine.lark_parser.get_inline_parser"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_inline_parser</span></code></a></p></td>
 <td><p>Returns a cached compiled Lark Earley parser for inline formatting parsing.
-Recompiles only when grammar path or file modification timestamp changes.</p></td>
+Recompiles only when grammar path, file modification timestamp, or custom URI schemes change.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.parse_inlines" title="asciidoctrine.lark_parser.parse_inlines"><code class="xref py py-obj docutils literal notranslate"><span class="pre">parse_inlines</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.parse_inlines" title="asciidoctrine.lark_parser.parse_inlines"><code class="xref py py-obj docutils literal notranslate"><span class="pre">parse_inlines</span></code></a></p></td>
 <td><p>Parses a string containing only inline formatting directly into a list of AST inline nodes.</p></td>
 </tr>
 </tbody>
@@ -185,31 +213,40 @@ Recompiles only when grammar path or file modification timestamp changes.</p></t
 <h3>Data<a class="headerlink" href="#data" title="Link to this heading"></a></h3>
 <table class="autosummary longtable docutils align-left">
 <tbody>
-<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._TERMINAL_NAMES" title="asciidoctrine.lark_parser._TERMINAL_NAMES"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_TERMINAL_NAMES</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._INLINE_FAST_PATH_STOP_CHARS" title="asciidoctrine.lark_parser._INLINE_FAST_PATH_STOP_CHARS"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_INLINE_FAST_PATH_STOP_CHARS</span></code></a></p></td>
 <td></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.Children" title="asciidoctrine.lark_parser.Children"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Children</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._INLINE_TRIGGER_RE" title="asciidoctrine.lark_parser._INLINE_TRIGGER_RE"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_INLINE_TRIGGER_RE</span></code></a></p></td>
 <td></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.Transformed" title="asciidoctrine.lark_parser.Transformed"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Transformed</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._BLOCK_DROP_INLINE_TERMINALS" title="asciidoctrine.lark_parser._BLOCK_DROP_INLINE_TERMINALS"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_BLOCK_DROP_INLINE_TERMINALS</span></code></a></p></td>
 <td></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.DEFAULT_GRAMMAR" title="asciidoctrine.lark_parser.DEFAULT_GRAMMAR"><code class="xref py py-obj docutils literal notranslate"><span class="pre">DEFAULT_GRAMMAR</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._TERMINAL_NAMES" title="asciidoctrine.lark_parser._TERMINAL_NAMES"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_TERMINAL_NAMES</span></code></a></p></td>
 <td></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.DEFAULT_AUTHORITY_SCHEMES" title="asciidoctrine.lark_parser.DEFAULT_AUTHORITY_SCHEMES"><code class="xref py py-obj docutils literal notranslate"><span class="pre">DEFAULT_AUTHORITY_SCHEMES</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.Children" title="asciidoctrine.lark_parser.Children"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Children</span></code></a></p></td>
 <td></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.DEFAULT_OPAQUE_SCHEMES" title="asciidoctrine.lark_parser.DEFAULT_OPAQUE_SCHEMES"><code class="xref py py-obj docutils literal notranslate"><span class="pre">DEFAULT_OPAQUE_SCHEMES</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.Transformed" title="asciidoctrine.lark_parser.Transformed"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Transformed</span></code></a></p></td>
 <td></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.RESERVED_SCHEMES_BLACKLIST" title="asciidoctrine.lark_parser.RESERVED_SCHEMES_BLACKLIST"><code class="xref py py-obj docutils literal notranslate"><span class="pre">RESERVED_SCHEMES_BLACKLIST</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.DEFAULT_GRAMMAR" title="asciidoctrine.lark_parser.DEFAULT_GRAMMAR"><code class="xref py py-obj docutils literal notranslate"><span class="pre">DEFAULT_GRAMMAR</span></code></a></p></td>
 <td></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._DOCUMENT_PARSERS" title="asciidoctrine.lark_parser._DOCUMENT_PARSERS"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_DOCUMENT_PARSERS</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.DEFAULT_AUTHORITY_SCHEMES" title="asciidoctrine.lark_parser.DEFAULT_AUTHORITY_SCHEMES"><code class="xref py py-obj docutils literal notranslate"><span class="pre">DEFAULT_AUTHORITY_SCHEMES</span></code></a></p></td>
 <td></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._INLINE_PARSERS" title="asciidoctrine.lark_parser._INLINE_PARSERS"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_INLINE_PARSERS</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.DEFAULT_OPAQUE_SCHEMES" title="asciidoctrine.lark_parser.DEFAULT_OPAQUE_SCHEMES"><code class="xref py py-obj docutils literal notranslate"><span class="pre">DEFAULT_OPAQUE_SCHEMES</span></code></a></p></td>
+<td></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser.RESERVED_SCHEMES_BLACKLIST" title="asciidoctrine.lark_parser.RESERVED_SCHEMES_BLACKLIST"><code class="xref py py-obj docutils literal notranslate"><span class="pre">RESERVED_SCHEMES_BLACKLIST</span></code></a></p></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._DOCUMENT_PARSERS" title="asciidoctrine.lark_parser._DOCUMENT_PARSERS"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_DOCUMENT_PARSERS</span></code></a></p></td>
+<td></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#asciidoctrine.lark_parser._INLINE_PARSERS" title="asciidoctrine.lark_parser._INLINE_PARSERS"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_INLINE_PARSERS</span></code></a></p></td>
 <td></td>
 </tr>
 </tbody>
@@ -217,6 +254,45 @@ Recompiles only when grammar path or file modification timestamp changes.</p></t
 </section>
 <section id="api">
 <h3>API<a class="headerlink" href="#api" title="Link to this heading"></a></h3>
+<dl class="py data">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._INLINE_FAST_PATH_STOP_CHARS">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_INLINE_FAST_PATH_STOP_CHARS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'frozenset(...)'</span></span><a class="headerlink" href="#asciidoctrine.lark_parser._INLINE_FAST_PATH_STOP_CHARS" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._INLINE_TRIGGER_RE">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_INLINE_TRIGGER_RE</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'compile(...)'</span></span><a class="headerlink" href="#asciidoctrine.lark_parser._INLINE_TRIGGER_RE" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._BLOCK_DROP_INLINE_TERMINALS">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_BLOCK_DROP_INLINE_TERMINALS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'frozenset(...)'</span></span><a class="headerlink" href="#asciidoctrine.lark_parser._BLOCK_DROP_INLINE_TERMINALS" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._build_block_grammar">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_build_block_grammar</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">full_grammar</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._build_block_grammar" title="Link to this definition"></a></dt>
+<dd><p>Derives the Pass-1 block-only Earley grammar from grammar.lark.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._build_inline_grammar">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_build_inline_grammar</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">full_grammar</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._build_inline_grammar" title="Link to this definition"></a></dt>
+<dd><p>Derives the Pass-2 inline-only Earley grammar from grammar.lark.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._shift_node_locations">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_shift_node_locations</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">node</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="asciidoctrine.nodes.html#asciidoctrine.nodes.Node" title="asciidoctrine.nodes.Node"><span class="pre">asciidoctrine.nodes.Node</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">line_off</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">col_off</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._shift_node_locations" title="Link to this definition"></a></dt>
+<dd><p>Shifts inline AST node locations from 1-based line-local coords to document coords.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._check_unclosed_inline_footnote">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_check_unclosed_inline_footnote</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">processed_source</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">line_map</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">orig_exc</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Exception</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._check_unclosed_inline_footnote" title="Link to this definition"></a></dt>
+<dd><p>Raises a descriptive AsciiDocSyntaxError if an unclosed inline footnote exists.</p>
+</dd></dl>
+
 <dl class="py exception">
 <dt class="sig sig-object py" id="asciidoctrine.lark_parser.AsciiDocSyntaxError">
 <span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">AsciiDocSyntaxError</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">message</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">line</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">column</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filepath</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#asciidoctrine.lark_parser.AsciiDocSyntaxError" title="Link to this definition"></a></dt>
@@ -254,7 +330,7 @@ Recompiles only when grammar path or file modification timestamp changes.</p></t
 
 <dl class="py class">
 <dt class="sig sig-object py" id="asciidoctrine.lark_parser.AsciiDocTransformer">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">AsciiDocTransformer</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">strict</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#asciidoctrine.lark_parser.AsciiDocTransformer" title="Link to this definition"></a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">AsciiDocTransformer</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">strict</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">grammar_file</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extra_authority_schemes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extra_opaque_schemes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#asciidoctrine.lark_parser.AsciiDocTransformer" title="Link to this definition"></a></dt>
 <dd><p>Bases: <code class="xref py py-obj docutils literal notranslate"><span class="pre">asciidoctrine.transformers.block_transformer.BlockTransformer</span></code>, <code class="xref py py-obj docutils literal notranslate"><span class="pre">asciidoctrine.transformers.inline_transformer.InlineTransformer</span></code>, <code class="xref py py-obj docutils literal notranslate"><span class="pre">lark.Transformer</span></code>[<code class="xref py py-obj docutils literal notranslate"><span class="pre">lark.Token</span></code>, <a class="reference internal" href="#asciidoctrine.lark_parser.Transformed" title="asciidoctrine.lark_parser.Transformed"><code class="xref py py-obj docutils literal notranslate"><span class="pre">asciidoctrine.lark_parser.Transformed</span></code></a>]</p>
 <p>Transforms the Lark parse tree (CST) into a structured AST.
 Inherits from BlockTransformer and InlineTransformer for modularity.</p>
@@ -267,6 +343,11 @@ Inherits from BlockTransformer and InlineTransformer for modularity.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="asciidoctrine.lark_parser.AsciiDocTransformer.REVISION_REGEX">
 <span class="sig-name descname"><span class="pre">REVISION_REGEX</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'compile(...)'</span></span><a class="headerlink" href="#asciidoctrine.lark_parser.AsciiDocTransformer.REVISION_REGEX" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser.AsciiDocTransformer._parse_raw_inline_token">
+<span class="sig-name descname"><span class="pre">_parse_raw_inline_token</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tok</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">lark.Token</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="asciidoctrine.nodes.html#asciidoctrine.nodes.Node" title="asciidoctrine.nodes.Node"><span class="pre">asciidoctrine.nodes.Node</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser.AsciiDocTransformer._parse_raw_inline_token" title="Link to this definition"></a></dt>
 <dd></dd></dl>
 
 <dl class="py method">
@@ -647,13 +728,81 @@ nodes no longer preserve this intent clearly.</p>
 
 <dl class="py data">
 <dt class="sig sig-object py" id="asciidoctrine.lark_parser._INLINE_PARSERS">
-<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_INLINE_PARSERS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">float</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">lark.Lark</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#asciidoctrine.lark_parser._INLINE_PARSERS" title="Link to this definition"></a></dt>
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_INLINE_PARSERS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">float</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">lark.Lark</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#asciidoctrine.lark_parser._INLINE_PARSERS" title="Link to this definition"></a></dt>
 <dd></dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="asciidoctrine.lark_parser.clear_parser_cache">
 <span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">clear_parser_cache</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser.clear_parser_cache" title="Link to this definition"></a></dt>
 <dd><p>Clears all cached compiled Lark parser instances.</p>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._EarleyState">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_EarleyState</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sid</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rule</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ptr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">terminals</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">non_terminals</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sym_to_id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">Any</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">next_sym_id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#asciidoctrine.lark_parser._EarleyState" title="Link to this definition"></a></dt>
+<dd><p>Precomputed static metadata for an Earley (rule, ptr) state.</p>
+<p class="rubric">Initialization</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._EarleyState.__slots__">
+<span class="sig-name descname"><span class="pre">__slots__</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('sid_shifted',</span> <span class="pre">'rule',</span> <span class="pre">'ptr',</span> <span class="pre">'is_complete',</span> <span class="pre">'s',</span> <span class="pre">'s_sid',</span> <span class="pre">'expect',</span> <span class="pre">'expect_sid',</span> <span class="pre">'origin',</span> <span class="pre">'origi...</span></span><a class="headerlink" href="#asciidoctrine.lark_parser._EarleyState.__slots__" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._FastItem">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_FastItem</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rule</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ptr</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#asciidoctrine.lark_parser._FastItem" title="Link to this definition"></a></dt>
+<dd><p>Bases: <code class="xref py py-obj docutils literal notranslate"><span class="pre">lark.parsers.earley_common.Item</span></code></p>
+<p>Lightweight Earley Item using precomputed state and an integer identity key.</p>
+<p class="rubric">Initialization</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._FastItem.__slots__">
+<span class="sig-name descname"><span class="pre">__slots__</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('_state',</span> <span class="pre">'_key')</span></span><a class="headerlink" href="#asciidoctrine.lark_parser._FastItem.__slots__" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._FastItem._state">
+<span class="sig-name descname"><span class="pre">_state</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#asciidoctrine.lark_parser._EarleyState" title="asciidoctrine.lark_parser._EarleyState"><span class="pre">asciidoctrine.lark_parser._EarleyState</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#asciidoctrine.lark_parser._FastItem._state" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._FastItem._key">
+<span class="sig-name descname"><span class="pre">_key</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#asciidoctrine.lark_parser._FastItem._key" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._FastItem.advance">
+<span class="sig-name descname"><span class="pre">advance</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#asciidoctrine.lark_parser._FastItem" title="asciidoctrine.lark_parser._FastItem"><span class="pre">asciidoctrine.lark_parser._FastItem</span></a></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._FastItem.advance" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._FastItem.__eq__">
+<span class="sig-name descname"><span class="pre">__eq__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">other</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">object</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bool</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._FastItem.__eq__" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._FastItem.__hash__">
+<span class="sig-name descname"><span class="pre">__hash__</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._FastItem.__hash__" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._regex_first_chars">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_regex_first_chars</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pattern</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">flags</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">frozenset</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._regex_first_chars" title="Link to this definition"></a></dt>
+<dd><p>Conservative FIRST1 character set for a regex. None means any/unknown.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._check_earley_capabilities">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_check_earley_capabilities</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">parser_impl</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._check_earley_capabilities" title="Link to this definition"></a></dt>
+<dd><p>Verify private Lark Earley internals match expected contracts.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="asciidoctrine.lark_parser._optimize_earley_parser">
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">_optimize_earley_parser</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">lark_parser</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">lark.Lark</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser._optimize_earley_parser" title="Link to this definition"></a></dt>
+<dd><p>Apply lossless prediction memoization, originator indexing, and precomputed states.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -665,9 +814,9 @@ Recompiles only when grammar path, file modification timestamp, or custom URI sc
 
 <dl class="py function">
 <dt class="sig sig-object py" id="asciidoctrine.lark_parser.get_inline_parser">
-<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">get_inline_parser</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grammar_file</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">DEFAULT_GRAMMAR</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">lark.Lark</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser.get_inline_parser" title="Link to this definition"></a></dt>
+<span class="sig-prename descclassname"><span class="pre">asciidoctrine.lark_parser.</span></span><span class="sig-name descname"><span class="pre">get_inline_parser</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grammar_file</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">DEFAULT_GRAMMAR</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extra_authority_schemes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extra_opaque_schemes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">lark.Lark</span></span></span><a class="headerlink" href="#asciidoctrine.lark_parser.get_inline_parser" title="Link to this definition"></a></dt>
 <dd><p>Returns a cached compiled Lark Earley parser for inline formatting parsing.
-Recompiles only when grammar path or file modification timestamp changes.</p>
+Recompiles only when grammar path, file modification timestamp, or custom URI schemes change.</p>
 </dd></dl>
 
 <dl class="py function">

@@ -21,7 +21,7 @@
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
     <link rel="next" title="Changelog" href="changelog.html" />
-    <link rel="prev" title="AsciiDoc Feature Matrix" href="feature-matrix.html" /> 
+    <link rel="prev" title="Benchmarking AsciiDoctrine" href="benchmarking.html" /> 
 </head>
 
 <body class="wy-body-for-nav"> 
@@ -47,12 +47,13 @@
 <li class="toctree-l1"><a class="reference internal" href="architecture.html">Architecture &amp; Design</a></li>
 <li class="toctree-l1"><a class="reference internal" href="how-to-custom-renderer.html">How-to: Custom ASG Renderer Tutorial</a></li>
 <li class="toctree-l1"><a class="reference internal" href="feature-matrix.html">AsciiDoc Feature Matrix</a></li>
+<li class="toctree-l1"><a class="reference internal" href="benchmarking.html">Benchmarking AsciiDoctrine</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Contributor’s Guide</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="#id2">Local Development Setup</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#id3">Testing Protocols &amp; Workflow Tiers</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#id4">Tier 1: Rapid Development Loop (Fast / Focused)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#id5">Tier 2: Pre-Commit Check (Core Unit<br/> Local TCK Suite)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#id6">Tier 3: Pre-Release Conformance Check (Full Suite<br/> Doctests<br/> Upstream TCK)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#id5">Tier 2: Pre-Commit Check (Core Unit + Local TCK Suite)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#id6">Tier 3: Pre-Release Conformance Check (Full Suite + Doctests + Upstream TCK)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#id7">Standard and Draft TCK Paths</a></li>
 </ul>
 </li>
@@ -92,10 +93,8 @@
           <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
            <div itemprop="articleBody">
              
-  <section class="level-0" id="id1">
+  <section id="id1">
 <h1>Contributor’s Guide<a class="headerlink" href="#id1" title="Link to this heading"></a></h1>
-<p>Michael R. Bernstein <a class="reference external" href="mailto:zopemaven&#37;&#52;&#48;gmail&#46;com">zopemaven<span>&#64;</span>gmail<span>&#46;</span>com</a></p>
-<p>v0.2.0a8</p>
 <p>Welcome to the <strong>AsciiDoctrine</strong> developer community! This guide outlines the development environment setup, testing protocols, code quality standards, and package release verification checklist.</p>
 <hr class="docutils" />
 <section class="level-1" id="id2">
@@ -130,7 +129,7 @@
 </div>
 </section>
 <section class="level-2" id="id5">
-<h3>Tier 2: Pre-Commit Check (Core Unit<br/> Local TCK Suite)<a class="headerlink" href="#id5" title="Link to this heading"></a></h3>
+<h3>Tier 2: Pre-Commit Check (Core Unit + Local TCK Suite)<a class="headerlink" href="#id5" title="Link to this heading"></a></h3>
 <p>Use before committing code. Runs unit tests and the native Python local TCK harness (<code class="docutils literal notranslate"><span class="pre">tests/test_local_tck.py</span></code>):</p>
 <div class="bash highlight-default notranslate"><div class="highlight"><pre><span></span><span class="c1"># Run all stable tests quietly</span>
 <span class="n">pytest</span> <span class="o">-</span><span class="n">k</span> <span class="s2">"not functional"</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">tb</span><span class="o">=</span><span class="n">short</span>
@@ -138,7 +137,7 @@
 </div>
 </section>
 <section class="level-2" id="id6">
-<h3>Tier 3: Pre-Release Conformance Check (Full Suite<br/> Doctests<br/> Upstream TCK)<a class="headerlink" href="#id6" title="Link to this heading"></a></h3>
+<h3>Tier 3: Pre-Release Conformance Check (Full Suite + Doctests + Upstream TCK)<a class="headerlink" href="#id6" title="Link to this heading"></a></h3>
 <p>Use before tagging releases or pushing release branches:</p>
 <div class="bash highlight-default notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1. Full Pytest suite including all 244 real-world doctests</span>
 <span class="n">RUN_DOCTESTS</span><span class="o">=</span><span class="mi">1</span> <span class="n">pytest</span> <span class="o">-</span><span class="n">k</span> <span class="s2">"not functional"</span> <span class="o">-</span><span class="n">q</span>
@@ -240,7 +239,7 @@
            </div>
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
-        <a href="feature-matrix.html" class="btn btn-neutral float-left" title="AsciiDoc Feature Matrix" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="benchmarking.html" class="btn btn-neutral float-left" title="Benchmarking AsciiDoctrine" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
         <a href="changelog.html" class="btn btn-neutral float-right" title="Changelog" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
     </div>
 
