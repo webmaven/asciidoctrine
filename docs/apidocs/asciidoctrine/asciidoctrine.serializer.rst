@@ -98,13 +98,6 @@ API
       .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_heading
          :parser: sphinx_asciidoctrine.parser
 
-   .. py:attribute:: visit_discreteheading
-      :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_discreteheading
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_discreteheading
-         :parser: sphinx_asciidoctrine.parser
-
    .. py:method:: visit_title(node: asciidoctrine.nodes.Node) -> None
       :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_title
 
@@ -189,24 +182,10 @@ API
       .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_listitem
          :parser: sphinx_asciidoctrine.parser
 
-   .. py:attribute:: visit_list_item
-      :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_list_item
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_list_item
-         :parser: sphinx_asciidoctrine.parser
-
    .. py:method:: visit_calloutlist(node: asciidoctrine.nodes.Node) -> None
       :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_calloutlist
 
       .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_calloutlist
-         :parser: sphinx_asciidoctrine.parser
-
-   .. py:attribute:: visit_callout_list
-      :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_callout_list
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_callout_list
          :parser: sphinx_asciidoctrine.parser
 
    .. py:method:: visit_calloutlistitem(node: asciidoctrine.nodes.Node) -> None
@@ -215,24 +194,10 @@ API
       .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_calloutlistitem
          :parser: sphinx_asciidoctrine.parser
 
-   .. py:attribute:: visit_callout_list_item
-      :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_callout_list_item
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_callout_list_item
-         :parser: sphinx_asciidoctrine.parser
-
    .. py:method:: visit_descriptionlist(node: asciidoctrine.nodes.Node) -> None
       :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_descriptionlist
 
       .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_descriptionlist
-         :parser: sphinx_asciidoctrine.parser
-
-   .. py:attribute:: visit_description_list
-      :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_description_list
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_description_list
          :parser: sphinx_asciidoctrine.parser
 
    .. py:method:: visit_descriptionlistitem(node: asciidoctrine.nodes.Node) -> None
@@ -241,24 +206,10 @@ API
       .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_descriptionlistitem
          :parser: sphinx_asciidoctrine.parser
 
-   .. py:attribute:: visit_description_list_item
-      :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_description_list_item
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_description_list_item
-         :parser: sphinx_asciidoctrine.parser
-
    .. py:method:: visit_descriptionlistterm(node: asciidoctrine.nodes.Node) -> None
       :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_descriptionlistterm
 
       .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_descriptionlistterm
-         :parser: sphinx_asciidoctrine.parser
-
-   .. py:attribute:: visit_description_list_term
-      :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_description_list_term
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_description_list_term
          :parser: sphinx_asciidoctrine.parser
 
    .. py:method:: visit_table(node: asciidoctrine.nodes.Node) -> None
@@ -415,12 +366,6 @@ API
       :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_docinfo
 
       .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.visit_docinfo
-         :parser: sphinx_asciidoctrine.parser
-
-   .. py:method:: generic_visit(node: asciidoctrine.nodes.Node, **kwargs: typing.Any) -> typing.Any
-      :canonical: asciidoctrine.serializer.AsciiDocSerializerVisitor.generic_visit
-
-      .. autodoc2-docstring:: asciidoctrine.serializer.AsciiDocSerializerVisitor.generic_visit
          :parser: sphinx_asciidoctrine.parser
 
 .. py:function:: serialize_to_asciidoc(node: asciidoctrine.nodes.Node) -> str

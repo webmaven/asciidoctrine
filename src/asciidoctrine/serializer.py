@@ -1,5 +1,4 @@
 import io
-from typing import Any
 
 from .nodes import Node, NodeVisitor
 
@@ -491,8 +490,6 @@ class AsciiDocSerializerVisitor(NodeVisitor):
                 self.visit(title)
         self.write("\n")
 
-    visit_discreteheading = visit_heading
-
     def visit_title(self, node: Node) -> None:
         """
         Serialize a title inline node sequence.
@@ -784,8 +781,6 @@ class AsciiDocSerializerVisitor(NodeVisitor):
                 self.write("+\n")
                 self.visit(block)
 
-    visit_list_item = visit_listitem
-
     def visit_calloutlist(self, node: Node) -> None:
         """
         Serialize a callout list block containing callout list items.
@@ -797,8 +792,6 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         self.write_block_metadata(node)
         for item in getattr(node, "items", []):
             self.visit(item)
-
-    visit_callout_list = visit_calloutlist
 
     def visit_calloutlistitem(self, node: Node) -> None:
         """
@@ -820,8 +813,6 @@ class AsciiDocSerializerVisitor(NodeVisitor):
             self.write("+\n")
             self.visit(block)
 
-    visit_callout_list_item = visit_calloutlistitem
-
     def visit_descriptionlist(self, node: Node) -> None:
         """
         Serialize a description list block node.
@@ -833,8 +824,6 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         self.write_block_metadata(node)
         for item in getattr(node, "items", []):
             self.visit(item)
-
-    visit_description_list = visit_descriptionlist
 
     def visit_descriptionlistitem(self, node: Node) -> None:
         """
@@ -852,8 +841,6 @@ class AsciiDocSerializerVisitor(NodeVisitor):
                 self.write("+\n")
             self.visit(block)
 
-    visit_description_list_item = visit_descriptionlistitem
-
     def visit_descriptionlistterm(self, node: Node) -> None:
         """
         Serialize a description list term inline node with its trailing marker (`::`).
@@ -866,8 +853,6 @@ class AsciiDocSerializerVisitor(NodeVisitor):
             self.visit(inline)
         marker = getattr(node, "marker", "::") or "::"
         self.write(f"{marker}\n")
-
-    visit_description_list_term = visit_descriptionlistterm
 
     def visit_table(self, node: Node) -> None:
         """
@@ -1344,39 +1329,16 @@ class AsciiDocSerializerVisitor(NodeVisitor):
                 for inline in inlines:
                     self.visit(inline)
             else:
-                primary = getattr(node, "primary", "")
-                if not primary:
-                    node_terms = getattr(node, "terms", None)
-                    if node_terms:
-                        primary = str(node_terms[0])
-                self.write(primary)
+                node_terms = getattr(node, "terms", None)
+                if node_terms:
+                    self.write(str(node_terms[0]))
             self.write("))")
         elif variant == "flow_triple":
             terms = list(getattr(node, "terms", []))
-            if not terms:
-                primary = getattr(node, "primary", "")
-                if primary:
-                    terms.append(primary)
-                secondary = getattr(node, "secondary", None)
-                if secondary:
-                    terms.append(secondary)
-                tertiary = getattr(node, "tertiary", None)
-                if tertiary:
-                    terms.append(tertiary)
             terms_str = ", ".join(terms)
             self.write(f"((({terms_str})))")
         else:
             terms = list(getattr(node, "terms", []))
-            if not terms:
-                primary = getattr(node, "primary", "")
-                if primary:
-                    terms.append(primary)
-                secondary = getattr(node, "secondary", None)
-                if secondary:
-                    terms.append(secondary)
-                tertiary = getattr(node, "tertiary", None)
-                if tertiary:
-                    terms.append(tertiary)
             formatted_terms = []
             for t in terms:
                 if "," in t and not (
@@ -1420,19 +1382,6 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         `node`:: The `Docinfo` metadata node to serialize.
         """
         pass
-
-    def generic_visit(self, node: Node, **kwargs: Any) -> Any:
-        """
-        Fallback visitor traversing all child node collections of unhandled nodes.
-
-        *Parameters:*
-
-        `node`:: The AST node to traverse.
-        `**kwargs`:: Additional arguments forwarded to child node visitors.
-        """
-        for collection in node.get_child_collections().values():
-            for child in collection:
-                self.visit(child, **kwargs)
 
 
 def serialize_to_asciidoc(node: Node) -> str:

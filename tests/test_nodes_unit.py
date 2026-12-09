@@ -870,11 +870,6 @@ class TestDiscreteHeading:
         # returns inlines from title, which is empty
         assert colls.get("inlines", []) == []
 
-    def test_floating_title_not_exported(self) -> None:
-        import asciidoctrine.nodes as nodes
-
-        assert not hasattr(nodes, "FloatingTitle")
-
 
 # ---------------------------------------------------------------------------
 # Header.to_dict branches

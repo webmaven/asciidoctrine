@@ -58,7 +58,6 @@ from .transformers.base_transformer import LocationDict
 from .transformers.block_transformer import BlockTransformer
 from .transformers.inline_transformer import InlineTransformer
 
-_INLINE_FAST_PATH_STOP_CHARS = frozenset("*_`#[]{}<>:+~^\\\"'()@\n\r")
 _INLINE_TRIGGER_RE = re.compile(
     r"[*_`#\[\]{}<>~^\\\n\r]"
     r'|"`|`"' + r"|\'`|`\'"
@@ -545,14 +544,6 @@ class AsciiDocTransformer(
 
         return nodes
 
-    def _set_location_from_meta(self, node: Node, meta: Any) -> Node:
-        """Sets the location of a node from Lark meta."""
-        node.location = [
-            {"line": meta.line, "col": meta.column},
-            {"line": meta.end_line, "col": meta.end_column - 1},
-        ]
-        return node
-
     @v_args(meta=True)
     def document(self, meta: Any, children: Children) -> Document:
         doc = cast(Document, children[0])
@@ -687,10 +678,6 @@ class AsciiDocTransformer(
         return cast(Title, self._set_location_from_children(title, children))
 
     @v_args(meta=True)
-    def block(self, meta: Any, children: Children) -> Transformed:
-        return children[0] if children else Discard
-
-    @v_args(meta=True)
     def blank_line(self, meta: Any, children: Children) -> Any:
         return Discard
 
@@ -818,7 +805,7 @@ class AsciiDocTransformer(
                         (isinstance(k, str) and k.isdigit()) or k == "positional"
                     ):
                         continue
-                    elif k in ("absolute-level", "absolute_level"):
+                    elif k == "absolute-level":
                         if isinstance(block, (Section, DiscreteHeading)):
                             try:
                                 abs_val = int(str(v).strip())
@@ -945,14 +932,8 @@ class AsciiDocTransformer(
         if isinstance(block, (Quote, Verse)):
             # Extract attribution and citetitle
             attrs = block.attributes
-            attribution = (
-                attrs.get("attribution")
-                or attrs.get("quote_author")
-                or attrs.get("author")
-            )
-            citetitle = (
-                attrs.get("citetitle") or attrs.get("quote_title") or attrs.get("title")
-            )
+            attribution = attrs.get("attribution") or attrs.get("author")
+            citetitle = attrs.get("citetitle") or attrs.get("title")
             # Check positional attributes if not explicitly named
             pos = attrs.get("positional", [])
             # If style is quote or verse (first positional), then 2nd positional is attribution and 3rd is citetitle
@@ -967,10 +948,6 @@ class AsciiDocTransformer(
                 block.citetitle = citetitle
 
         return cast(BlockNode, self._set_location_from_children(block, children))
-
-    @v_args(meta=True)
-    def block_metadata(self, meta: Any, children: Children) -> Any:
-        return children[0]
 
     @v_args(meta=True)
     def block_title(self, meta: Any, children: Children) -> Title:
@@ -1042,10 +1019,6 @@ class AsciiDocTransformer(
         title = Title(all_nodes)
         self._set_location_from_children(title, children)
         return level, title
-
-    @v_args(meta=True)
-    def attribute_content(self, meta: Any, children: Children) -> str:
-        return cast(str, children[0].value)
 
     @v_args(meta=True)
     def attribute_list(self, meta: Any, children: Children) -> dict[str, str]:
@@ -1578,12 +1551,8 @@ def split_continuation_paragraphs(
     return expanded
 
 
-def expand_joint_paragraphs(blocks: list[Node]) -> list[Node]:
-    return split_continuation_paragraphs(blocks)
-
-
 def resolve_list_continuations(blocks: list[Node]) -> list[Node]:
-    blocks = expand_joint_paragraphs(blocks)
+    blocks = split_continuation_paragraphs(blocks)
     resolved: list[Node] = []
     last_active_item: ListItem | DescriptionListItem | None = None
 
@@ -2100,7 +2069,6 @@ class _EarleyState:
         "origin_sid",
         "previous",
         "is_term",
-        "is_nonterm",
         "is_nt",
         "next_state",
     )
@@ -2153,9 +2121,7 @@ class _EarleyState:
 
         self.previous = rule.expansion[ptr - 1] if ptr > 0 and exp_len else None
         self.is_term = self.expect in terminals
-        is_nt = self.expect in non_terminals
-        self.is_nonterm = is_nt
-        self.is_nt = is_nt
+        self.is_nt = self.expect in non_terminals
         self.next_state: _EarleyState | None = None
 
 

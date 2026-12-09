@@ -15,14 +15,14 @@ Submodules
    :maxdepth: 1
 
    asciidoctrine.attributes
+   asciidoctrine.columns
    asciidoctrine.docutils_backend
    asciidoctrine.lark_parser
-   asciidoctrine.preprocessor
-   asciidoctrine.columns
    asciidoctrine.loader
+   asciidoctrine.nodes
+   asciidoctrine.preprocessor
    asciidoctrine.resolver
    asciidoctrine.serializer
-   asciidoctrine.nodes
 
 Package Contents
 ----------------
@@ -64,7 +64,7 @@ API
 
 .. py:data:: __version__
    :canonical: asciidoctrine.__version__
-   :value: '0.2.0a7'
+   :value: '0.2.0a8'
 
    .. autodoc2-docstring:: asciidoctrine.__version__
       :parser: sphinx_asciidoctrine.parser

@@ -68,13 +68,6 @@ API
       .. autodoc2-docstring:: asciidoctrine.docutils_backend.DocutilsRenderer.visit_heading
          :parser: sphinx_asciidoctrine.parser
 
-   .. py:attribute:: visit_discreteheading
-      :canonical: asciidoctrine.docutils_backend.DocutilsRenderer.visit_discreteheading
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.docutils_backend.DocutilsRenderer.visit_discreteheading
-         :parser: sphinx_asciidoctrine.parser
-
    .. py:method:: visit_paragraph(node: asciidoctrine.nodes.Paragraph) -> None
       :canonical: asciidoctrine.docutils_backend.DocutilsRenderer.visit_paragraph
 

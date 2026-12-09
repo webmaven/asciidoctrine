@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Any, cast
 
-from lark import Discard, Token, v_args
+from lark import Token, v_args
 
 from ..nodes import (
     CALLOUT_RE,
@@ -337,9 +337,12 @@ class BlockTransformer(BaseTransformer):
                 blocks.extend(child)
             elif isinstance(child, BlockNode):
                 blocks.append(child)
-        from ..lark_parser import expand_joint_paragraphs, is_continuation_paragraph
+        from ..lark_parser import (
+            is_continuation_paragraph,
+            split_continuation_paragraphs,
+        )
 
-        expanded_blocks = expand_joint_paragraphs(blocks)
+        expanded_blocks = split_continuation_paragraphs(blocks)
         resolved_blocks: list[Node] = []
         for b in expanded_blocks:
             if is_continuation_paragraph(b):
@@ -507,22 +510,6 @@ class BlockTransformer(BaseTransformer):
             item_data["checked"] = val.lower() in ["x", "*"]
 
         return item_data
-
-    @v_args(meta=True)
-    def basic_block(self, meta: Any, children: list[Any]) -> Any:
-        return children[0] if children else Discard
-
-    @v_args(meta=True)
-    def admonition_content(self, meta: Any, children: list[Any]) -> list[Any]:
-        return [c for c in children if c is not Discard]
-
-    @v_args(meta=True)
-    def sidebar_content(self, meta: Any, children: list[Any]) -> list[Any]:
-        return [c for c in children if c is not Discard]
-
-    @v_args(meta=True)
-    def example_content(self, meta: Any, children: list[Any]) -> list[Any]:
-        return [c for c in children if c is not Discard]
 
     @v_args(meta=True)
     def example_block(self, meta: Any, children: list[Any]) -> Example:
@@ -1163,12 +1150,6 @@ class BlockTransformer(BaseTransformer):
 
         table_node.rows = rows
         return cast(Table, self._set_location_from_children(table_node, children))
-
-    @v_args(meta=True)
-    def table_row(self, meta: Any, children: list[Any]) -> TableRow:
-        cells = [c for c in children if isinstance(c, TableCell)]
-        row = TableRow(cells=cells)
-        return cast(TableRow, self._set_location_from_children(row, children))
 
     @v_args(meta=True)
     def table_cell(self, meta: Any, children: list[Any]) -> TableCell:
