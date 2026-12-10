@@ -1293,3 +1293,180 @@ def test_paragraph_consolidation_sets_location_from_second_text(transformer):
     merged = result.inlines[0]
     assert merged.value == "hello world"
     assert merged.location == [{"line": 1, "col": 7}, {"line": 1, "col": 12}]
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 Task 1.3: block_transformer.py coverage hardening
+# ---------------------------------------------------------------------------
+
+
+def test_indented_literal_deeper_first_line_and_unpaired_children(transformer):
+    from asciidoctrine.nodes import Literal
+
+    # First line has deeper indent than second line -> triggers early break at min_indent
+    lead1 = Token(
+        "INDENTED_LITERAL_LEAD", "    ", line=1, column=1, end_line=1, end_column=5
+    )
+    line1 = Token(
+        "INDENTED_LITERAL_LINE", "deep", line=1, column=5, end_line=1, end_column=9
+    )
+    lead2 = Token(
+        "INDENTED_LITERAL_LEAD", "  ", line=2, column=1, end_line=2, end_column=3
+    )
+    line2 = Token(
+        "INDENTED_LITERAL_LINE", "shallow", line=2, column=3, end_line=2, end_column=10
+    )
+    res = transformer.indented_literal(None, [lead1, line1, lead2, line2])
+    assert isinstance(res, Literal)
+    assert res.inlines[0].value == "  deep\nshallow"
+    assert res.inlines[0].location == [{"line": 1, "col": 3}, {"line": 2, "col": 9}]
+
+    # Non-token pair + trailing unpaired item
+    res_mixed = transformer.indented_literal(
+        None,
+        [Token("INDENTED_LITERAL_LEAD", "  "), "raw line", "orphan line"],
+    )
+    assert res_mixed.inlines[0].value == "  raw line\norphan line"
+
+
+def test_paragraph_first_line_and_list_principal_loc_fallback(transformer):
+    assert transformer.paragraph_first_line(None, []) == []
+    assert transformer.paragraph_first_line(None, [[Text("hi")]])[0].value == "hi"
+
+    t1 = Text("a")
+    t2 = Text("b")
+    t2.location = [{"line": 1, "col": 2}, {"line": 1, "col": 2}]
+    merged = transformer.list_item_principal_content(None, [[t1, t2]])
+    assert len(merged) == 1
+    assert merged[0].location == [{"line": 1, "col": 2}, {"line": 1, "col": 2}]
+
+
+def test_dlist_term_strips_leading_space_and_updates_location(transformer):
+    t = Text("  Term")
+    t.location = [{"line": 1, "col": 1}, {"line": 1, "col": 6}]
+    term = transformer.dlist_term(None, [[t], Token("DLIST_MARKER", "::")])
+    assert term.inlines[0].value == "Term"
+    assert term.inlines[0].location[0]["col"] == 3
+
+
+def test_list_attributes_and_item_two_children(transformer):
+    from asciidoctrine.nodes import List as ASTList
+
+    lst = ASTList(variant="ordered", marker=".")
+    transformer._apply_list_attributes(lst, [{"start": "bad", "reversed": True}])
+    assert lst.reversed is True
+    assert lst.start is None
+
+    u = transformer.ulist_item(None, [Token("ULIST_MARKER", "* "), [Text("bullet")]])
+    assert u["children"][0].value == "bullet"
+    assert "checked" not in u
+
+    o = transformer.olist_item(None, [Token("OLIST_MARKER", ". "), [Text("item")]])
+    assert o["children"][0].value == "item"
+    assert "checked" not in o
+
+
+def test_example6_and_verbatim_callout_crlf_empty(transformer):
+    from asciidoctrine.nodes import Example
+
+    ex6 = transformer.example_6(
+        None,
+        [
+            Token("ADMONITION_DELIM_6", "======"),
+            Paragraph(inlines=[Text("nested6")]),
+            Token("ADMONITION_DELIM_6", "======"),
+        ],
+    )
+    assert isinstance(ex6, Example)
+    assert ex6.delimiter == "======"
+
+    empty_tok = Token("LISTING_CONTENT", "", line=2, column=1, end_line=2, end_column=1)
+    empty_inlines = transformer._build_verbatim_inlines("", empty_tok)
+    assert len(empty_inlines) == 1 and empty_inlines[0].value == ""
+
+    crlf_inlines = transformer._build_verbatim_inlines(
+        "first line\r\ncode # <1>\r\nplain tail\r\n", None
+    )
+    assert any(getattr(n, "name", "") == "callout" for n in crlf_inlines)
+
+
+def test_delimited_and_outer_block_metadata_dicts(transformer):
+    from asciidoctrine.nodes import Comment, Listing, Literal, Passthrough
+
+    attrs = {"id": "blk-id"}
+    lst = transformer.listing_block(
+        None,
+        [attrs, Token("LISTING_DELIM", "----"), Token("LISTING_CONTENT", "x=1")],
+    )
+    assert isinstance(lst, Listing) and lst.attributes == attrs
+
+    lit = transformer.literal_block(
+        None,
+        [attrs, Token("LITERAL_DELIM", "...."), Token("LITERAL_CONTENT", "lit")],
+    )
+    assert isinstance(lit, Literal) and lit.attributes == attrs
+
+    pas = transformer.passthrough_block(
+        None,
+        [
+            attrs,
+            Token("PASSTHROUGH_BLOCK_DELIM", "++++"),
+            Token("PASSTHROUGH_CONTENT", "raw"),
+        ],
+    )
+    assert isinstance(pas, Passthrough) and pas.attributes == attrs
+
+    o_lst = transformer.outer_listing_block(
+        None,
+        [
+            attrs,
+            Token("OUTER_LISTING_START", "--_4--"),
+            Token("OUTER_LISTING_CONTENT", "x=2"),
+        ],
+    )
+    assert o_lst.attributes == attrs and o_lst.delimiter == "----"
+
+    o_lit = transformer.outer_literal_block(
+        None,
+        [
+            attrs,
+            Token("OUTER_LITERAL_START", "--_4--"),
+            Token("OUTER_LITERAL_CONTENT", "lit2"),
+        ],
+    )
+    assert o_lit.attributes == attrs and o_lit.delimiter == "...."
+
+    o_pas = transformer.outer_passthrough_block(
+        None,
+        [
+            attrs,
+            Token("OUTER_PASSTHROUGH_START", "--_4--"),
+            Token("OUTER_PASSTHROUGH_CONTENT", "raw2"),
+        ],
+    )
+    assert o_pas.attributes == attrs and o_pas.delimiter == "++++"
+
+    o_com = transformer.outer_comment_block(
+        None,
+        [
+            attrs,
+            Token("OUTER_COMMENT_START", "--_4--"),
+            Token("OUTER_COMMENT_CONTENT", "note"),
+        ],
+    )
+    assert isinstance(o_com, Comment) and o_com.attributes == attrs
+
+
+def test_table_cell_fallback_when_nested_parse_fails(transformer):
+    from asciidoctrine.nodes import TableCell
+
+    cell = transformer.table_cell(
+        None,
+        [
+            {"style": "a"},
+            Token("TABLE_CELL", "|footnote:[unclosed"),
+        ],
+    )
+    assert isinstance(cell, TableCell)
+    assert isinstance(cell.blocks[0], Paragraph)
+    assert cell.blocks[0].inlines[0].value == "footnote:[unclosed"
