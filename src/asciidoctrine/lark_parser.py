@@ -114,6 +114,12 @@ def _build_block_grammar(full_grammar: str) -> str:
         r"\1dlist_text_\2\3",
         block_part,
     )
+    block_part = re.sub(
+        r"^paragraph_first_line:\s*text_content\b",
+        "paragraph_first_line: PARA_FIRST_RAW_LINE -> text_content",
+        block_part,
+        flags=re.MULTILINE,
+    )
     return (
         block_part
         + r"""
@@ -125,7 +131,8 @@ dlist_text_2: DLIST_TERM_TEXT_2 -> text_content
 dlist_text_3: DLIST_TERM_TEXT_3 -> text_content
 dlist_text_4: DLIST_TERM_TEXT_4 -> text_content
 dlist_text_5: DLIST_TERM_TEXT_5 -> text_content
-RAW_LINE.-10: /[^\n]+/
+PARA_FIRST_RAW_LINE.-10: /[^ \t\n][^\n]*/
+RAW_LINE.-10: /[ \t]*[^ \t\n][^\n]*/
 DLIST_TERM_TEXT_2.-5: /[^\n]+?(?=[ \t]*::(?!:)(?:[ \t\n]|$))/
 DLIST_TERM_TEXT_3.-5: /[^\n]+?(?=[ \t]*:::(?!:)(?:[ \t\n]|$))/
 DLIST_TERM_TEXT_4.-5: /[^\n]+?(?=[ \t]*::::(?!:)(?:[ \t\n]|$))/
@@ -290,6 +297,8 @@ _TERMINAL_NAMES: dict[str, str] = {
     "ADMONITION_DELIM_6": "admonition delimiter (======)",
     "ADMONITION_DELIM_LONG": "admonition delimiter (=======+)",
     "INDENTED_LITERAL_LEAD": "indented literal lead",
+    "INDENTED_LITERAL_LINE": "indented literal line",
+    "PARA_FIRST_RAW_LINE": "paragraph text",
     "COMMENT_CONTENT": "comment content",
     "LISTING_CONTENT": "listing block content",
     "LITERAL_CONTENT": "literal block content",

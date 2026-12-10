@@ -510,8 +510,18 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         `node`:: The `Paragraph` AST node to serialize.
         """
         self.write_block_metadata(node)
+        prev_was_break = False
         for inline in getattr(node, "inlines", []):
+            if (
+                prev_was_break
+                and getattr(inline, "name", "") == "text"
+                and getattr(inline, "value", "").startswith("\n")
+            ):
+                self.write(inline.value[1:])
+                prev_was_break = False
+                continue
             self.visit(inline)
+            prev_was_break = getattr(inline, "name", "") == "break"
         self.write("\n")
 
     def visit_listing(self, node: Node) -> None:

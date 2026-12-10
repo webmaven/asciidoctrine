@@ -522,6 +522,23 @@ To facilitate producing a TCK-compliant Resolved Abstract Semantic Graph (ASG), 
      - When `is_escaped`: decomposed `Span` into an opening `Text(open_delim)`, spliced `[*node.inlines, Text(close_delim)]` into `flat_children[i + 1 : i + 1]`, mapped precise bounding location coordinates to `open_node` and `close_node`, and replaced `node` with `open_node`.
   3. Subsequent loop iterations process nested inlines naturally and consolidate adjacent `Text` nodes into single continuous strings.
 
+### 31. Multi-Line Verbatim `indented_literal`, Whitespace Blank Lines & Issue #141 Paragraph Priority
+- **Problem**:
+  1. Multi-line `indented_literal` blocks (`  line 1\n  line 2\n`) and relative-indented blocks (`    line 1\n      line 2\n`) were swallowed into a single `paragraph` block rather than parsed as `Literal(form="indented")`.
+  2. Single-line `indented_literal` parsed its content through `text_content` (Pass 2 inline parser), turning `*bold*` into a `Span` instead of verbatim literal text.
+  3. `"  indented\nNormal\n"` merged into a single `paragraph`, and whitespace-only lines (`"   \n"`) were swallowed inside `paragraph` via `RAW_LINE: /[^\n]+/` instead of acting as blank-line block separators.
+  4. Multi-line paragraphs following a `Listing` block (Issue #141) split into separate single-line `Paragraph` nodes.
+  5. Giving `paragraph` negative priority (`.-2`) exposed a pre-existing tie (`0 + 5n == 2*0 + 5n`) in `ulist` / `olist` / `colist` containers, causing mixed-depth list items (`*` followed by `**`) to split into separate `List` blocks in the CST, which `_merge_consecutive_lists` then flattened instead of nesting.
+- **What Didn't Work**:
+  - Relying on `_merge_indented_literals` post-parse failed because multi-line indented lines were already consumed as `paragraph` in Pass 1 (and post-parse merging cannot undo inline formatting or strip `min_indent` consistently).
+  - Keeping `RAW_LINE: /[^\n]+/` allowed whitespace-only lines (`"   "`) to match `text_content` inside `paragraph`, defeating `blank_line: [INDENTED_LITERAL_LEAD] _NEWLINE` because `-2 > -4`.
+  - Leaving `ulist: ulist_item+` at priority `0` tied single-container and multi-container parses when `paragraph.-2` shifted tree scores.
+- **Solution**:
+  1. Updated `grammar.lark` with `blank_line: [INDENTED_LITERAL_LEAD] _NEWLINE`, `paragraph.-2: paragraph_first_line _NEWLINE (text_content _NEWLINE)*` (`paragraph_first_line: text_content`), `indented_literal.-1: (INDENTED_LITERAL_LEAD INDENTED_LITERAL_LINE _NEWLINE)+`, and `INDENTED_LITERAL_LINE.-10: /[^ \t\n][^\n]*/` (raw verbatim terminal, bypassing Pass 2).
+  2. Updated `_build_block_grammar()` to map `paragraph_first_line` to `PARA_FIRST_RAW_LINE.-10: /[^ \t\n][^\n]*/` (registered in `InlineTransformer._RAW_INLINE_TOKEN_TYPES` and `_TERMINAL_NAMES`) and tightened `RAW_LINE.-10` to `/[ \t]*[^ \t\n][^\n]*/` so whitespace-only lines cannot extend paragraphs.
+  3. Assigned container priority `.-1` to `ulist`, `olist`, and `colist` (with `.5` on items) so `-1 + 5n > -k + 5n`, strictly preferring one cohesive list container over splitting mixed-depth items.
+  4. Updated `BlockTransformer.indented_literal()` to expand tabs (`expandtabs(4)`), strip common `min_indent`, pass content through `_build_verbatim_inlines()`, and compute exact multi-line `Text.location` bounds; retired `_merge_indented_literals` and `literal_content`.
+
 *   **Standing Instruction**: For all coding and coding-adjacent tasks, use your judgement to decide when a lower-power model would be appropriate and run that in a subagent.
 
 

@@ -1249,14 +1249,30 @@ def test_nest_list_items_nested_list_location_updated_by_second_item(transformer
 
 
 def test_indented_literal_transformer(transformer):
-    """indented_literal() produces a Literal node with form='indented' (lines 177-179)."""
+    """indented_literal() strips min_indent, expands tabs, and builds verbatim inlines."""
     from asciidoctrine.nodes import Literal
 
-    content = [Text("    indented text")]
-    result = transformer.indented_literal(None, [Token("LEAD", "    "), content])
+    lead1 = Token(
+        "INDENTED_LITERAL_LEAD", "    ", line=1, column=1, end_line=1, end_column=5
+    )
+    line1 = Token(
+        "INDENTED_LITERAL_LINE", "line 1", line=1, column=5, end_line=1, end_column=11
+    )
+    lead2 = Token(
+        "INDENTED_LITERAL_LEAD", "      ", line=2, column=1, end_line=2, end_column=7
+    )
+    line2 = Token(
+        "INDENTED_LITERAL_LINE", "*line 2*", line=2, column=7, end_line=2, end_column=15
+    )
+    result = transformer.indented_literal(None, [lead1, line1, lead2, line2])
     assert isinstance(result, Literal)
     assert result.form == "indented"
-    assert result.inlines == content
+    assert len(result.inlines) == 1
+    assert result.inlines[0].value == "line 1\n  *line 2*"
+    assert result.inlines[0].location == [
+        {"line": 1, "col": 5},
+        {"line": 2, "col": 14},
+    ]
 
 
 # ---------------------------------------------------------------------------

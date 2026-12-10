@@ -14,7 +14,7 @@ AUTHOR_SPECIAL_CHARS: /[<>;,.@\-_]/
 
 ?block: attributed_block | blank_line | attribute_entry | comment | block_macro | thematic_break | page_break
 
-blank_line: _NEWLINE
+blank_line: [INDENTED_LITERAL_LEAD] _NEWLINE
 
 comment: "//" [COMMENT_CONTENT] _NEWLINE
 COMMENT_CONTENT: /[^\n]+/
@@ -31,10 +31,12 @@ section: section_title
 section_title: SECTION_TITLE_LEAD WHITESPACE text_content _NEWLINE
 
 // Paragraphs
-paragraph: (text_content _NEWLINE)+
+paragraph.-2: paragraph_first_line _NEWLINE (text_content _NEWLINE)*
+paragraph_first_line: text_content
 
-indented_literal: INDENTED_LITERAL_LEAD text_content _NEWLINE
+indented_literal.-1: (INDENTED_LITERAL_LEAD INDENTED_LITERAL_LINE _NEWLINE)+
 INDENTED_LITERAL_LEAD: /[ \t]+/
+INDENTED_LITERAL_LINE.-10: /[^ \t\n][^\n]*/
 
 // Multiline principal text for list items: first text line plus any number of
 // contiguous indented continuation lines (per AsciiDoc spec "Multiline principal text").
@@ -45,10 +47,10 @@ shorthand_admonition: ADMONITION_TYPE COLON [WHITESPACE] text_content _NEWLINE
 ADMONITION_TYPE: "NOTE" | "TIP" | "IMPORTANT" | "WARNING" | "CAUTION"
 
 // Lists
-ulist: ulist_item+
-olist: olist_item+
+ulist.-1: ulist_item+
+olist.-1: olist_item+
 ?dlist: dlist_5 | dlist_4 | dlist_3 | dlist_2
-colist: colist_item+
+colist.-1: colist_item+
 
 ulist_item.5: ULIST_MARKER [CHECKBOX] list_item_principal_content _NEWLINE
 olist_item.5: OLIST_MARKER [CHECKBOX] list_item_principal_content _NEWLINE

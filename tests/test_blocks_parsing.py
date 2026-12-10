@@ -2022,3 +2022,63 @@ def test_sidebar_style_promotion_on_example_open_and_paragraph():
     assert para_doc.blocks[0].title is not None
     assert para_doc.blocks[0].blocks[0].name == "paragraph"
     assert para_doc.blocks[0].blocks[0].title is None
+
+
+def test_issue_141_multiline_paragraph_after_listing():
+    """Issue #141: A multi-line paragraph following a Listing block must not split."""
+    src = "----\ncode\n----\n\nLine 1\nLine 2\n"
+    doc = parse_to_ast(src)
+    assert len(doc.blocks) == 2
+    assert doc.blocks[0].name == "listing"
+    assert doc.blocks[1].name == "paragraph"
+    assert doc.blocks[1].inlines[0].value == "Line 1\nLine 2"
+
+
+def test_indented_literal_multiline_relative_indent_tabs_and_verbatim():
+    """Verify multi-line indented_literal, relative indent stripping, tabs, verbatim text, and Text.location."""
+    doc2 = parse_to_ast("  line 1\n  line 2\n")
+    assert len(doc2.blocks) == 1
+    assert doc2.blocks[0].name == "literal"
+    assert doc2.blocks[0].form == "indented"
+    assert doc2.blocks[0].inlines[0].value == "line 1\nline 2"
+
+    doc_rel = parse_to_ast("    line 1\n      line 2\n")
+    assert len(doc_rel.blocks) == 1
+    assert doc_rel.blocks[0].name == "literal"
+    assert doc_rel.blocks[0].inlines[0].value == "line 1\n  line 2"
+    assert doc_rel.blocks[0].inlines[0].location == [
+        {"line": 1, "col": 5},
+        {"line": 2, "col": 12},
+    ]
+
+    doc_tab = parse_to_ast("\tline 1\n\t  line 2\n")
+    assert len(doc_tab.blocks) == 1
+    assert doc_tab.blocks[0].name == "literal"
+    assert doc_tab.blocks[0].inlines[0].value == "line 1\n  line 2"
+    assert doc_tab.blocks[0].inlines[0].location == [
+        {"line": 1, "col": 2},
+        {"line": 2, "col": 9},
+    ]
+
+    doc_verb = parse_to_ast("  *bold* and _italic_\n")
+    assert len(doc_verb.blocks) == 1
+    assert doc_verb.blocks[0].name == "literal"
+    assert len(doc_verb.blocks[0].inlines) == 1
+    assert doc_verb.blocks[0].inlines[0].name == "text"
+    assert doc_verb.blocks[0].inlines[0].value == "*bold* and _italic_"
+
+
+def test_indented_then_normal_split_and_whitespace_blank_lines():
+    """Indented literal followed by unindented line splits; whitespace-only lines act as blank lines."""
+    doc_split = parse_to_ast("  indented\nNormal\n")
+    assert [b.name for b in doc_split.blocks] == ["literal", "paragraph"]
+    assert doc_split.blocks[0].inlines[0].value == "indented"
+    assert doc_split.blocks[1].inlines[0].value == "Normal"
+
+    doc_ws = parse_to_ast("Para 1\n   \nPara 2\n")
+    assert [b.name for b in doc_ws.blocks] == ["paragraph", "paragraph"]
+    assert doc_ws.blocks[0].inlines[0].value == "Para 1"
+    assert doc_ws.blocks[1].inlines[0].value == "Para 2"
+
+    doc_ws_lit = parse_to_ast("  lit 1\n   \n  lit 2\n")
+    assert [b.name for b in doc_ws_lit.blocks] == ["literal", "literal"]

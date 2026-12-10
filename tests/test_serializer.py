@@ -774,3 +774,16 @@ It should roundtrip.
                 serialized = serialize_to_asciidoc(ast)
                 self.assertEqual(serialized, src)
                 self._assert_roundtrip(src)
+
+    def test_indented_literal_multiline_verbatim_and_listing_paragraph_roundtrip(self):
+        cases = (
+            ("  line 1\n    line 2\n", ["literal"]),
+            ("  *verbatim* _text_\n", ["literal"]),
+            ("  indented\n\nNormal\n", ["literal", "paragraph"]),
+            ("----\ncode\n----\n\nLine 1\nLine 2\n", ["listing", "paragraph"]),
+        )
+        for src, expected_names in cases:
+            with self.subTest(source=src):
+                ast = parse_to_ast(src)
+                self.assertEqual([b.name for b in ast.blocks], expected_names)
+                self._assert_roundtrip(src)

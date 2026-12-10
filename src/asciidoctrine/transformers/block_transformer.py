@@ -104,48 +104,6 @@ class BlockTransformer(BaseTransformer):
         level += indent // 2
         return level
 
-    def _merge_indented_literals(self, blocks: Sequence[BlockNode]) -> list[BlockNode]:
-        if not blocks:
-            return []
-        merged: list[BlockNode] = []
-        for block in blocks:
-            if (
-                isinstance(block, Literal)
-                and block.form == "indented"
-                and merged
-                and isinstance(merged[-1], Literal)
-                and merged[-1].form == "indented"
-            ):
-                prev_lit = merged[-1]
-                prev_lit.inlines.append(Text("\n"))
-                prev_lit.inlines.extend(block.inlines)
-                # Consolidate adjacent text nodes
-                consolidated: list[Node] = []
-                for node in prev_lit.inlines:
-                    if (
-                        consolidated
-                        and isinstance(consolidated[-1], Text)
-                        and isinstance(node, Text)
-                        and consolidated[-1].attributes == node.attributes
-                    ):
-                        consolidated[-1].value += node.value
-                        if node.location:
-                            if not consolidated[-1].location:
-                                consolidated[-1].location = node.location
-                            else:
-                                consolidated[-1].location[1] = node.location[1]
-                    else:
-                        consolidated.append(node)
-                prev_lit.inlines = consolidated
-                if block.location:
-                    if not prev_lit.location:
-                        prev_lit.location = block.location
-                    else:
-                        prev_lit.location[1] = block.location[1]
-            else:
-                merged.append(block)
-        return merged
-
     def _nest_list_items(self, items: list[dict[str, Any]]) -> list[ListItem]:
         if not items:
             return []
@@ -223,15 +181,72 @@ class BlockTransformer(BaseTransformer):
 
     @v_args(meta=True)
     def indented_literal(self, meta: Any, children: list[Any]) -> Literal:
-        # children[0] is INDENTED_LITERAL_LEAD
-        # children[1] is text_content (list of nodes)
-        # Note: TCK might expect lead whitespace stripped or kept depending on
-        # the 'indent' attribute.
-        # By default, we keep the content but strip the leading token itself if it's
-        # just spaces.
-        content = children[1]
-        node = Literal(inlines=content, form="indented")
+        pairs: list[tuple[Token | None, Token | str]] = []
+        i = 0
+        while i < len(children):
+            c = children[i]
+            if (
+                isinstance(c, Token)
+                and i + 1 < len(children)
+                and isinstance(children[i + 1], Token)
+            ):
+                pairs.append((c, children[i + 1]))
+                i += 2
+            elif isinstance(c, Token) and i + 1 < len(children):
+                pairs.append((c, children[i + 1]))
+                i += 2
+            else:
+                pairs.append((None, c))
+                i += 1
+
+        expanded_leads = [
+            (lead.value if lead is not None else "").expandtabs(4) for lead, _ in pairs
+        ]
+        min_indent = min(len(exp) for exp in expanded_leads) if expanded_leads else 0
+
+        stripped_lines: list[str] = []
+        for exp_lead, (_, line_tok) in zip(expanded_leads, pairs, strict=True):
+            line_str = line_tok.value if isinstance(line_tok, Token) else str(line_tok)
+            stripped_lines.append(exp_lead[min_indent:] + line_str)
+
+        content = "\n".join(stripped_lines)
+        inlines = self._build_verbatim_inlines(content, None)
+
+        if len(inlines) == 1 and isinstance(inlines[0], Text) and pairs:
+            first_lead, _ = pairs[0]
+            _, last_line = pairs[-1]
+            if (
+                isinstance(first_lead, Token)
+                and first_lead.line is not None
+                and first_lead.column is not None
+                and isinstance(last_line, Token)
+                and last_line.end_line is not None
+                and last_line.end_column is not None
+            ):
+                exp_col = 0
+                raw_col_off = 0
+                for ch in first_lead.value:
+                    if exp_col >= min_indent:
+                        break
+                    exp_col += (4 - (exp_col % 4)) if ch == "\t" else 1
+                    raw_col_off += 1
+                inlines[0].location = [
+                    {
+                        "line": first_lead.line,
+                        "col": first_lead.column + raw_col_off,
+                    },
+                    {
+                        "line": last_line.end_line,
+                        "col": last_line.end_column - 1,
+                    },
+                ]
+
+        node = Literal(inlines=inlines, form="indented")
         return cast(Literal, self._set_location_from_children(node, children))
+
+    @v_args(meta=True)
+    def paragraph_first_line(self, meta: Any, children: list[Any]) -> Any:
+        return children[0] if children else []
 
     @v_args(meta=True)
     def list_item_principal_content(self, meta: Any, children: list[Any]) -> list[Node]:

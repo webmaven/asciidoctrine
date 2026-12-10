@@ -69,6 +69,7 @@ class InlineTransformer(BaseTransformer):
     _RAW_INLINE_TOKEN_TYPES = frozenset(
         {
             "RAW_LINE",
+            "PARA_FIRST_RAW_LINE",
             "DLIST_TERM_TEXT_2",
             "DLIST_TERM_TEXT_3",
             "DLIST_TERM_TEXT_4",
@@ -453,10 +454,6 @@ class InlineTransformer(BaseTransformer):
             inlines=content[0] if content else [],
         )
         return cast(Span, self._set_location_from_children(span, children))
-
-    @v_args(meta=True)
-    def literal_content(self, meta: Any, children: list[Any]) -> str:
-        return str(children[0])
 
     @v_args(meta=True)
     def monospace_content(self, meta: Any, children: list[Any]) -> list[Node]:

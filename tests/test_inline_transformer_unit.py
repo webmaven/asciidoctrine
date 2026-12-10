@@ -145,10 +145,6 @@ class TestInlineTransformerUnit(unittest.TestCase):
         self.assertEqual(res.inlines, [])
 
     def test_literal_content_and_monospace_variants(self):
-        # literal_content
-        res_str = self.transformer.literal_content(None, [Token("WORD", "literaltext")])
-        self.assertEqual(res_str, "literaltext")
-
         # monospace_content
         result = self.transformer.monospace_content(None, [Token("WORD", "monotext")])
         self.assertEqual(result[0].value, "monotext")
