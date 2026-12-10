@@ -1363,3 +1363,81 @@ class TestResolveToAst:
         idx_asg = next(i for i in p_asg["inlines"] if i.get("name") == "indexterm")
         assert idx_asg["primary"] == "SuperFeature"
         assert idx_asg["secondary"] == "DeepDive"
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 Task 1.4: resolver.py >= 96% coverage hardening
+# ---------------------------------------------------------------------------
+
+
+def test_resolver_docinfo_loader_error_safe_mode_and_private_footer(tmp_path) -> None:
+    from asciidoctrine.loader import MemoryLoader
+    from asciidoctrine.nodes import Docinfo, Paragraph, Text
+    from asciidoctrine.resolver import ASGResolver
+
+    # 1. Loader raising exception in safe_read -> returns empty safely
+    class FailingLoader(MemoryLoader):
+        def is_file(self, path: str) -> bool:
+            raise OSError("broken loader")
+
+    doc_err = Document(base_dir="/workspace")
+    doc_err.loader = FailingLoader(base_dir="/workspace")
+    doc_err.attributes = {"docinfo": "shared"}
+    assert ASGResolver(doc_err)._resolve_docinfo_files(doc_err) == ("", "")
+
+    # 2. Private docinfo-footer file + non-UTF-8 unreadable docinfo.html on disk
+    (tmp_path / "docinfo.html").write_bytes(b"\xff\xfe\x00bad")
+    (tmp_path / "mydoc-docinfo-footer.html").write_text(
+        "<footer>priv</footer>", encoding="utf-8"
+    )
+    doc_priv = Document(base_dir=str(tmp_path))
+    doc_priv.id = "mydoc-custom"
+    doc_priv.attributes = {"docinfo": "shared,private"}
+    res_priv = ASGResolver(doc_priv, current_file_id="mydoc.adoc")
+    head, foot = res_priv._resolve_docinfo_files(doc_priv)
+    assert head == ""
+    assert foot == "<footer>priv</footer>"
+
+    # 3. resolve_ast updates current_file_id from doc.id, attaches docinfo, and keeps non-str attrs
+    doc_dir = tmp_path / "sub"
+    doc_dir.mkdir()
+    (doc_dir / "docinfo.html").write_text("<head/>", encoding="utf-8")
+    para = Paragraph(inlines=[Text("Hi")])
+    para.attributes = {"non_str": 42}
+    doc_ast = Document(base_dir=str(doc_dir), blocks=[para])
+    doc_ast.id = "root-override"
+    doc_ast.attributes = {"docinfo": "shared"}
+    r = ASGResolver(doc_ast)
+    resolved_doc = r.resolve_to_ast(doc_ast)
+    assert r.current_file_id == "root-override"
+    assert isinstance(resolved_doc.docinfo, Docinfo)
+    assert resolved_doc.blocks[0].attributes["non_str"] == 42
+
+
+def test_resolver_resolve_uses_doc_id_and_safe_mode_escape(tmp_path) -> None:
+    from asciidoctrine.resolver import ASGResolver
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "docinfo.html").write_text("<escape/>", encoding="utf-8")
+    inside = tmp_path / "inside"
+    inside.mkdir()
+
+    doc = Document(base_dir=str(inside))
+    doc.id = "asg-doc-id"
+    doc.safe_mode = 2
+    doc.attributes = {"docinfo": "shared", "docinfodir": str(outside)}
+    r = ASGResolver(doc)
+    r.resolve(doc)
+    assert r.current_file_id == "asg-doc-id"
+    assert doc.docinfo is None
+
+
+def test_workspace_builder_get_file_id_variants(tmp_path) -> None:
+    from asciidoctrine.resolver import WorkspaceBuilder
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    wb = WorkspaceBuilder(str(root))
+    assert wb._get_file_id(wb.workspace_root_str) == "workspace"
+    assert wb._get_file_id("/other/place/doc.adoc") == "other/place/doc.adoc"
