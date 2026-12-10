@@ -328,6 +328,13 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Node._source_text
          :parser: sphinx_asciidoctrine.parser
 
+   .. py:property:: title
+      :canonical: asciidoctrine.nodes.Node.title
+      :type: asciidoctrine.nodes.Title | None
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Node.title
+         :parser: sphinx_asciidoctrine.parser
+
    .. py:method:: append(child: asciidoctrine.nodes.Node) -> None
       :canonical: asciidoctrine.nodes.Node.append
 
@@ -443,13 +450,6 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Document.get_child_collections
 
-   .. py:property:: title
-      :canonical: asciidoctrine.nodes.Document.title
-      :type: asciidoctrine.nodes.Title | None
-
-      .. autodoc2-docstring:: asciidoctrine.nodes.Document.title
-         :parser: sphinx_asciidoctrine.parser
-
    .. py:method:: to_dict() -> dict[str, typing.Any]
       :canonical: asciidoctrine.nodes.Document.to_dict
 
@@ -522,7 +522,7 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.validate_absolute_level
       :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: DiscreteHeading(level: int, title: asciidoctrine.nodes.Title | None = None, absolute_level: int | None = None, strict: bool = False)
+.. py:class:: DiscreteHeading(level: int, title: asciidoctrine.nodes.Title | collections.abc.Sequence[asciidoctrine.nodes.Node] | str | None = None, absolute_level: int | None = None, strict: bool = False)
    :canonical: asciidoctrine.nodes.DiscreteHeading
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -557,7 +557,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.DiscreteHeading.to_dict
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Header(title: asciidoctrine.nodes.Title | None = None, authors: list[asciidoctrine.nodes.Author] | None = None, revision: asciidoctrine.nodes.Revision | None = None, attributes: dict[str, typing.Any] | None = None, docinfo: asciidoctrine.nodes.Docinfo | None = None)
+.. py:class:: Header(title: asciidoctrine.nodes.Title | collections.abc.Sequence[asciidoctrine.nodes.Node] | str | None = None, authors: list[asciidoctrine.nodes.Author] | None = None, revision: asciidoctrine.nodes.Revision | None = None, attributes: dict[str, typing.Any] | None = None, docinfo: asciidoctrine.nodes.Docinfo | None = None)
    :canonical: asciidoctrine.nodes.Header
 
    Bases: :py:obj:`asciidoctrine.nodes.Node`
@@ -583,7 +583,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Header.to_dict
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Section(level: int, title: asciidoctrine.nodes.Title | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, absolute_level: int | None = None, strict: bool = False)
+.. py:class:: Section(level: int, title: asciidoctrine.nodes.Title | collections.abc.Sequence[asciidoctrine.nodes.Node] | str | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, absolute_level: int | None = None, strict: bool = False)
    :canonical: asciidoctrine.nodes.Section
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1180,7 +1180,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Example.get_child_collections
 
-.. py:class:: Collapsible(title: asciidoctrine.nodes.Title | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
+.. py:class:: Collapsible(title: asciidoctrine.nodes.Title | collections.abc.Sequence[asciidoctrine.nodes.Node] | str | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Collapsible
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1228,7 +1228,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Admonition.get_child_collections
 
-.. py:class:: Sidebar(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str = '****')
+.. py:class:: Sidebar(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str | None = '****')
    :canonical: asciidoctrine.nodes.Sidebar
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`

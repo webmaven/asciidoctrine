@@ -145,15 +145,11 @@ def test_write_block_metadata_style_with_language():
 
 
 def test_visit_header_with_authors_and_revision():
-    from asciidoctrine.nodes import Header
+    from asciidoctrine.nodes import Author, Header, Revision
 
     header = Header()
-    author = Node()
-    author.inlines = [Text("Jane Doe")]
-    header.authors = [author]
-    rev = Node()
-    rev.inlines = [Text("v2.0, 2026-01-01")]
-    header.revision = rev
+    header.authors = [Author([Text("Jane Doe")])]
+    header.revision = Revision([Text("v2.0, 2026-01-01")])
     header.attributes = {"toc": True, "stem": None, "backend": "html5"}
 
     out = _ser(header)
@@ -165,6 +161,20 @@ def test_visit_header_with_authors_and_revision():
     assert ":stem:" not in out
     # regular value → `:backend: html5\n`
     assert ":backend: html5\n" in out
+
+
+def test_visit_header_delegates_author_and_revision():
+    from asciidoctrine.nodes import Author, Header, Revision, Span
+
+    header = Header()
+    header.authors = [
+        Author([Text("Alice "), Span("strong", [Text("A.")])]),
+        Author([Text("Bob")]),
+    ]
+    header.revision = Revision([Text("v1.0 "), Span("emphasis", [Text("draft")])])
+    out = _ser(header)
+    assert "Alice *A.*; Bob\n" in out
+    assert "v1.0 _draft_\n" in out
 
 
 def test_visit_header_no_authors_no_revision():
@@ -756,9 +766,8 @@ def test_visit_section_level2():
     sec = Section(level=2, title=Title(inlines=[Text("Sub")]))
     sec.blocks.append(Paragraph(inlines=[Text("Content.")]))
     result = _ser(sec)
-    # write_block_metadata emits ".Sub\n" (from title node) before "=== Sub\n"
-    assert ".Sub\n" in result
-    assert "=== Sub\n" in result
+    assert ".Sub\n" not in result
+    assert result.startswith("=== Sub\n")
     assert "Content." in result
 
 
@@ -1086,3 +1095,19 @@ def test_discrete_heading_with_id_roundtrip():
     assert "=== Anchored Heading" in serialized
     # anchor must precede [discrete]
     assert serialized.index("[[custom-id]]") < serialized.index("[discrete]")
+
+
+def test_visit_attributes_unwraps_dict_values():
+    from asciidoctrine.nodes import Attributes
+
+    attrs_node = Attributes(
+        {
+            "author": {"value": "Alice", "location": [{"line": 1, "col": 1}]},
+            "toc": {"value": True},
+            "empty": {"value": ""},
+            "skipped": {"value": None},
+            "plain": "raw",
+        }
+    )
+    out = _ser(attrs_node)
+    assert out == ":author: Alice\n:toc:\n:empty:\n:plain: raw\n"

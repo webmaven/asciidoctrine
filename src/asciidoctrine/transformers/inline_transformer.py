@@ -589,6 +589,38 @@ class InlineTransformer(BaseTransformer):
         img._source_text = f"icon:{target}[{raw_attr}]"
         return cast(Image, self._set_location_from_children(img, children))
 
+    def _split_target_and_label(self, nodes: list[Node]) -> tuple[str, list[Node]]:
+        """Split inline nodes on the first comma into `(target, label_nodes)`."""
+        target_parts: list[str] = []
+        label_nodes: list[Node] = []
+        found_comma = False
+
+        for n in nodes:
+            if found_comma:
+                if not label_nodes and isinstance(n, Text):
+                    trimmed = n.value.lstrip()
+                    if trimmed:
+                        label_nodes.append(Text(trimmed))
+                else:
+                    label_nodes.append(n)
+                continue
+
+            val = getattr(n, "value", None)
+            if isinstance(val, str) and "," in val:
+                before, after = val.split(",", 1)
+                target_parts.append(before)
+                found_comma = True
+                trimmed = after.lstrip()
+                if trimmed:
+                    label_nodes.append(Text(trimmed))
+            elif val is not None:
+                target_parts.append(str(val))
+
+        target = "".join(target_parts).strip()
+        if not found_comma:
+            return target, nodes
+        return target, label_nodes
+
     @v_args(meta=True)
     def inline_anchor(self, meta: Any, children: list[Any]) -> Ref:
         from lark import Token
@@ -602,19 +634,18 @@ class InlineTransformer(BaseTransformer):
                 if len(children) > 1 and isinstance(children[1], dict)
                 else {}
             )
-            label = attrs.get("style", target)
-            ref = Ref(variant="anchor", target=target.strip(), inlines=[Text(label)])
-            raw_attr = getattr(attrs, "raw", "")
-            ref._source_text = f"anchor:{target}[{raw_attr}]"
+            raw_attr = getattr(attrs, "raw", None)
+            label = raw_attr.strip() if raw_attr is not None else attrs.get("style", "")
+            inlines: list[Node] = [Text(label)] if label else []
+            ref = Ref(variant="anchor", target=target.strip(), inlines=inlines)
+            ref._source_text = f"anchor:{target}[{raw_attr or ''}]"
         else:
             nodes = children[0]
-            target = "".join(
+            raw_target = "".join(
                 [getattr(n, "value", "") for n in nodes if hasattr(n, "value")]
             )
-            raw_target = target
-            if "," in target:
-                target, _ = target.split(",", 1)
-            ref = Ref(variant="anchor", target=target.strip(), inlines=nodes)
+            target, label_nodes = self._split_target_and_label(nodes)
+            ref = Ref(variant="anchor", target=target, inlines=label_nodes)
             ref._source_text = f"[[{raw_target}]]"
         return cast(Ref, self._set_location_from_children(ref, children))
 
@@ -637,16 +668,11 @@ class InlineTransformer(BaseTransformer):
             ref._source_text = f"xref:{target}[{raw_attr}]"
         else:
             nodes = children[0]
-            target_str = "".join(
+            raw_content = "".join(
                 [getattr(n, "value", "") for n in nodes if hasattr(n, "value")]
             )
-            label_nodes = nodes
-            raw_content = target_str
-            if "," in target_str:
-                target_str, label_text = target_str.split(",", 1)
-                label_nodes = [Text(label_text.strip())]
-
-            ref = Ref(variant="xref", target=target_str.strip(), inlines=label_nodes)
+            target_str, label_nodes = self._split_target_and_label(nodes)
+            ref = Ref(variant="xref", target=target_str, inlines=label_nodes)
             ref._source_text = f"<<{raw_content}>>"
         return cast(Ref, self._set_location_from_children(ref, children))
 
@@ -755,12 +781,8 @@ class InlineTransformer(BaseTransformer):
     @v_args(meta=True)
     def inline_bibref(self, meta: Any, children: list[Any]) -> Ref:
         nodes = children[0]
-        target = "".join(
-            [getattr(n, "value", "") for n in nodes if hasattr(n, "value")]
-        )
-        if "," in target:
-            target, _ = target.split(",", 1)
-        ref = Ref(variant="bibref", target=target.strip(), inlines=nodes)
+        target, label_nodes = self._split_target_and_label(nodes)
+        ref = Ref(variant="bibref", target=target, inlines=label_nodes)
         return cast(Ref, self._set_location_from_children(ref, children))
 
     @v_args(meta=True)

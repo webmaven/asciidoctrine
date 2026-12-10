@@ -138,7 +138,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
 
         # 3. Title (Explicit Node or attribute)
         node_name = getattr(node, "name", "")
-        if node_name != "heading":
+        if node_name not in ("heading", "section"):
             title_node = getattr(node, "title", None)
             if title_node:
                 self.write(".")
@@ -291,6 +291,12 @@ class AsciiDocSerializerVisitor(NodeVisitor):
                 attrs["options"] = ",".join(opts)
                 ignored_keys.discard("options")
 
+        elif node_name == "sidebar":
+            delim = getattr(node, "delimiter", "****")
+            form = getattr(node, "form", "delimited" if delim else "paragraph")
+            if form == "paragraph" or delim != "****":
+                attr_parts.append("sidebar")
+
         if (
             style
             and node_name.lower() != "stem"
@@ -365,22 +371,16 @@ class AsciiDocSerializerVisitor(NodeVisitor):
 
         authors = getattr(node, "authors", []) or []
         if authors:
-            author_strs = []
-            for author in authors:
-                name_parts = []
-                for child in getattr(author, "inlines", []):
-                    if hasattr(child, "value"):
-                        name_parts.append(str(child.value))
-                author_strs.append("".join(name_parts))
-            self.write("; ".join(author_strs) + "\n")
+            for i, author in enumerate(authors):
+                if i > 0:
+                    self.write("; ")
+                self.visit(author)
+            self.write("\n")
 
         revision = getattr(node, "revision", None)
         if revision:
-            rev_parts = []
-            for child in getattr(revision, "inlines", []):
-                if hasattr(child, "value"):
-                    rev_parts.append(str(child.value))
-            self.write("".join(rev_parts) + "\n")
+            self.visit(revision)
+            self.write("\n")
 
         attrs = getattr(node, "attributes", {}) or {}
         for k, v in attrs.items():
@@ -573,21 +573,27 @@ class AsciiDocSerializerVisitor(NodeVisitor):
 
     def visit_sidebar(self, node: Node) -> None:
         """
-        Serialize a sidebar block node (`****`).
+        Serialize a sidebar block node (`****` or `[sidebar]` promoted block).
 
         *Parameters:*
 
         `node`:: The `Sidebar` AST node to serialize.
         """
         self.write_block_metadata(node)
-        delim = getattr(node, "delimiter", "****") or "****"
-        self.write(f"{delim}\n")
-        for block in getattr(node, "blocks", []):
-            self.visit(block)
-        val = self.stream.getvalue()
-        if not val.endswith("\n"):
-            self.write("\n")
-        self.write(f"{delim}\n")
+        delim = getattr(node, "delimiter", None)
+        form = getattr(node, "form", "delimited" if delim else "paragraph")
+        if form == "delimited" or delim:
+            d = delim or "****"
+            self.write(f"{d}\n")
+            for block in getattr(node, "blocks", []):
+                self.visit(block)
+            val = self.stream.getvalue()
+            if not val.endswith("\n"):
+                self.write("\n")
+            self.write(f"{d}\n")
+        else:
+            for block in getattr(node, "blocks", []):
+                self.visit(block)
 
     def visit_example(self, node: Node) -> None:
         """
@@ -988,7 +994,9 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         """
         attrs = getattr(node, "attributes", {}) or {}
         for k, v in attrs.items():
-            if v is True:
+            if isinstance(v, dict) and "value" in v:
+                v = v["value"]
+            if v is True or v == "":
                 self.write(f":{k}:\n")
             elif v is not None:
                 self.write(f":{k}: {v}\n")

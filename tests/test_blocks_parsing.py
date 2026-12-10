@@ -1992,3 +1992,33 @@ def test_resolver_preserves_absolute_level():
     resolved_doc = resolve_to_ast(doc)
     assert resolved_doc.blocks[0].absolute_level == 3
     assert resolved_doc.blocks[1].absolute_level == 5
+
+
+def test_sidebar_style_promotion_on_example_open_and_paragraph():
+    """Verify [sidebar] promotes Example (====), Open (~~~~/--), and Paragraph to Sidebar."""
+    import warnings
+
+    ex_doc = parse_to_ast("[sidebar]\n====\nSidebar on example\n====\n")
+    assert ex_doc.blocks[0].name == "sidebar"
+    assert ex_doc.blocks[0].delimiter == "===="
+    assert ex_doc.blocks[0].form == "delimited"
+
+    open_doc = parse_to_ast("[sidebar]\n~~~~\nSidebar on open\n~~~~\n")
+    assert open_doc.blocks[0].name == "sidebar"
+    assert open_doc.blocks[0].delimiter == "~~~~"
+    assert open_doc.blocks[0].form == "delimited"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        legacy_doc = parse_to_ast("[sidebar]\n--\nSidebar on legacy open\n--\n")
+    assert legacy_doc.blocks[0].name == "sidebar"
+    assert legacy_doc.blocks[0].delimiter == "--"
+    assert legacy_doc.blocks[0].form == "delimited"
+
+    para_doc = parse_to_ast(".Para Sidebar\n[sidebar]\nSidebar on paragraph\n")
+    assert para_doc.blocks[0].name == "sidebar"
+    assert para_doc.blocks[0].form == "paragraph"
+    assert para_doc.blocks[0].delimiter is None
+    assert para_doc.blocks[0].title is not None
+    assert para_doc.blocks[0].blocks[0].name == "paragraph"
+    assert para_doc.blocks[0].blocks[0].title is None

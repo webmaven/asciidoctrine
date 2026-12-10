@@ -1334,6 +1334,43 @@ class TestInlineParsing(TestInlines):
         self.assertEqual(inlines[2]["name"], "text")
         self.assertEqual(inlines[2]["value"], "*")
 
+    def test_anchor_and_bibref_labels(self):
+        a1 = self._strip_locations(
+            parse_to_ast("See [[id, Custom Label]] here.\n").to_dict()
+        )["blocks"][0]["inlines"][1]
+        self.assertEqual(a1["variant"], "anchor")
+        self.assertEqual(a1["target"], "id")
+        self.assertEqual(
+            a1["inlines"], [{"name": "text", "type": "string", "value": "Custom Label"}]
+        )
+
+        a2 = self._strip_locations(parse_to_ast("See anchor:id[] here.\n").to_dict())[
+            "blocks"
+        ][0]["inlines"][1]
+        self.assertEqual(a2["variant"], "anchor")
+        self.assertEqual(a2["target"], "id")
+        self.assertEqual(a2.get("inlines", []), [])
+
+        a3 = self._strip_locations(
+            parse_to_ast("See anchor:id[Custom, Label] here.\n").to_dict()
+        )["blocks"][0]["inlines"][1]
+        self.assertEqual(a3["variant"], "anchor")
+        self.assertEqual(a3["target"], "id")
+        self.assertEqual(
+            a3["inlines"],
+            [{"name": "text", "type": "string", "value": "Custom, Label"}],
+        )
+
+        b1 = self._strip_locations(
+            parse_to_ast("See [[[pp, Pragmatic Programmer]]] here.\n").to_dict()
+        )["blocks"][0]["inlines"][1]
+        self.assertEqual(b1["variant"], "bibref")
+        self.assertEqual(b1["target"], "pp")
+        self.assertEqual(
+            b1["inlines"],
+            [{"name": "text", "type": "string", "value": "Pragmatic Programmer"}],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

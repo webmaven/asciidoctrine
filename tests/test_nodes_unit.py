@@ -1637,7 +1637,7 @@ def test_document_loader_type_enforcement():
 
 
 def test_document_title_type_enforcement() -> None:
-    from asciidoctrine.nodes import Text, Title
+    from asciidoctrine.nodes import DiscreteHeading, Header, Section, Text, Title
 
     doc = Document()
     title_node = Title([Text("My Title")])
@@ -1652,18 +1652,37 @@ def test_document_title_type_enforcement() -> None:
     assert isinstance(doc.title, Title)
     assert doc.title.inlines[0].value == "Tuple Title"
 
+    doc.title = "String Title"
+    assert isinstance(doc.title, Title)
+    assert len(doc.title.inlines) == 1
+    assert isinstance(doc.title.inlines[0], Text)
+    assert doc.title.inlines[0].value == "String Title"
+
     doc.title = None
     assert doc.title is None
 
     with pytest.raises(
-        TypeError, match="Document title must be a Title, a sequence of Nodes, or None"
+        TypeError, match="title must be a Title, str, a sequence of Nodes, or None"
     ):
         doc.title = 123  # type: ignore[assignment]
 
-    with pytest.raises(
-        TypeError, match="Document title must be a Title, a sequence of Nodes, or None"
-    ):
-        doc.title = "Invalid String Title"  # type: ignore[assignment]
+    # Normalization across Node subclasses
+    sec = Section(level=1, title="Section Str")
+    assert isinstance(sec.title, Title)
+    assert sec.title.inlines[0].value == "Section Str"
+
+    dh = DiscreteHeading(level=2, title=[Text("List Heading")])
+    assert isinstance(dh.title, Title)
+    assert dh.title.inlines[0].value == "List Heading"
+
+    hdr = Header(title="Header Str")
+    assert isinstance(hdr.title, Title)
+    assert hdr.title.inlines[0].value == "Header Str"
+
+    n = Node()
+    n.title = "Base Node Title"
+    assert isinstance(n.title, Title)
+    assert n.title.inlines[0].value == "Base Node Title"
 
 
 def test_child_collection_runtime_protocol() -> None:

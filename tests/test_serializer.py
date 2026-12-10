@@ -650,3 +650,127 @@ It should roundtrip.
                 doc2 = parse_to_ast(serialized)
             self.assertEqual(doc2.name, doc.name)
             self.assertEqual(len(doc2.blocks), len(doc.blocks))
+
+    def test_section_title_without_duplicate_block_title_and_heading_metadata(self):
+        from asciidoctrine.nodes import DiscreteHeading, Document, Section, Text, Title
+
+        list_title_section = Section(
+            level=2, title=[Text("My"), Text(" Section")], blocks=[]
+        )
+        self.assertEqual(
+            serialize_to_asciidoc(Document(blocks=[list_title_section])),
+            "=== My Section\n",
+        )
+
+        str_title_section = Section(level=2, title="Plain Title", blocks=[])
+        self.assertEqual(
+            serialize_to_asciidoc(Document(blocks=[str_title_section])),
+            "=== Plain Title\n",
+        )
+
+        fallback_section = Section(
+            level=None, title=Title([Text("Fallback")]), blocks=[]
+        )
+        self.assertEqual(
+            serialize_to_asciidoc(Document(blocks=[fallback_section])),
+            "== Fallback\n",
+        )
+
+        # Parsed section round-trip must not emit duplicate .Title line
+        parsed_sec = parse_to_ast("== Section Title\n\nBody.\n")
+        self.assertEqual(
+            serialize_to_asciidoc(parsed_sec), "== Section Title\n\nBody.\n"
+        )
+
+        id_heading = DiscreteHeading(level=2, title=Title([Text("Floating")]))
+        id_heading.attributes = {"id": "float-id", "foo": "bar"}
+        self.assertEqual(
+            serialize_to_asciidoc(Document(blocks=[id_heading])),
+            "[[float-id]]\n[discrete,foo=bar]\n=== Floating\n",
+        )
+
+        fallback_heading = DiscreteHeading(level=None, title=Title([Text("Fallback")]))
+        self.assertEqual(
+            serialize_to_asciidoc(Document(blocks=[fallback_heading])),
+            "[discrete]\n== Fallback\n",
+        )
+
+        str_heading = DiscreteHeading(level=2, title="Str Head")
+        self.assertEqual(
+            serialize_to_asciidoc(Document(blocks=[str_heading])),
+            "[discrete]\n=== Str Head\n",
+        )
+
+        bool_heading = DiscreteHeading(level=2, title=Title([Text("Bool")]))
+        bool_heading.attributes = {"breakable": True}
+        self.assertEqual(
+            serialize_to_asciidoc(Document(blocks=[bool_heading])),
+            "[discrete,breakable]\n=== Bool\n",
+        )
+
+        quoted_heading = DiscreteHeading(level=2, title=Title([Text("Quoted")]))
+        quoted_heading.attributes = {"caption": "Hello World"}
+        self.assertEqual(
+            serialize_to_asciidoc(Document(blocks=[quoted_heading])),
+            '[discrete,caption="Hello World"]\n=== Quoted\n',
+        )
+
+    def test_macro_attribute_boolean_positional_and_default_first_attr_serialization(
+        self,
+    ):
+        from asciidoctrine.nodes import Audio, Image, Listing, Toc, Video
+
+        image = Image(target="sunset.jpg", attributes={"width": True})
+        self.assertEqual(serialize_to_asciidoc(image), "image::sunset.jpg[width]\n")
+
+        image_positional = Image(
+            target="sunset.jpg", attributes={"positional": ["Alt text", "300"]}
+        )
+        self.assertEqual(
+            serialize_to_asciidoc(image_positional),
+            "image::sunset.jpg[Alt text, 300]\n",
+        )
+
+        image_no_alt = Image(target="sunset.jpg", attributes={"width": "300"})
+        self.assertEqual(
+            serialize_to_asciidoc(image_no_alt), "image::sunset.jpg[width=300]\n"
+        )
+
+        audio = Audio(target="sound.mp3", attributes={"autoplay": True})
+        self.assertEqual(serialize_to_asciidoc(audio), "audio::sound.mp3[autoplay]\n")
+
+        video = Video(target="movie.mp4", attributes={"controls": True})
+        self.assertEqual(serialize_to_asciidoc(video), "video::movie.mp4[controls]\n")
+
+        toc = Toc(attributes={"levels": True})
+        self.assertEqual(serialize_to_asciidoc(toc), "toc::[levels]\n")
+
+        listing = Listing(inlines=[], attributes={"title": "My Code"})
+        self.assertEqual(serialize_to_asciidoc(listing), ".My Code\n----\n----\n")
+
+    def test_inline_anchor_and_bibref_roundtrip(self):
+        for src in (
+            "See [[id, Custom Label]] here.\n",
+            "See [[[pp, Pragmatic Programmer]]] here.\n",
+            "See anchor:id[] here.\n",
+            "See anchor:id[Custom, Label] here.\n",
+        ):
+            with self.subTest(source=src):
+                ast = parse_to_ast(src)
+                serialized = serialize_to_asciidoc(ast)
+                self.assertEqual(serialized, src)
+                self._assert_roundtrip(src)
+
+    def test_sidebar_promotion_roundtrip(self):
+        for src in (
+            "[sidebar]\n====\nSidebar on example.\n====\n",
+            "[sidebar]\n~~~~\nSidebar on open.\n~~~~\n",
+            "[sidebar]\nSidebar on paragraph.\n",
+            ".Sidebar Title\n[sidebar]\n====\nWith title.\n====\n",
+        ):
+            with self.subTest(source=src):
+                ast = parse_to_ast(src)
+                self.assertEqual(ast.blocks[0].name, "sidebar")
+                serialized = serialize_to_asciidoc(ast)
+                self.assertEqual(serialized, src)
+                self._assert_roundtrip(src)

@@ -42,6 +42,7 @@ from .nodes import (
     Quote,
     Revision,
     Section,
+    Sidebar,
     Stem,
     Table,
     TableCell,
@@ -739,6 +740,25 @@ class AsciiDocTransformer(
                                 )
                                 delimiter = getattr(block, "delimiter", None)
                                 block = Quote(blocks=blocks, delimiter=delimiter)  # type: ignore
+                            else:
+                                block.attributes["style"] = v
+                        elif variant == "sidebar":
+                            if isinstance(block, (Paragraph, Example, Open)):
+                                old_title = block.title
+                                old_attrs = dict(block.attributes)
+                                old_loc = block.location
+                                if isinstance(block, Paragraph):
+                                    block.title = None
+                                    block.attributes = {}
+                                    blocks = [block]
+                                else:
+                                    blocks = block.blocks
+                                delimiter = getattr(block, "delimiter", None)
+                                block = Sidebar(blocks=blocks, delimiter=delimiter)
+                                block.title = old_title
+                                block.attributes.update(old_attrs)
+                                block.attributes["style"] = v
+                                block.location = old_loc
                             else:
                                 block.attributes["style"] = v
                         elif variant in ["discrete", "float"]:

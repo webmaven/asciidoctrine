@@ -74,9 +74,31 @@ class Node:
         self.name: str = "unknown"
         self.type: str = "block"
         self.attributes: dict[str, Any] = {}
-        self.title: Title | None = None
+        self._title: Title | None = None
         self.location: list[dict[str, int]] | None = None
         self._source_text: str | None = None
+
+    @property
+    def title(self) -> Title | None:
+        """Optional title node, normalized to `Title | None`."""
+        return self._title
+
+    @title.setter
+    def title(self, value: Title | Sequence[Node] | str | None) -> None:
+        if value is None or isinstance(value, Title):
+            self._title = value
+        elif isinstance(value, str):
+            self._title = Title(inlines=[Text(value)])
+        elif (
+            isinstance(value, Sequence)
+            and not isinstance(value, (str, bytes, bytearray))
+            and all(isinstance(n, Node) for n in value)
+        ):
+            self._title = Title(inlines=list(value))
+        else:
+            raise TypeError(
+                f"title must be a Title, str, a sequence of Nodes, or None, got {type(value).__name__}"
+            )
 
     def append(self, child: Node) -> None:
         self.children.append(child)
@@ -130,11 +152,8 @@ class Node:
         for key, nodes in self.get_child_collections().items():
             data[key] = [n.to_dict() for n in nodes]
 
-        if hasattr(self, "title") and self.title:
-            if hasattr(self.title, "to_list"):
-                data["title"] = self.title.to_list()
-            elif isinstance(self.title, list):
-                data["title"] = [n.to_dict() for n in self.title]
+        if self.title is not None:
+            data["title"] = self.title.to_list()
 
         if self.attributes and self._should_serialize_attributes:
             data["attributes"] = self.attributes
@@ -252,7 +271,6 @@ class Document(BlockNode):
         base_dir: str | None = None,
         safe_mode: int = 0,
     ):
-        self._title: Title | None = None
         super().__init__()
         self.name = "document"
         self.type = "block"
@@ -267,22 +285,6 @@ class Document(BlockNode):
         self.safe_mode: int = safe_mode
         self.footnotes: list[dict[str, Any]] = []
         self.loader: FileProvider | None = None
-
-    @property
-    def title(self) -> Title | None:
-        """Optional document title."""
-        return self._title
-
-    @title.setter
-    def title(self, value: Title | Sequence[Node] | None) -> None:
-        if value is None or isinstance(value, Title):
-            self._title = value
-        elif isinstance(value, (list, tuple)):
-            self._title = Title(inlines=list(value))
-        else:
-            raise TypeError(
-                f"Document title must be a Title, a sequence of Nodes, or None, got {type(value).__name__}"
-            )
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize document with header and resolved attributes."""
@@ -434,7 +436,7 @@ class DiscreteHeading(BlockNode):
     def __init__(
         self,
         level: int,
-        title: Title | None = None,
+        title: Title | Sequence[Node] | str | None = None,
         absolute_level: int | None = None,
         strict: bool = False,
     ):
@@ -508,7 +510,7 @@ class Header(Node):
 
     def __init__(
         self,
-        title: Title | None = None,
+        title: Title | Sequence[Node] | str | None = None,
         authors: list[Author] | None = None,
         revision: Revision | None = None,
         attributes: dict[str, Any] | None = None,
@@ -592,7 +594,7 @@ class Section(BlockNode):
     def __init__(
         self,
         level: int,
-        title: Title | None = None,
+        title: Title | Sequence[Node] | str | None = None,
         blocks: Sequence[Node] | None = None,
         absolute_level: int | None = None,
         strict: bool = False,
@@ -1606,7 +1608,7 @@ class Collapsible(BlockNode):
 
     def __init__(
         self,
-        title: Title | None = None,
+        title: Title | Sequence[Node] | str | None = None,
         blocks: Sequence[Node] | None = None,
         attributes: dict[str, Any] | None = None,
     ):
@@ -1670,11 +1672,13 @@ class Sidebar(BlockNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"blocks": self.blocks}
 
-    def __init__(self, blocks: Sequence[Node] | None = None, delimiter: str = "****"):
+    def __init__(
+        self, blocks: Sequence[Node] | None = None, delimiter: str | None = "****"
+    ):
         super().__init__()
         self.name = "sidebar"
         self.type = "block"
-        self.form = "delimited"
+        self.form = "delimited" if delimiter else "paragraph"
         self.delimiter = delimiter
         self.blocks: list[Node] = list(blocks) if blocks else []
 
