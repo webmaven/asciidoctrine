@@ -112,7 +112,8 @@
   INDENTED_LITERAL_LINE.-10: /[^ \t\n][^\n]*/
   ```
   with Pass-1 `PARA_FIRST_RAW_LINE.-10: /[^ \t\n][^\n]*/` registered in `InlineTransformer._RAW_INLINE_TOKEN_TYPES` and `_TERMINAL_NAMES`. Update `BlockTransformer.indented_literal` (`min_indent` stripping, tab handling, `_build_verbatim_inlines`, exact multi-line `Text.location`), and retire `_merge_indented_literals` & `literal_content` stubs.
-- [x] **Step 3:** Record Grammar Learning #31 in `AGENTS.md`, run full pytest suite + `ChartBounds` + `$PY bin/bench.py --compare tmp/bench_be1163f_baseline.json --json-out tmp/bench_post_phase0.json` (plus clean A/B `--tier quick`: **Parse `1.04x` | End-to-end `1.07x`**), `ruff`, `mypy`, `sphinx -b html`; independent reviewer subagent (`APPROVE`); commit (`403f15f`).
+- [x] **Step 3:** Record Grammar Learning #31 in `AGENTS.md`, run full pytest suite + `ChartBounds` + `$PY bin/bench.py --compare tmp/bench_be1163f_baseline.json --json-out tmp/bench_post_phase0.json`, `ruff`, `mypy`, `sphinx -b html`; independent reviewer subagent (`APPROVE`); commit (`403f15f`).
+  - **Phase 0 Benchmark Summary (`be1163f` -> `403f15f`):** Clean A/B `--tier quick` showed **Parse speedup `1.04x` | End-to-end speedup `1.07x`**. Full 34-case `bin/bench.py` (`tmp/bench_post_phase0.json` vs `tmp/bench_be1163f_baseline.json`) showed Earley `ItemsDelta` down `-28.5%` to `-34.5%` on `long_dlist`, `-4.6%` to `-7.3%` on real docs, `-0.7%` on `prose_*`, `+0.1%..+0.7%` on paragraphs/lists/tables, and `0.0%` on `inline_*`.
 
 ---
 
