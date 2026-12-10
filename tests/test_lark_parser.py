@@ -15,3 +15,467 @@ def test_parse_to_ast_default_base_dir_and_safe_mode():
     doc = parse_to_ast("Hello World\n")
     assert doc.base_dir is None
     assert doc.safe_mode == 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 Task 1.2: lark_parser.py coverage hardening
+# ---------------------------------------------------------------------------
+
+
+def test_lark_parser_syntax_errors_and_unclosed_footnote():
+    from asciidoctrine import lark_parser as lp
+    from asciidoctrine.lark_parser import AsciiDocSyntaxError
+
+    # 1. _check_unclosed_inline_footnote handles nested brackets and malformed footnotes
+    with pytest.raises(AsciiDocSyntaxError, match="Unclosed inline footnote"):
+        lp._check_unclosed_inline_footnote(
+            "See footnote:[outer [inner] unclosed\n",
+            {1: ("<root>", 1)},
+            RuntimeError("orig"),
+        )
+    # Closed footnote followed by no raise
+    lp._check_unclosed_inline_footnote(
+        "See footnote:[closed [ok]] fine\n",
+        {1: ("<root>", 1)},
+        RuntimeError("orig"),
+    )
+
+    # 2. _format_expected_terminals when only __ANON_ tokens exist
+    class FakeExc:
+        expected = {"__ANON_0", "__ANON_1"}
+
+    assert lp._format_expected_terminals(FakeExc()) == ""
+
+
+def test_parse_inlines_empty_and_raw_inline_edge_cases():
+    from lark import Token
+
+    from asciidoctrine import lark_parser as lp
+    from asciidoctrine.nodes import Span, Text, Title
+
+    assert lp.parse_inlines("") == []
+
+    tr = lp.AsciiDocTransformer()
+    assert tr._parse_raw_inline_token(Token("RAW_LINE", "")) == []
+    assert tr._WS(Token("_WS", " ")) is lp.Discard
+    assert tr._NEWLINE(Token("_NEWLINE", "\n")) is lp.Discard
+
+    # block_title with non-Text second child & direct Span second child
+    span_child = Span("strong", "constrained", [Text("B")])
+    res_list = tr.block_title(
+        None,
+        [
+            Token("BLOCK_TITLE_LEAD", ".A", line=1, column=1, end_line=1, end_column=3),
+            [span_child],
+        ],
+    )
+    assert isinstance(res_list, Title)
+    assert isinstance(res_list.inlines[0], Text) and res_list.inlines[0].value == "A"
+
+    res_single = tr.block_title(
+        None,
+        [
+            Token("BLOCK_TITLE_LEAD", ".Z", line=2, column=1, end_line=2, end_column=3),
+            span_child,
+        ],
+    )
+    assert isinstance(res_single, Title)
+    assert len(res_single.inlines) == 2
+
+    # _parse_raw_inline_token when transform returns single Node vs other
+    tr_single = lp.AsciiDocTransformer()
+    tr_single.transform = lambda tree: Title([Text("x")])  # type: ignore[method-assign]
+    out_single = tr_single._parse_raw_inline_token(
+        Token("RAW_LINE", "*bold*", line=1, column=1, end_line=1, end_column=7)
+    )
+    assert len(out_single) == 1 and isinstance(out_single[0], Title)
+
+    tr_other = lp.AsciiDocTransformer()
+    tr_other.transform = lambda tree: "unexpected"  # type: ignore[method-assign]
+    assert tr_other._parse_raw_inline_token(Token("RAW_LINE", "*bold*")) == []
+
+
+def test_header_multiple_authors_and_negated_attribute_entry():
+    doc = parse_to_ast(
+        "= Doc Title\nAlice <a@example.com>; Bob <b@example.com>\n\n:foo: bar\n:!foo:\n"
+    )
+    assert doc.header is not None
+    assert len(doc.header.authors) == 2
+    assert "foo" not in doc.attributes
+
+
+def test_attributed_block_variants_roles_styles_options_cols_and_macros():
+    from asciidoctrine import lark_parser as lp
+    from asciidoctrine.lark_parser import AsciiDocSyntaxError
+    from asciidoctrine.nodes import (
+        DiscreteHeading,
+        Listing,
+        Paragraph,
+        Section,
+        Sidebar,
+        Stem,
+        Table,
+    )
+
+    # Multiple roles stacked + fallback styles on Listing/Paragraph + generic block macro
+    src = (
+        "[.first]\n"
+        "[.second]\n"
+        "Styled para.\n\n"
+        "[discrete]\n"
+        "Paragraph with discrete style.\n\n"
+        "[NOTE]\n"
+        "----\n"
+        "noted listing\n"
+        "----\n\n"
+        "[verse]\n"
+        "----\n"
+        "versed listing\n"
+        "----\n\n"
+        "[quote]\n"
+        "----\n"
+        "quoted listing\n"
+        "----\n\n"
+        "[sidebar]\n"
+        "----\n"
+        "sidebar listing\n"
+        "----\n\n"
+        "[stem]\n"
+        "----\n"
+        "stem listing\n"
+        "----\n\n"
+        "custom::my-target[a=1]\n"
+    )
+    doc = parse_to_ast(src)
+    assert doc.blocks[0].attributes["role"] == "first second"
+    assert doc.blocks[1].attributes["style"] == "discrete"
+    assert (
+        isinstance(doc.blocks[2], Listing)
+        and doc.blocks[2].attributes["style"] == "NOTE"
+    )
+    assert (
+        isinstance(doc.blocks[3], Listing)
+        and doc.blocks[3].attributes["style"] == "verse"
+    )
+    assert (
+        isinstance(doc.blocks[4], Listing)
+        and doc.blocks[4].attributes["style"] == "quote"
+    )
+    assert (
+        isinstance(doc.blocks[5], Listing)
+        and doc.blocks[5].attributes["style"] == "sidebar"
+    )
+    assert (
+        isinstance(doc.blocks[6], Listing)
+        and doc.blocks[6].attributes["style"] == "stem"
+    )
+    assert doc.blocks[7].name == "custom"
+    assert doc.blocks[7].attributes["target"] == "my-target"
+
+    # [cols=...] invalid patterns, Text node, list[Node], and bad absolute-level
+    doc_cols_star = parse_to_ast('[cols="bad*"]\n|===\n| a\n|===\n')
+    assert isinstance(doc_cols_star.blocks[0], Table)
+
+    doc_cols = parse_to_ast(
+        '[cols="notanint"]\n|===\n| b\n|===\n\n'
+        '[options="reversed,compact"]\n. first\n\n'
+        "[absolute-level=2]\nPlain para.\n"
+    )
+    assert isinstance(doc_cols.blocks[0], Table)
+    assert doc_cols.blocks[1].attributes["options"] == "compact"
+    assert doc_cols.blocks[2].attributes["absolute-level"] == "2"
+
+    with pytest.raises(AsciiDocSyntaxError, match="Invalid absolute-level"):
+        parse_to_ast("[absolute-level=bad]\n== Sec\n", strict=True)
+    doc_lenient = parse_to_ast("[absolute-level=bad]\n== Sec\n", strict=False)
+    assert isinstance(doc_lenient.blocks[0], Section)
+
+    # [discrete] on Section -> DiscreteHeading, and [stem] with non-list stem attribute
+    tr = lp.AsciiDocTransformer()
+    tr.attributes["stem"] = "not-a-list"  # type: ignore[assignment]
+    sec = Section(level=1, title=None)
+    from asciidoctrine.nodes import Text, Title
+
+    sec.title = Title([Text("Float Sec")])
+    dh = tr.attributed_block(None, [{"style": "float"}, sec])
+    assert isinstance(dh, DiscreteHeading)
+
+    para = Paragraph(inlines=[Text("x+y")])
+    stem_blk = tr.attributed_block(None, [{"style": "stem"}, para])
+    assert isinstance(stem_blk, Stem) and stem_blk.variant == "asciimath"
+
+    # Non-paragraph/example/open sidebar keeps Sidebar wrap for Open too; list options in attributed_block
+    from asciidoctrine.nodes import Collapsible, Example
+
+    ex = Example(blocks=[Paragraph(inlines=[Text("inside")])])
+    col = tr.attributed_block(None, [{"options": [Text("collapsible")]}, ex])
+    assert isinstance(col, Collapsible)
+
+    # Sidebar on Open/Example retains attributes
+    ex2 = Example(blocks=[Paragraph(inlines=[Text("ex")])])
+    sb = tr.attributed_block(None, [{"style": "sidebar"}, ex2])
+    assert isinstance(sb, Sidebar)
+
+    # List/Text cols directly on Table
+    tbl = Table()
+    tbl.attributes["cols"] = [Text("2*")]
+    tr.attributed_block(None, [{"cols": [Text("2*")]}, Table()])
+    tr.attributed_block(None, [{"cols": Text("bad")}, Table()])
+
+    # Malformed shorthands / multiple options in attribute_list
+    from lark import Token
+
+    attrs_edge = tr.attribute_list(
+        None, [Token("attribute_content", "#,.,%opt1,%opt2")]
+    )
+    assert attrs_edge["options"] == "opt1,opt2"
+
+
+def test_syntax_auditor_malformed_macro_footnote_and_cell_spec():
+    from asciidoctrine.lark_parser import AsciiDocSyntaxError, ASTSyntaxAuditor
+    from asciidoctrine.nodes import (
+        Document,
+        Paragraph,
+        Table,
+        TableCell,
+        TableRow,
+        Text,
+    )
+
+    # Malformed block macro without brackets
+    with pytest.raises(AsciiDocSyntaxError, match="Malformed block macro"):
+        parse_to_ast("image::missing_brackets.png\n", strict=True)
+
+    # Direct ASTSyntaxAuditor checks for unclosed footnote and malformed table cell specs
+    para = Paragraph(inlines=[Text("See footnote:[unclosed")])
+    para.location = [{"line": 1, "col": 1}, {"line": 1, "col": 22}]
+    aud = ASTSyntaxAuditor(["See footnote:[unclosed"])
+    with pytest.raises(AsciiDocSyntaxError, match="Unclosed inline footnote"):
+        aud.visit(Document(blocks=[para]))
+
+    for bad_cell_line in ("|1..2+ x", "|2. x", "|2 x"):
+        cell = TableCell(blocks=[Paragraph(inlines=[Text("x")])])
+        cell.location = [{"line": 1, "col": 1}, {"line": 1, "col": len(bad_cell_line)}]
+        tbl = Table(rows=[TableRow(cells=[cell])])
+        aud_tbl = ASTSyntaxAuditor([bad_cell_line])
+        with pytest.raises(AsciiDocSyntaxError, match="Malformed table cell specifier"):
+            aud_tbl.visit(Document(blocks=[tbl]))
+
+
+def test_resolve_list_continuations_edge_cases():
+    from asciidoctrine.lark_parser import resolve_list_continuations
+    from asciidoctrine.nodes import (
+        DescriptionList,
+        DescriptionListItem,
+        List,
+        ListItem,
+        Paragraph,
+        Text,
+    )
+
+    # Consecutive DescriptionLists merge
+    dl1 = DescriptionList(
+        items=[DescriptionListItem(terms=[Paragraph(inlines=[Text("T1")])])]
+    )
+    dl2 = DescriptionList(
+        items=[DescriptionListItem(terms=[Paragraph(inlines=[Text("T2")])])]
+    )
+    merged = resolve_list_continuations([dl1, dl2])
+    assert len(merged) == 1 and len(merged[0].items) == 2
+
+    # Continuation '+' when last_active_item starts None (recovered from deepest resolved[-1])
+    lst = List(variant="unordered", marker="*", items=[ListItem("*", [Text("Item 1")])])
+    plus = Paragraph(inlines=[Text("+")])
+    cont = Paragraph(inlines=[Text("Attached")])
+    # Pass standalone item branch too
+    res = resolve_list_continuations([lst, plus, cont])
+    assert len(res) == 1 and len(res[0].items[0].blocks) == 1
+
+    standalone_li = ListItem("*", [Text("Solo")])
+    res_solo = resolve_list_continuations([standalone_li])
+    assert len(res_solo) == 1
+
+
+def test_earley_helpers_and_cache_fallback(monkeypatch, tmp_path):
+    from lark.grammar import NonTerminal, Rule
+
+    from asciidoctrine import lark_parser as lp
+    from asciidoctrine.lark_parser import Item
+
+    # _get_cache_dir fallback on OSError
+    monkeypatch.setattr(lp.platformdirs, "user_cache_dir", lambda _name: str(tmp_path))
+
+    def fail_touch(*_a, **_kw):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(lp.Path, "touch", fail_touch)
+    assert lp._get_cache_dir() == lp.Path(lp.tempfile.gettempdir())
+
+    # _FastItem.__eq__ paths
+    r = Rule(NonTerminal("s"), [])
+    ns = lp._EarleyState(1, r, 0, set(), {NonTerminal("s")}, {}, [0])
+    fi1 = object.__new__(lp._FastItem)
+    fi1._state = ns
+    fi1.s = ns.s
+    fi1.start = 0
+    fi1.rule = r
+    fi1._key = ns.sid_shifted | 0
+    fi2 = object.__new__(lp._FastItem)
+    fi2._state = ns
+    fi2.s = ns.s
+    fi2.start = 0
+    fi2.rule = r
+    fi2._key = ns.sid_shifted | 0
+    assert fi1 == fi1
+    assert fi1 == fi2
+    assert fi1 == Item(r, 0, 0)
+    assert (fi1 == "not-an-item") is False
+
+    # _regex_first_chars paths
+    assert lp._regex_first_chars(r"[") is None
+    assert lp._regex_first_chars(r"\d+") == frozenset("0123456789")
+    assert lp._regex_first_chars(r"\s") is not None
+    assert lp._regex_first_chars(r"\w") is None
+    assert lp._regex_first_chars(r"[\x00-\xff]") is None
+    assert lp._regex_first_chars(r"a", lp.re.IGNORECASE) == frozenset({"a", "A"})
+    assert lp._regex_first_chars(r"(a|b)?c") is not None
+    assert lp._regex_first_chars(r"a*") is None
+
+    # _check_earley_capabilities / _optimize_earley_parser defensive branches
+    class BadParser:
+        pass
+
+    assert "missing" in (lp._check_earley_capabilities(BadParser()) or "")
+
+    class BadSig:
+        predict_and_complete = 123
+        _parse = None
+        predictions = {}
+        TERMINALS = set()
+        NON_TERMINALS = set()
+        SymbolNode = object
+
+    assert "cannot inspect" in (lp._check_earley_capabilities(BadSig()) or "")
+
+    class BadSymNode:
+        def predict_and_complete(self, a, b, c, d, e):
+            pass
+
+        _parse = None
+        predictions = {}
+        TERMINALS = set()
+        NON_TERMINALS = set()
+        SymbolNode = object
+
+    assert "SymbolNode missing" in (lp._check_earley_capabilities(BadSymNode()) or "")
+
+    class FakeLark:
+        parser = None
+
+    lp._optimize_earley_parser(FakeLark())  # type: ignore[arg-type]
+
+    # _optimize_earley_parser defensive check: already-optimized parser is a no-op
+    doc_parser = lp.get_document_parser()
+    lp._optimize_earley_parser(doc_parser)
+    lp.clear_parser_cache()
+
+
+def test_lark_parser_remaining_branches(monkeypatch):
+    from lark.exceptions import VisitError
+    from lark.grammar import NonTerminal, Rule
+
+    from asciidoctrine import lark_parser as lp
+    from asciidoctrine.lark_parser import (
+        Admonition,
+        AsciiDocSyntaxError,
+        ASTSyntaxAuditor,
+        resolve_list_continuations,
+    )
+    from asciidoctrine.loader import MemoryLoader
+    from asciidoctrine.nodes import (
+        Collapsible,
+        Document,
+        Example,
+        ListItem,
+        Paragraph,
+        Text,
+    )
+
+    tr = lp.AsciiDocTransformer()
+    # Line 727: [note] on Example -> Admonition
+    adm = tr.attributed_block(
+        None, [{"style": "note"}, Example(blocks=[Paragraph(inlines=[Text("x")])])]
+    )
+    assert isinstance(adm, Admonition) and adm.variant == "note"
+
+    # Line 944: list options containing plain strings
+    col = tr.attributed_block(
+        None,
+        [
+            {"options": ["collapsible"]},
+            Example(blocks=[Paragraph(inlines=[Text("c")])]),
+        ],
+    )
+    assert isinstance(col, Collapsible)
+
+    # Lines 1067-1068: string child in attribute_list
+    assert tr.attribute_list(None, ["role=lead"])["role"] == "lead"
+
+    # Lines 1366-1367: malformed block macro without brackets caught by ASTSyntaxAuditor
+    with pytest.raises(AsciiDocSyntaxError, match="Malformed block macro"):
+        ASTSyntaxAuditor(["foo::bar"]).visit(
+            Document(blocks=[Paragraph(inlines=[Text("foo::bar")])])
+        )
+
+    # _regex_first_chars additional branches: empty branch & category inside class
+    assert lp._regex_first_chars(r"(?:|a)b") == frozenset({"a", "b"})
+    assert lp._regex_first_chars(r"^a") == frozenset({"a"})
+    assert lp._regex_first_chars(r"[\d]") == frozenset("0123456789")
+    assert lp._regex_first_chars(r"[\w]") is None
+
+    # Standalone Item fallback in resolve_list_continuations
+    solo = ListItem("*", [Text("Solo")])
+    assert len(resolve_list_continuations([solo])) == 1
+
+    # Line 1746: validate_custom_scheme invalid characters
+    with pytest.raises(ValueError, match="invalid characters"):
+        lp.validate_custom_scheme("ab_cd")
+
+    # Line 1883: syntax error inside an included file includes filename in message
+    loader = MemoryLoader({"bad_inc.adoc": "footnote:[unclosed"})
+
+    with pytest.raises(AsciiDocSyntaxError, match="Unclosed inline footnote"):
+        parse_to_ast(
+            "include::bad_inc.adoc[]\n",
+            loader=loader,
+            base_dir=".",
+        )
+
+    # Lines 2146-2148: _EarleyState with unseen origin nonterminal
+    lhs = NonTerminal("unseen_lhs")
+    rhs = NonTerminal("seen_rhs")
+    st = lp._EarleyState(1, Rule(lhs, [rhs]), 0, set(), {lhs, rhs}, {}, [0])
+    assert st.origin_sid == 2
+
+    # Lines 2967-2976: parse_inlines VisitError & single-Node / other return paths
+    monkeypatch.setattr(
+        lp.AsciiDocTransformer,
+        "transform",
+        lambda _self, _tree: Text("single-node"),
+    )
+    single_res = lp.parse_inlines("*bold*")
+    assert len(single_res) == 1 and isinstance(single_res[0], Text)
+
+    monkeypatch.setattr(
+        lp.AsciiDocTransformer,
+        "transform",
+        lambda _self, _tree: "not-a-node",
+    )
+    assert lp.parse_inlines("*bold*") == []
+
+    def raise_visit_err(_self, _tree):
+        raise VisitError("r", None, AsciiDocSyntaxError("boom", line=1, column=1))
+
+    monkeypatch.setattr(lp.AsciiDocTransformer, "transform", raise_visit_err)
+    with pytest.raises(AsciiDocSyntaxError, match="boom"):
+        lp.parse_inlines("*bold*")
