@@ -742,13 +742,21 @@ class AsciiDocTransformer(
                                 block.attributes["style"] = v
                         elif variant == "quote":
                             if isinstance(block, (Paragraph, Example, Open)):
-                                blocks = (
-                                    block.blocks
-                                    if hasattr(block, "blocks")
-                                    else [block]
-                                )
+                                old_title = block.title
+                                old_attrs = dict(block.attributes)
+                                old_loc = block.location
+                                if isinstance(block, Paragraph):
+                                    block.title = None
+                                    block.attributes = {}
+                                    blocks = [block]
+                                else:
+                                    blocks = block.blocks
                                 delimiter = getattr(block, "delimiter", None)
-                                block = Quote(blocks=blocks, delimiter=delimiter)  # type: ignore
+                                block = Quote(blocks=blocks, delimiter=delimiter)
+                                block.title = old_title
+                                block.attributes.update(old_attrs)
+                                block.attributes["style"] = v
+                                block.location = old_loc
                             else:
                                 block.attributes["style"] = v
                         elif variant == "sidebar":

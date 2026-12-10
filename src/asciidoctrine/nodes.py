@@ -1629,7 +1629,7 @@ class Quote(BlockNode):
     def __init__(
         self,
         blocks: Sequence[Node] | None = None,
-        delimiter: str = "____",
+        delimiter: str | None = "____",
         attribution: str | None = None,
         citetitle: str | None = None,
         attributes: dict[str, Any] | None = None,
@@ -1637,7 +1637,7 @@ class Quote(BlockNode):
         super().__init__()
         self.name = "quote"
         self.type = "block"
-        self.form = "delimited"
+        self.form = "delimited" if delimiter else "paragraph"
         self.delimiter = delimiter
         self.blocks: list[Node] = list(blocks) if blocks else []
         self.attribution: str | None = attribution

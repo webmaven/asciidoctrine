@@ -2082,3 +2082,22 @@ def test_indented_then_normal_split_and_whitespace_blank_lines():
 
     doc_ws_lit = parse_to_ast("  lit 1\n   \n  lit 2\n")
     assert [b.name for b in doc_ws_lit.blocks] == ["literal", "literal"]
+
+
+def test_quote_paragraph_form_and_metadata():
+    """Paragraph-form [quote] emits form='paragraph', delimiter=None, and preserves metadata (#143)."""
+    doc = parse_to_ast(
+        ".Famous Saying\n[#q1]\n[quote, Jane Doe, On Writing]\nWords matter.\n"
+    )
+    assert len(doc.blocks) == 1
+    q = doc.blocks[0]
+    assert q.name == "quote"
+    assert q.form == "paragraph"
+    assert q.delimiter is None
+    assert q.attribution == "Jane Doe"
+    assert q.citetitle == "On Writing"
+    assert q.attributes.get("style") == "quote"
+    assert q.attributes.get("id") == "q1"
+    assert q.title is not None
+    assert q.blocks[0].title is None
+    assert q.blocks[0].attributes == {}

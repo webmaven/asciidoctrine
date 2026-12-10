@@ -1,0 +1,70 @@
+{
+  "name": "document",
+  "type": "block",
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 4,
+      "col": 4
+    }
+  ],
+  "blocks": [
+    {
+      "name": "quote",
+      "type": "block",
+      "location": [
+        {
+          "line": 1,
+          "col": 1
+        },
+        {
+          "line": 4,
+          "col": 4
+        }
+      ],
+      "form": "delimited",
+      "delimiter": "____",
+      "attribution": "Jane Doe",
+      "citetitle": "On Writing",
+      "blocks": [
+        {
+          "name": "paragraph",
+          "type": "block",
+          "location": [
+            {
+              "line": 3,
+              "col": 1
+            },
+            {
+              "line": 3,
+              "col": 13
+            }
+          ],
+          "inlines": [
+            {
+              "name": "text",
+              "type": "string",
+              "location": [
+                {
+                  "line": 3,
+                  "col": 1
+                },
+                {
+                  "line": 3,
+                  "col": 13
+                }
+              ],
+              "value": "Words matter."
+            }
+          ]
+        }
+      ],
+      "attributes": {
+        "style": "quote"
+      }
+    }
+  ]
+}
