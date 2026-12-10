@@ -43,7 +43,7 @@ class BaseTransformer:
             elif isinstance(item, Tree):
                 for child in item.children:
                     collect_locations(child)
-            elif isinstance(item, list):
+            elif isinstance(item, (list, tuple)):
                 for subitem in item:
                     collect_locations(subitem)
 

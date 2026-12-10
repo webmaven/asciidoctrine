@@ -1,0 +1,52 @@
+{
+  "name": "document",
+  "type": "block",
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 2,
+      "col": 19
+    }
+  ],
+  "blocks": [
+    {
+      "name": "heading",
+      "type": "block",
+      "location": [
+        {
+          "line": 1,
+          "col": 1
+        },
+        {
+          "line": 2,
+          "col": 19
+        }
+      ],
+      "level": 1,
+      "title": [
+        {
+          "name": "text",
+          "type": "string",
+          "location": [
+            {
+              "line": 2,
+              "col": 4
+            },
+            {
+              "line": 2,
+              "col": 19
+            }
+          ],
+          "value": "Floating Heading"
+        }
+      ],
+      "attributes": {
+        "id": "float-id",
+        "role": "lead"
+      }
+    }
+  ]
+}
