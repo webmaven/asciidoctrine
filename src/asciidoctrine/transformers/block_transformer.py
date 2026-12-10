@@ -720,6 +720,35 @@ class BlockTransformer(BaseTransformer):
         )
         return cast(Passthrough, self._set_location_from_children(pass_node, children))
 
+    def _set_outer_verbatim_location(
+        self, node: Any, children: list[Any], delimiter: str
+    ) -> Any:
+        """Set outer verbatim block location, correcting synthetic END marker width."""
+        self._set_location_from_children(node, children)
+        if not node.location:
+            return node
+        end_token = next(
+            (
+                c
+                for c in children
+                if isinstance(c, Token)
+                and c.type.startswith("OUTER_")
+                and c.type.endswith("_END")
+            ),
+            None,
+        )
+        if (
+            end_token is not None
+            and end_token.line is not None
+            and end_token.column is not None
+            and node.location[1].get("line") == end_token.line
+        ):
+            node.location[1] = {
+                "line": end_token.line,
+                "col": end_token.column + len(delimiter) - 1,
+            }
+        return node
+
     @v_args(meta=True)
     def outer_listing_block(self, meta: Any, children: list[Any]) -> Listing:
         content = ""
@@ -746,7 +775,9 @@ class BlockTransformer(BaseTransformer):
 
         inlines = self._build_verbatim_inlines(content, content_token)
         listing = Listing(inlines=inlines, attributes=attributes, delimiter=delimiter)
-        return cast(Listing, self._set_location_from_children(listing, children))
+        return cast(
+            Listing, self._set_outer_verbatim_location(listing, children, delimiter)
+        )
 
     @v_args(meta=True)
     def outer_literal_block(self, meta: Any, children: list[Any]) -> Literal:
@@ -774,7 +805,9 @@ class BlockTransformer(BaseTransformer):
 
         inlines = self._build_verbatim_inlines(content, content_token)
         literal = Literal(inlines=inlines, attributes=attributes, delimiter=delimiter)
-        return cast(Literal, self._set_location_from_children(literal, children))
+        return cast(
+            Literal, self._set_outer_verbatim_location(literal, children, delimiter)
+        )
 
     @v_args(meta=True)
     def outer_passthrough_block(self, meta: Any, children: list[Any]) -> Passthrough:
@@ -806,7 +839,10 @@ class BlockTransformer(BaseTransformer):
         pass_node = Passthrough(
             inlines=[text_node], attributes=attributes, delimiter=delimiter
         )
-        return cast(Passthrough, self._set_location_from_children(pass_node, children))
+        return cast(
+            Passthrough,
+            self._set_outer_verbatim_location(pass_node, children, delimiter),
+        )
 
     @v_args(meta=True)
     def outer_comment_block(self, meta: Any, children: list[Any]) -> Comment:
@@ -831,7 +867,9 @@ class BlockTransformer(BaseTransformer):
                 delimiter = "/" * int(m.group(1))
 
         comment = Comment(value=content, attributes=attributes, delimiter=delimiter)
-        return cast(Comment, self._set_location_from_children(comment, children))
+        return cast(
+            Comment, self._set_outer_verbatim_location(comment, children, delimiter)
+        )
 
     @v_args(meta=True)
     def admonition(self, meta: Any, children: list[Any]) -> Admonition:

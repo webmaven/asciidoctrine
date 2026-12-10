@@ -87,3 +87,23 @@ def test_discrete_heading_and_section_end_location():
 
     sec_doc = parse_to_ast("== Section\n")
     assert sec_doc.blocks[0].location == [{"line": 1, "col": 1}, {"line": 1, "col": 10}]
+
+
+@pytest.mark.parametrize(
+    "source,expected_end_line,expected_end_col",
+    [
+        ('[source, python]\n----\nprint("hello")\n----\n', 4, 4),
+        ("------\ncode\n------\n", 3, 6),
+        ("....\nlit\n....\n", 3, 4),
+        ("++++\nraw\n++++\n", 3, 4),
+        ("////\ncomment\n////\n", 3, 4),
+    ],
+)
+def test_outer_verbatim_block_end_column(source, expected_end_line, expected_end_col):
+    """Outer verbatim blocks report the real delimiter end column, not synthetic marker length (#145)."""
+    doc = parse_to_ast(source)
+    assert doc.location is not None
+    assert doc.location[1] == {"line": expected_end_line, "col": expected_end_col}
+    block = doc.blocks[0]
+    assert block.location is not None
+    assert block.location[1] == {"line": expected_end_line, "col": expected_end_col}
