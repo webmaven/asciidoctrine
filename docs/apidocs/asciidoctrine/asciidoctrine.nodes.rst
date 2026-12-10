@@ -494,6 +494,12 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Author.get_child_collections
 
+   .. py:method:: to_asg_dict() -> dict[str, str]
+      :canonical: asciidoctrine.nodes.Author.to_asg_dict
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Author.to_asg_dict
+         :parser: sphinx_asciidoctrine.parser
+
 .. py:class:: Revision(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
    :canonical: asciidoctrine.nodes.Revision
 
@@ -514,6 +520,12 @@ API
       :canonical: asciidoctrine.nodes.Revision.append
 
       .. autodoc2-docstring:: asciidoctrine.nodes.Revision.append
+         :parser: sphinx_asciidoctrine.parser
+
+   .. py:method:: parse_attributes() -> dict[str, str]
+      :canonical: asciidoctrine.nodes.Revision.parse_attributes
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Revision.parse_attributes
          :parser: sphinx_asciidoctrine.parser
 
 .. py:function:: validate_absolute_level(value: int | None, strict: bool = False, stacklevel: int = 3) -> int | None
@@ -575,6 +587,12 @@ API
       :value: False
 
       .. autodoc2-docstring:: asciidoctrine.nodes.Header._should_serialize_attributes
+         :parser: sphinx_asciidoctrine.parser
+
+   .. py:method:: get_implicit_attributes() -> dict[str, str]
+      :canonical: asciidoctrine.nodes.Header.get_implicit_attributes
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Header.get_implicit_attributes
          :parser: sphinx_asciidoctrine.parser
 
    .. py:method:: to_dict() -> dict[str, typing.Any]
@@ -1196,7 +1214,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Collapsible.get_child_collections
 
-.. py:class:: Quote(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str = '____', attribution: str | None = None, citetitle: str | None = None, attributes: dict[str, typing.Any] | None = None)
+.. py:class:: Quote(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str | None = '____', attribution: str | None = None, citetitle: str | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Quote
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`

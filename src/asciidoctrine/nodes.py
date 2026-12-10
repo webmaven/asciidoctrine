@@ -1830,7 +1830,10 @@ class Table(BlockNode):
     ----
     from asciidoctrine.lark_parser import parse_to_ast
 
-    doc = parse_to_ast("|===\\n| Header 1 | Header 2\\n| Cell 1 | Cell 2\\n|===")
+    p = "|"
+    doc = parse_to_ast(
+        f"{p}===\\n{p} Header 1 {p} Header 2\\n{p} Cell 1 {p} Cell 2\\n{p}==="
+    )
     table = doc.blocks[0]
     assert table.name == "table"
     assert len(table.rows) == 2
