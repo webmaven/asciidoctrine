@@ -398,8 +398,8 @@ class AsciiDocTransformer(
     Inherits from BlockTransformer and InlineTransformer for modularity.
     """
 
-    # Regex to match author lines (e.g., "John Doe <john.doe@example.com>")
-    AUTHOR_REGEX = re.compile(r"[\w\s]+(<.*>)?")
+    # Regex to match author lines (e.g., "John R. Doe <john.doe@example.com>")
+    AUTHOR_REGEX = re.compile(r"[\w\s.\-']+(<[^<>]+>)?")
     # Regex to match revision lines (e.g., "v1.0, 2023-01-01")
     REVISION_REGEX = re.compile(r"(v\d+\.\d+.*)|(\d{4}-\d{2}-\d{2})")
 
@@ -578,7 +578,12 @@ class AsciiDocTransformer(
         doc = Document(final_blocks)
         if header:
             doc.header = header
+            implicit_attrs: dict[str, list[Node]] = {
+                k: [Text(v)] for k, v in header.get_implicit_attributes().items()
+            }
+            doc.attributes.update(implicit_attrs)
             doc.attributes.update(header.attributes)
+            self.attributes.update(implicit_attrs)
             self.attributes.update(header.attributes)
         return cast(Document, self._set_location_from_children(doc, children))
 
@@ -643,11 +648,24 @@ class AsciiDocTransformer(
 
             valid_authors = []
             for group in author_groups:
+                trimmed = list(group)
+                while trimmed and isinstance(trimmed[0], Text):
+                    trimmed[0] = Text(trimmed[0].value.lstrip())
+                    if not trimmed[0].value:
+                        trimmed.pop(0)
+                    else:
+                        break
+                while trimmed and isinstance(trimmed[-1], Text):
+                    trimmed[-1] = Text(trimmed[-1].value.rstrip())
+                    if not trimmed[-1].value:
+                        trimmed.pop()
+                    else:
+                        break
                 txt = "".join(
-                    [getattr(n, "value", "") for n in group if hasattr(n, "value")]
+                    [getattr(n, "value", "") for n in trimmed if hasattr(n, "value")]
                 ).strip()
-                if self.AUTHOR_REGEX.fullmatch(txt):
-                    valid_authors.append(Author(group))
+                if txt and self.AUTHOR_REGEX.fullmatch(txt):
+                    valid_authors.append(Author(trimmed))
 
             if valid_authors:
                 authors = valid_authors

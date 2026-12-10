@@ -341,6 +341,50 @@ class Author(InlineNode):
         self.type = "inline"
         self.inlines: list[Node] = list(inlines) if inlines else []
 
+    def to_asg_dict(self) -> dict[str, str]:
+        """Parse author text into ASG `$defs/author` fields."""
+        import re
+
+        raw = "".join(
+            getattr(n, "value", "") for n in self.inlines if hasattr(n, "value")
+        ).strip()
+        m = re.match(r"^(.*?)(?:\s*<([^<>]+)>)?$", raw)
+        name_part = m.group(1).strip() if m else raw
+        address = m.group(2).strip() if (m and m.group(2)) else ""
+
+        words = [w for w in name_part.split() if w]
+        firstname = ""
+        middlename = ""
+        lastname = ""
+        if len(words) == 1:
+            firstname = words[0].replace("_", " ")
+        elif len(words) == 2:
+            firstname = words[0].replace("_", " ")
+            lastname = words[1].replace("_", " ")
+        elif len(words) >= 3:
+            firstname = words[0].replace("_", " ")
+            middlename = words[1].replace("_", " ")
+            lastname = " ".join(w.replace("_", " ") for w in words[2:])
+
+        parts = [p for p in (firstname, middlename, lastname) if p]
+        fullname = " ".join(parts) if parts else name_part
+        initials = "".join(p[0] for p in parts if p)
+
+        result: dict[str, str] = {}
+        if fullname:
+            result["fullname"] = fullname
+        if initials:
+            result["initials"] = initials
+        if firstname:
+            result["firstname"] = firstname
+        if middlename:
+            result["middlename"] = middlename
+        if lastname:
+            result["lastname"] = lastname
+        if address:
+            result["address"] = address
+        return result
+
 
 class Revision(BlockNode):
     """Represents a revision entry in the document header."""
@@ -357,6 +401,45 @@ class Revision(BlockNode):
 
     def append(self, child: Node) -> None:
         self.inlines.append(child)
+
+    def parse_attributes(self) -> dict[str, str]:
+        """Parse revision line into `revnumber`, `revdate`, and `revremark` attributes."""
+        import re
+
+        raw = "".join(
+            getattr(n, "value", "") for n in self.inlines if hasattr(n, "value")
+        ).strip()
+        if not raw:
+            return {}
+
+        revremark = ""
+        if ":" in raw:
+            left, remark_part = raw.split(":", 1)
+            revremark = remark_part.strip()
+        else:
+            left = raw
+
+        revdate = ""
+        if "," in left:
+            num_part, date_part = left.split(",", 1)
+            revdate = date_part.strip()
+        else:
+            num_part = left
+
+        num_part = num_part.strip()
+        if any(ch.isdigit() for ch in num_part):
+            revnumber = re.sub(r"^[^\d]+", "", num_part)
+        else:
+            revnumber = num_part
+
+        attrs: dict[str, str] = {}
+        if revnumber:
+            attrs["revnumber"] = revnumber
+        if revdate:
+            attrs["revdate"] = revdate
+        if revremark:
+            attrs["revremark"] = revremark
+        return attrs
 
 
 def validate_absolute_level(
@@ -525,36 +608,40 @@ class Header(Node):
         self.attributes = attributes or {}
         self.docinfo = docinfo
 
+    def get_implicit_attributes(self) -> dict[str, str]:
+        """Compute implicit document attributes derived from header authors and revision."""
+        attrs: dict[str, str] = {}
+        if self.authors:
+            fullnames: list[str] = []
+            for idx, author in enumerate(self.authors, start=1):
+                info = author.to_asg_dict()
+                suffix = "" if idx == 1 else f"_{idx}"
+                if "fullname" in info:
+                    attrs[f"author{suffix}"] = info["fullname"]
+                    fullnames.append(info["fullname"])
+                if "firstname" in info:
+                    attrs[f"firstname{suffix}"] = info["firstname"]
+                if "middlename" in info:
+                    attrs[f"middlename{suffix}"] = info["middlename"]
+                if "lastname" in info:
+                    attrs[f"lastname{suffix}"] = info["lastname"]
+                if "initials" in info:
+                    attrs[f"authorinitials{suffix}"] = info["initials"]
+                if "address" in info:
+                    attrs[f"email{suffix}"] = info["address"]
+            if fullnames:
+                attrs["authors"] = ", ".join(fullnames)
+        if self.revision:
+            attrs.update(self.revision.parse_attributes())
+        return attrs
+
     def to_dict(self) -> dict[str, Any]:
-        """Serialize header metadata."""
+        """Serialize header metadata per ASG schema (title, authors, optional docinfo)."""
         header_data: dict[str, Any] = {}
         if self.title:
             header_data["title"] = [n.to_dict() for n in self.title.inlines]
         if self.authors:
-            authors_list = []
-            for author in self.authors:
-                fullname = "".join(
-                    [
-                        getattr(n, "value", "")
-                        for n in author.inlines
-                        if hasattr(n, "value")
-                    ]
-                )
-                authors_list.append({"fullname": fullname})
-            header_data["authors"] = authors_list
-        if self.revision:
-            value = "".join(
-                [
-                    getattr(n, "value", "")
-                    for n in self.revision.inlines
-                    if hasattr(n, "value")
-                ]
-            )
-            header_data["revision"] = {
-                "name": "revision",
-                "type": "block",
-                "value": value,
-            }
+            header_data["authors"] = [author.to_asg_dict() for author in self.authors]
         if hasattr(self, "docinfo") and self.docinfo:
             header_data["docinfo"] = self.docinfo.to_dict()
         return header_data

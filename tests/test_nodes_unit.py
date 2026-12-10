@@ -184,11 +184,12 @@ class TestNodesUnit(unittest.TestCase):
             header_dict["title"],
             [{"name": "text", "type": "string", "value": "My Title"}],
         )
-        self.assertEqual(header_dict["authors"], [{"fullname": "Jane"}])
         self.assertEqual(
-            header_dict["revision"],
-            {"name": "revision", "type": "block", "value": "1.0"},
+            header_dict["authors"],
+            [{"fullname": "Jane", "initials": "J", "firstname": "Jane"}],
         )
+        self.assertNotIn("revision", header_dict)
+        self.assertEqual(header.get_implicit_attributes()["revnumber"], "1.0")
         # _should_serialize_attributes is False on Header by default
         self.assertNotIn("attributes", header_dict)
 
@@ -897,8 +898,8 @@ class TestHeaderToDict:
         rev = Revision(inlines=[Text("v1.0")])
         h = Header(revision=rev)
         d = h.to_dict()
-        assert "revision" in d
-        assert d["revision"]["value"] == "v1.0"
+        assert "revision" not in d
+        assert h.get_implicit_attributes() == {"revnumber": "1.0"}
 
     def test_to_dict_with_docinfo(self) -> None:
         di = Docinfo(head_content="<meta/>")
