@@ -1111,3 +1111,194 @@ def test_visit_attributes_unwraps_dict_values():
     )
     out = _ser(attrs_node)
     assert out == ":author: Alice\n:toc:\n:empty:\n:plain: raw\n"
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 Task 1.1: Remaining serializer.py branch coverage
+# ---------------------------------------------------------------------------
+
+
+def test_write_block_metadata_title_list_and_str():
+    """write_block_metadata handles list-based and string titles."""
+    p_list = Paragraph(inlines=[Text("body")])
+    p_list.title = [Text("List Title")]  # type: ignore[assignment]
+    assert _ser(p_list).startswith(".List Title\n")
+
+    p_str = Paragraph(inlines=[Text("body")])
+    p_str.title = "Str Title"  # type: ignore[assignment]
+    assert _ser(p_str).startswith(".Str Title\n")
+
+
+def test_write_block_metadata_list_numeration_start_and_reversed():
+    """List metadata serializes style-as-numeration, attr start (incl invalid), and reversed options."""
+    lst = ASTList(
+        variant="ordered",
+        marker=".",
+        items=[ListItem(marker=".", principal=[Text("first")])],
+    )
+    lst.attributes = {
+        "style": "loweralpha",
+        "start": "5",
+        "options": "reversed,step",
+    }
+    out = _ser(lst)
+    assert "loweralpha" in out
+    assert "start=5" in out
+    assert "%reversed" in out
+    assert "options=step" in out
+
+    lst_reversed_style = ASTList(
+        variant="ordered",
+        marker=".",
+        items=[ListItem(marker=".", principal=[Text("item")])],
+    )
+    lst_reversed_style.attributes = {
+        "style": "reversed",
+        "start": "not-an-int",
+        "options": "reversed",
+    }
+    out2 = _ser(lst_reversed_style)
+    assert "[%reversed]" in out2
+    assert "options=" not in out2
+
+
+def test_write_block_metadata_quote_and_verse_attribution_variants():
+    """Quote and Verse emit proper positional slots with commas quoted and missing attribution."""
+    from asciidoctrine.nodes import Quote, Verse
+
+    q_both = Quote(
+        blocks=[Paragraph(inlines=[Text("Saying")])],
+        delimiter="____",
+        attribution="Doe, Jane",
+        citetitle="Book, Vol. 1",
+    )
+    assert '[quote, "Doe, Jane", "Book, Vol. 1"]\n' in _ser(q_both)
+
+    q_citetitle_only = Quote(
+        blocks=[Paragraph(inlines=[Text("Saying")])],
+        delimiter="____",
+        citetitle="Standalone Source",
+    )
+    q_citetitle_only.form = "paragraph"
+    q_citetitle_only.delimiter = None  # type: ignore[assignment]
+    out_q = _ser(q_citetitle_only)
+    assert '[quote, "", Standalone Source]\n' in out_q
+    assert "____" not in out_q
+    assert "Saying\n" in out_q
+
+    v_citetitle_only = Verse(
+        blocks=[Paragraph(inlines=[Text("Line 1")])],
+        delimiter="____",
+        citetitle="Collected Poems",
+    )
+    assert '[verse, "", Collected Poems]\n' in _ser(v_citetitle_only)
+
+
+def test_write_block_metadata_collapsible_extra_options():
+    """Collapsible preserves extra options alongside %collapsible."""
+    from asciidoctrine.nodes import Collapsible
+
+    col = Collapsible(
+        blocks=[Paragraph(inlines=[Text("Details")])],
+        attributes={"options": "collapsible,open"},
+    )
+    out = _ser(col)
+    assert "%collapsible" in out
+    assert "options=open" in out
+
+
+def test_header_section_heading_list_and_str_titles_and_role():
+    """Header, Section, and DiscreteHeading serialize list/str titles and roles."""
+    from asciidoctrine.nodes import DiscreteHeading, Header, Section
+
+    hdr = Header(title=[Text("Doc List")])  # type: ignore[arg-type]
+    assert _ser(hdr) == "= Doc List\n"
+    hdr_str = Header(title="Doc Str")  # type: ignore[arg-type]
+    assert _ser(hdr_str) == "= Doc Str\n"
+
+    sec_list = Section(level=1, title=[Text("Sec List")])  # type: ignore[arg-type]
+    assert _ser(sec_list) == "== Sec List\n"
+    sec_str = Section(level=1, title="Sec Str")  # type: ignore[arg-type]
+    assert _ser(sec_str) == "== Sec Str\n"
+
+    hdg_list = DiscreteHeading(level=1, title=[Text("Hdg List")])  # type: ignore[arg-type]
+    hdg_list.attributes["role"] = "lead"
+    out_list = _ser(hdg_list)
+    assert "[.lead]\n[discrete]\n== Hdg List\n" == out_list
+
+    hdg_str = DiscreteHeading(level=2, title="Hdg Str")  # type: ignore[arg-type]
+    assert _ser(hdg_str) == "[discrete]\n=== Hdg Str\n"
+
+
+def test_delimited_containers_insert_missing_trailing_newline():
+    """Delimited containers inject a newline before closing delimiter if child output lacks one."""
+    from asciidoctrine.nodes import Collapsible, Example, Open, Quote, Sidebar, Verse
+
+    raw_child = Text("inline without newline")
+    for cls, delim in (
+        (Sidebar, "****"),
+        (Example, "===="),
+        (Quote, "____"),
+        (Verse, "____"),
+        (Open, "--"),
+    ):
+        node = cls(blocks=[raw_child], delimiter=delim)  # type: ignore[arg-type]
+        out = _ser(node)
+        assert f"inline without newline\n{delim}\n" in out
+
+    col = Collapsible(blocks=[raw_child])  # type: ignore[list-item]
+    assert "inline without newline\n====\n" in _ser(col)
+
+    adm = Admonition(
+        variant="tip",
+        blocks=[raw_child],  # type: ignore[list-item]
+        delimiter="====",
+    )
+    adm.form = "delimited"
+    assert "inline without newline\n====\n" in _ser(adm)
+
+
+def test_calloutlistitem_fallback_marker_and_continuation():
+    """CalloutListItem falls back to <value> when marker is unset and serializes '+' continuations."""
+    from asciidoctrine.nodes import CalloutListItem
+
+    item = CalloutListItem(
+        number=3,
+        principal=[Text("Explanation")],
+        blocks=[Paragraph(inlines=[Text("More detail")])],
+    )
+    item.marker = None  # type: ignore[attr-defined]
+    item.value = 3  # type: ignore[attr-defined]
+    out = _ser(item)
+    assert out == "<3> Explanation\n+\nMore detail\n"
+
+
+def test_span_single_quote_and_unknown_variant():
+    """Span serializes single-quoted typographic spans and falls back to plain children."""
+    single = Span(variant="single", form="constrained", inlines=[Text("quoted")])
+    assert _ser(single) == "'`quoted`'"
+
+    unknown = Span(variant="unlisted", form="constrained", inlines=[Text("plain")])
+    assert _ser(unknown) == "plain"
+
+
+def test_ref_anchor_and_bibref_without_label():
+    """Inline anchors and bibrefs without custom labels emit [[id]] and [[[id]]]."""
+    from asciidoctrine.nodes import Ref
+
+    anchor = Ref(variant="anchor", target="sec-anchor", inlines=[])
+    assert _ser(anchor) == "[[sec-anchor]]"
+
+    bib = Ref(variant="bibref", target="ref-key", inlines=[])
+    assert _ser(bib) == "[[[ref-key]]]"
+
+
+def test_indexterm_flow_double_terms_fallback_and_docinfo():
+    """flow_double IndexTerm falls back to terms[0]; Docinfo serializes as no-op."""
+    from asciidoctrine.nodes import Docinfo, IndexTerm
+
+    idx = IndexTerm(variant="flow_double", terms=["Fallback Term"], inlines=[])
+    assert _ser(idx) == "((Fallback Term))"
+
+    di = Docinfo(head_content="<!-- meta -->")
+    assert _ser(di) == ""
