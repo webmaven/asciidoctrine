@@ -98,6 +98,35 @@ class TestPackageMetadata:
 
         assert hasattr(asciidoctrine, "__version__")
 
+    def test_zero_shim_exports_and_canonical_modules(self) -> None:
+        import asciidoctrine
+        from asciidoctrine import lark_parser
+        from asciidoctrine.auditor import ASTSyntaxAuditor
+        from asciidoctrine.errors import AsciiDocSyntaxError
+        from asciidoctrine.grammar import DEFAULT_GRAMMAR, build_uri_terminal
+        from asciidoctrine.list_continuations import resolve_list_continuations
+        from asciidoctrine.transformers import AsciiDocTransformer
+
+        assert not hasattr(asciidoctrine, "loads")
+        assert not hasattr(asciidoctrine, "dumps")
+        assert "loads" not in asciidoctrine.__all__
+        assert "dumps" not in asciidoctrine.__all__
+
+        assert not hasattr(lark_parser, "AsciiDocSyntaxError")
+        assert not hasattr(lark_parser, "ASTSyntaxAuditor")
+        assert not hasattr(lark_parser, "resolve_list_continuations")
+        assert not hasattr(lark_parser, "AsciiDocTransformer")
+
+        assert issubclass(AsciiDocSyntaxError, Exception)
+        assert callable(build_uri_terminal)
+        assert isinstance(DEFAULT_GRAMMAR, str)
+        assert ASTSyntaxAuditor is not None
+        assert callable(resolve_list_continuations)
+        assert AsciiDocTransformer is not None
+
+        doc = asciidoctrine.parse_to_ast("= Title\n\nBody.\n", safe_mode=True)
+        assert doc.safe_mode == 1
+
     def test_version_is_string(self) -> None:
         import asciidoctrine
 

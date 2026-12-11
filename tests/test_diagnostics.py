@@ -4,10 +4,12 @@ from unittest.mock import MagicMock
 import pytest
 from lark.exceptions import UnexpectedInput, UnexpectedToken
 
-from asciidoctrine.lark_parser import (
+from asciidoctrine.errors import (
     _TERMINAL_NAMES,
     AsciiDocSyntaxError,
     _format_expected_terminals,
+)
+from asciidoctrine.lark_parser import (
     parse_inlines,
     parse_to_ast,
 )

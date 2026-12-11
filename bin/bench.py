@@ -21,16 +21,16 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from asciidoctrine.auditor import ASTSyntaxAuditor  # noqa: E402
 from asciidoctrine.lark_parser import (  # noqa: E402
-    AsciiDocTransformer,
-    ASTSyntaxAuditor,
     clear_parser_cache,
     get_document_parser,
     get_inline_parser,
     parse_inlines,
-    resolve_list_continuations,
 )
+from asciidoctrine.list_continuations import resolve_list_continuations  # noqa: E402
 from asciidoctrine.preprocessor import Preprocessor  # noqa: E402
+from asciidoctrine.transformers import AsciiDocTransformer  # noqa: E402
 
 QUICK_CASES = {
     "repo_sample",

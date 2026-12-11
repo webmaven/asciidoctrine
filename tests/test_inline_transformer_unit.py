@@ -8,8 +8,8 @@ from unittest.mock import patch
 import pytest
 from lark import Token
 
-from asciidoctrine.lark_parser import AsciiDocTransformer
 from asciidoctrine.nodes import Break, Span, Text
+from asciidoctrine.transformers import AsciiDocTransformer
 
 pytestmark = pytest.mark.unit
 

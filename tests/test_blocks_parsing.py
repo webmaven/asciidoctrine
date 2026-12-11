@@ -1858,7 +1858,7 @@ def test_absolute_level_validation_strict_mode():
     """Verify out-of-range values raise AsciiDocSyntaxError in strict mode."""
     import pytest
 
-    from asciidoctrine.lark_parser import AsciiDocSyntaxError
+    from asciidoctrine.errors import AsciiDocSyntaxError
     from asciidoctrine.nodes import DiscreteHeading, Section
 
     # Parser in strict mode (strict=True)

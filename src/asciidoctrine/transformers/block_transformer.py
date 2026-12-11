@@ -352,7 +352,7 @@ class BlockTransformer(BaseTransformer):
                 blocks.extend(child)
             elif isinstance(child, BlockNode):
                 blocks.append(child)
-        from ..lark_parser import (
+        from ..list_continuations import (
             is_continuation_paragraph,
             split_continuation_paragraphs,
         )

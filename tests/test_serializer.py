@@ -4,7 +4,7 @@ import warnings
 
 import pytest
 
-from asciidoctrine import dumps, loads, parse_to_ast, serialize_to_asciidoc
+from asciidoctrine import parse_to_ast, serialize_to_asciidoc
 from asciidoctrine.loader import FileProvider, MemoryLoader
 
 pytestmark = pytest.mark.integration
@@ -563,14 +563,14 @@ It should roundtrip.
         self._assert_roundtrip("See (((primary))) here.\n")
         self._assert_roundtrip("See (((primary, secondary, tertiary))) here.\n")
 
-    def test_dumps_and_loads_api(self):
+    def test_parse_and_serialize_api(self):
         source = "= My Document\n\nFirst paragraph.\n"
-        doc = loads(source)
+        doc = parse_to_ast(source)
         self.assertEqual(doc.name, "document")
-        out = dumps(doc)
+        out = serialize_to_asciidoc(doc)
         self.assertIn("= My Document", out)
         self.assertIn("First paragraph.", out)
-        doc2 = loads(out)
+        doc2 = parse_to_ast(out)
         self.assertEqual(doc2.name, "document")
         self.assertEqual(len(doc2.blocks), 1)
 

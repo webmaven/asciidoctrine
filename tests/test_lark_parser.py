@@ -23,18 +23,18 @@ def test_parse_to_ast_default_base_dir_and_safe_mode():
 
 
 def test_lark_parser_syntax_errors_and_unclosed_footnote():
-    from asciidoctrine import lark_parser as lp
-    from asciidoctrine.lark_parser import AsciiDocSyntaxError
+    from asciidoctrine import errors as err_mod
+    from asciidoctrine.errors import AsciiDocSyntaxError
 
     # 1. _check_unclosed_inline_footnote handles nested brackets and malformed footnotes
     with pytest.raises(AsciiDocSyntaxError, match="Unclosed inline footnote"):
-        lp._check_unclosed_inline_footnote(
+        err_mod._check_unclosed_inline_footnote(
             "See footnote:[outer [inner] unclosed\n",
             {1: ("<root>", 1)},
             RuntimeError("orig"),
         )
     # Closed footnote followed by no raise
-    lp._check_unclosed_inline_footnote(
+    err_mod._check_unclosed_inline_footnote(
         "See footnote:[closed [ok]] fine\n",
         {1: ("<root>", 1)},
         RuntimeError("orig"),
@@ -44,21 +44,22 @@ def test_lark_parser_syntax_errors_and_unclosed_footnote():
     class FakeExc:
         expected = {"__ANON_0", "__ANON_1"}
 
-    assert lp._format_expected_terminals(FakeExc()) == ""
+    assert err_mod._format_expected_terminals(FakeExc()) == ""
 
 
 def test_parse_inlines_empty_and_raw_inline_edge_cases():
-    from lark import Token
+    from lark import Discard, Token
 
     from asciidoctrine import lark_parser as lp
     from asciidoctrine.nodes import Span, Text, Title
+    from asciidoctrine.transformers import AsciiDocTransformer
 
     assert lp.parse_inlines("") == []
 
-    tr = lp.AsciiDocTransformer()
+    tr = AsciiDocTransformer()
     assert tr._parse_raw_inline_token(Token("RAW_LINE", "")) == []
-    assert tr._WS(Token("_WS", " ")) is lp.Discard
-    assert tr._NEWLINE(Token("_NEWLINE", "\n")) is lp.Discard
+    assert tr._WS(Token("_WS", " ")) is Discard
+    assert tr._NEWLINE(Token("_NEWLINE", "\n")) is Discard
 
     # block_title with non-Text second child & direct Span second child
     span_child = Span("strong", "constrained", [Text("B")])
@@ -83,14 +84,16 @@ def test_parse_inlines_empty_and_raw_inline_edge_cases():
     assert len(res_single.inlines) == 2
 
     # _parse_raw_inline_token when transform returns single Node vs other
-    tr_single = lp.AsciiDocTransformer()
+    from asciidoctrine.transformers import AsciiDocTransformer
+
+    tr_single = AsciiDocTransformer()
     tr_single.transform = lambda tree: Title([Text("x")])  # type: ignore[method-assign]
     out_single = tr_single._parse_raw_inline_token(
         Token("RAW_LINE", "*bold*", line=1, column=1, end_line=1, end_column=7)
     )
     assert len(out_single) == 1 and isinstance(out_single[0], Title)
 
-    tr_other = lp.AsciiDocTransformer()
+    tr_other = AsciiDocTransformer()
     tr_other.transform = lambda tree: "unexpected"  # type: ignore[method-assign]
     assert tr_other._parse_raw_inline_token(Token("RAW_LINE", "*bold*")) == []
 
@@ -105,8 +108,7 @@ def test_header_multiple_authors_and_negated_attribute_entry():
 
 
 def test_attributed_block_variants_roles_styles_options_cols_and_macros():
-    from asciidoctrine import lark_parser as lp
-    from asciidoctrine.lark_parser import AsciiDocSyntaxError
+    from asciidoctrine.errors import AsciiDocSyntaxError
     from asciidoctrine.nodes import (
         DiscreteHeading,
         Listing,
@@ -191,7 +193,9 @@ def test_attributed_block_variants_roles_styles_options_cols_and_macros():
     assert isinstance(doc_lenient.blocks[0], Section)
 
     # [discrete] on Section -> DiscreteHeading, and [stem] with non-list stem attribute
-    tr = lp.AsciiDocTransformer()
+    from asciidoctrine.transformers import AsciiDocTransformer
+
+    tr = AsciiDocTransformer()
     tr.attributes["stem"] = "not-a-list"  # type: ignore[assignment]
     sec = Section(level=1, title=None)
     from asciidoctrine.nodes import Text, Title
@@ -232,7 +236,8 @@ def test_attributed_block_variants_roles_styles_options_cols_and_macros():
 
 
 def test_syntax_auditor_malformed_macro_footnote_and_cell_spec():
-    from asciidoctrine.lark_parser import AsciiDocSyntaxError, ASTSyntaxAuditor
+    from asciidoctrine.auditor import ASTSyntaxAuditor
+    from asciidoctrine.errors import AsciiDocSyntaxError
     from asciidoctrine.nodes import (
         Document,
         Paragraph,
@@ -263,7 +268,7 @@ def test_syntax_auditor_malformed_macro_footnote_and_cell_spec():
 
 
 def test_resolve_list_continuations_edge_cases():
-    from asciidoctrine.lark_parser import resolve_list_continuations
+    from asciidoctrine.list_continuations import resolve_list_continuations
     from asciidoctrine.nodes import (
         DescriptionList,
         DescriptionListItem,
@@ -386,15 +391,14 @@ def test_lark_parser_remaining_branches(monkeypatch):
     from lark.grammar import NonTerminal, Rule
 
     from asciidoctrine import earley_optimizer as eo
+    from asciidoctrine import grammar as gr
     from asciidoctrine import lark_parser as lp
-    from asciidoctrine.lark_parser import (
-        Admonition,
-        AsciiDocSyntaxError,
-        ASTSyntaxAuditor,
-        resolve_list_continuations,
-    )
+    from asciidoctrine.auditor import ASTSyntaxAuditor
+    from asciidoctrine.errors import AsciiDocSyntaxError
+    from asciidoctrine.list_continuations import resolve_list_continuations
     from asciidoctrine.loader import MemoryLoader
     from asciidoctrine.nodes import (
+        Admonition,
         Collapsible,
         Document,
         Example,
@@ -402,8 +406,9 @@ def test_lark_parser_remaining_branches(monkeypatch):
         Paragraph,
         Text,
     )
+    from asciidoctrine.transformers import AsciiDocTransformer
 
-    tr = lp.AsciiDocTransformer()
+    tr = AsciiDocTransformer()
     # Line 727: [note] on Example -> Admonition
     adm = tr.attributed_block(
         None, [{"style": "note"}, Example(blocks=[Paragraph(inlines=[Text("x")])])]
@@ -441,7 +446,7 @@ def test_lark_parser_remaining_branches(monkeypatch):
 
     # Line 1746: validate_custom_scheme invalid characters
     with pytest.raises(ValueError, match="invalid characters"):
-        lp.validate_custom_scheme("ab_cd")
+        gr.validate_custom_scheme("ab_cd")
 
     # Line 1883: syntax error inside an included file includes filename in message
     loader = MemoryLoader({"bad_inc.adoc": "footnote:[unclosed"})
@@ -461,7 +466,7 @@ def test_lark_parser_remaining_branches(monkeypatch):
 
     # Lines 2967-2976: parse_inlines VisitError & single-Node / other return paths
     monkeypatch.setattr(
-        lp.AsciiDocTransformer,
+        AsciiDocTransformer,
         "transform",
         lambda _self, _tree: Text("single-node"),
     )
@@ -469,7 +474,7 @@ def test_lark_parser_remaining_branches(monkeypatch):
     assert len(single_res) == 1 and isinstance(single_res[0], Text)
 
     monkeypatch.setattr(
-        lp.AsciiDocTransformer,
+        AsciiDocTransformer,
         "transform",
         lambda _self, _tree: "not-a-node",
     )
@@ -478,6 +483,6 @@ def test_lark_parser_remaining_branches(monkeypatch):
     def raise_visit_err(_self, _tree):
         raise VisitError("r", None, AsciiDocSyntaxError("boom", line=1, column=1))
 
-    monkeypatch.setattr(lp.AsciiDocTransformer, "transform", raise_visit_err)
+    monkeypatch.setattr(AsciiDocTransformer, "transform", raise_visit_err)
     with pytest.raises(AsciiDocSyntaxError, match="boom"):
         lp.parse_inlines("*bold*")

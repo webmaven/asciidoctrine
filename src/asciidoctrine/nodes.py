@@ -581,7 +581,7 @@ def validate_absolute_level(
         return None
     if not (1 <= value <= 6):
         if strict:
-            from .lark_parser import AsciiDocSyntaxError
+            from .errors import AsciiDocSyntaxError
 
             raise AsciiDocSyntaxError(
                 f"Absolute heading level {value} is out of range [1, 6]."
