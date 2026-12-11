@@ -1091,3 +1091,58 @@ def test_docutils_absence_of_absolute_level_preserves_behaviour():
     sec = doc_sec[0]
     assert isinstance(sec, nodes.section)
     assert sec[0].astext() == "Hello Section"
+
+
+def test_task_2_7_sphinx_ext_footnote_registry_and_push_parent():
+    """Task 2.7: sphinx_ext builders, FootnoteRegistry, and _push_parent context manager."""
+    from docutils import nodes as dnodes
+    from docutils.utils import new_document
+
+    from asciidoctrine.docutils_backend import DocutilsRenderer
+    from asciidoctrine.footnotes import FootnoteRegistry
+    from asciidoctrine.nodes import IndexTerm, Open, Paragraph, Text
+    from asciidoctrine.sphinx_ext import build_index_node, build_toctree_node
+
+    open_node = Open(
+        blocks=[Paragraph(inlines=[Text("intro\nusage")])],
+        attributes={"style": "toctree", "maxdepth": "2", "hidden": True},
+    )
+    toc_node = build_toctree_node(open_node)
+    assert toc_node is not None
+    assert toc_node["entries"] == [(None, "intro"), (None, "usage")]
+    assert toc_node["maxdepth"] == 2
+    assert toc_node["hidden"] is True
+
+    idx_ast = IndexTerm(terms=["Python", "Parsing"])
+    idx_node = build_index_node(idx_ast)
+    assert idx_node is not None
+    assert idx_node["entries"] == [("single", "Python, Parsing", "", "", None)]
+
+    doc = new_document("<test>")
+    renderer = DocutilsRenderer(doc)
+    assert isinstance(renderer.footnote_registry, FootnoteRegistry)
+    assert not hasattr(renderer, "footnote_by_custom_id")
+    assert not hasattr(renderer, "footnote_counter")
+
+    para = dnodes.paragraph()
+    with renderer._push_parent(para):
+        assert renderer.current_node is para
+        renderer.current_node += dnodes.Text("inside")
+    assert renderer.current_node is doc
+    assert para.astext() == "inside"
+
+    # Forward reference footnoteref:[fwd] followed by footnoteref:[fwd, Forward def]
+    fwd_doc = asciidoc_to_docutils(
+        "See footnoteref:[fwd] and later footnoteref:[fwd, Forward def].\n"
+    )
+    fn_nodes = list(fwd_doc.findall(dnodes.footnote))
+    assert len(fn_nodes) == 1
+    assert "Forward def" in fn_nodes[0].astext()
+
+    # Invalid maxdepth falls back to 1
+    bad_toc = Open(
+        blocks=[Paragraph(inlines=[Text("intro")])],
+        attributes={"style": "toctree", "maxdepth": "not-an-int"},
+    )
+    bad_toc_node = build_toctree_node(bad_toc)
+    assert bad_toc_node is not None and bad_toc_node["maxdepth"] == 1

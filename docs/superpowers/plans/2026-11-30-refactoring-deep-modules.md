@@ -166,9 +166,9 @@
 - [x] **Task 2.6 (`serializer_metadata.py` + cohesive `serializer.py`):**
   - Extract pure stateless `format_block_metadata(node)` and `format_macro_attributes(node, ...)` into `serializer_metadata.py`; add `_render_inlines_to_str` and `_write_delimited_container` in `serializer.py`.
   - Run `$PY bin/bench.py --tier quick --compare tmp/bench_post_phase0.json` (**Parse speedup `1.13x` | End-to-end speedup `1.15x`**, `ItemsDelta +0.0%`), tests (`1123 passed`, **98.05%** total coverage; `serializer_metadata.py` 96%, `serializer.py` 98%), `ruff`, `mypy`, `sphinx -W`, fresh subagent review (fixed duplicate `alt`, paragraph-form `[quote]`, and single sub-visitor preserving `line_ending`) & commit.
-- [ ] **Task 2.7 (`sphinx_ext.py` + cohesive `docutils_backend.py`):**
+- [x] **Task 2.7 (`sphinx_ext.py` + cohesive `docutils_backend.py`):**
   - Extract optional `sphinx.addnodes` `[toctree]` & `indexterm` builders into `sphinx_ext.py`; wire `FootnoteRegistry`, `resolve_docinfo(ast)`, and `_push_parent(node)` into `DocutilsRenderer`.
-  - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
+  - Tests (`1124 passed`, **98.03%** total coverage; `docutils_backend.py` 96%, `sphinx_ext.py` 94%), `ruff`, `mypy`, `sphinx -W`, fresh subagent review (fixed forward-reference `footnoteref` backfill and invalid `maxdepth` fallback) & commit.
 - [ ] **Task 2.8 — Gates III & IV Execution (By Isolated Subagents -> PAUSE #3):**
   1. **Gate III (`asciidoctrine`):** Run `$PY bin/bench.py --compare tmp/bench_be1163f_baseline.json --json-out tmp/bench_post_phase2.json` + `ChartBounds`.
   2. **Gate IV (Update All 5 Dependents on `refactor/asciidoctrine-next` Branches):**

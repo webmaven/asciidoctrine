@@ -2,11 +2,14 @@
 Converts the AsciiDoc AST to a Docutils document tree.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from docutils import nodes
 from docutils.utils import new_document
 
+from .footnotes import FootnoteRegistry
 from .nodes import (
     Admonition,
     Audio,
@@ -69,10 +72,8 @@ class DocutilsRenderer(NodeVisitor):
       The current parent `docutils.nodes.Element` node where newly converted child elements are attached.
     `footnotes`::
       Accumulated `docutils.nodes.footnote` nodes collected during AST traversal for placement at the document bottom.
-    `footnote_by_custom_id`::
-      Mapping from custom footnote identifier strings to their assigned label and Docutils node IDs.
-    `footnote_counter`::
-      Monotonically increasing sequence counter used for auto-numbered footnote references.
+    `footnote_registry`::
+      `FootnoteRegistry` instance tracking footnote numbering and named-footnote lookup.
 
     *Example:*
 
@@ -93,13 +94,25 @@ class DocutilsRenderer(NodeVisitor):
         self.document = document
         self.current_node: nodes.Element = document
         self.footnotes: list[nodes.footnote] = []
-        self.footnote_by_custom_id: dict[str, tuple[str, str]] = {}
-        self.footnote_counter = 0
+        self.footnote_registry = FootnoteRegistry()
+
+    @contextmanager
+    def _push_parent(
+        self, node: nodes.Element, *, append: bool = False
+    ) -> Iterator[nodes.Element]:
+        """Temporarily bind `self.current_node` to `node` and restore on exit."""
+        old_parent = self.current_node
+        self.current_node = node
+        try:
+            yield node
+            if append:
+                old_parent += node
+        finally:
+            self.current_node = old_parent
 
     def visit_document(self, node: Document) -> None:
         self.footnotes = []
-        self.footnote_by_custom_id = {}
-        self.footnote_counter = 0
+        self.footnote_registry.reset()
 
         if hasattr(node, "docinfo") and node.docinfo and node.docinfo.head_content:
             self.document += nodes.raw("", node.docinfo.head_content, format="html")
@@ -109,18 +122,14 @@ class DocutilsRenderer(NodeVisitor):
             self.document.set_id(root_section)
 
             title = nodes.title()
-            old_parent = self.current_node
-            self.current_node = title
-            for inline in header_title.inlines:
-                self.visit(inline)
+            with self._push_parent(title):
+                for inline in header_title.inlines:
+                    self.visit(inline)
             root_section += title
 
-            self.current_node = root_section
-            for block in node.blocks:
-                self.visit(block)
-
-            self.document += root_section
-            self.current_node = old_parent
+            with self._push_parent(root_section, append=True):
+                for block in node.blocks:
+                    self.visit(block)
         else:
             for block in node.blocks:
                 self.visit(block)
@@ -159,19 +168,15 @@ class DocutilsRenderer(NodeVisitor):
             section["level"] = depth
 
         title = nodes.title()
-        old_parent = self.current_node
-        self.current_node = title
-        if node.title:
-            for inline in node.title.inlines:
-                self.visit(inline)
+        with self._push_parent(title):
+            if node.title:
+                for inline in node.title.inlines:
+                    self.visit(inline)
         section += title
 
-        self.current_node = section
-        for block in node.blocks:
-            self.visit(block)
-
-        old_parent += section
-        self.current_node = old_parent
+        with self._push_parent(section, append=True):
+            for block in node.blocks:
+                self.visit(block)
 
     def visit_heading(self, node: DiscreteHeading) -> None:
         """
@@ -195,18 +200,13 @@ class DocutilsRenderer(NodeVisitor):
         if depth is not None:
             rubric["classes"].append(f"level-{depth}")
             rubric["level"] = depth
-        old_parent = self.current_node
-        self.current_node = rubric
-        if node.title:
-            for inline in node.title.inlines:
-                self.visit(inline)
-        old_parent += rubric
-        self.current_node = old_parent
+        with self._push_parent(rubric, append=True):
+            if node.title:
+                for inline in node.title.inlines:
+                    self.visit(inline)
 
     def visit_paragraph(self, node: Paragraph) -> None:
         para = nodes.paragraph()
-        old_parent = self.current_node
-
         style = getattr(self, "_cell_style", None)
         wrapper: nodes.Element | None = None
         if style in ("s", "h"):
@@ -216,19 +216,13 @@ class DocutilsRenderer(NodeVisitor):
         elif style in ("m", "l"):
             wrapper = nodes.literal()
 
-        if wrapper is not None:
-            self.current_node = wrapper
-        else:
-            self.current_node = para
-
-        for inline in node.inlines:
-            self.visit(inline)
-
-        if wrapper is not None:
-            para += wrapper
-
-        old_parent += para
-        self.current_node = old_parent
+        with self._push_parent(para, append=True):
+            target = wrapper if wrapper is not None else para
+            with self._push_parent(target):
+                for inline in node.inlines:
+                    self.visit(inline)
+            if wrapper is not None:
+                para += wrapper
 
     def visit_text(self, node: Text) -> None:
         self.current_node += nodes.Text(node.value)
@@ -258,30 +252,21 @@ class DocutilsRenderer(NodeVisitor):
 
     def visit_calloutlist(self, node: CalloutList) -> None:
         list_node = nodes.enumerated_list(classes=["arabic", "callout"])
-        old_parent = self.current_node
-        self.current_node = list_node
-        for item in node.items:
-            self.visit(item)
-        old_parent += list_node
-        self.current_node = old_parent
+        with self._push_parent(list_node, append=True):
+            for item in node.items:
+                self.visit(item)
 
     def visit_calloutlistitem(self, node: CalloutListItem) -> None:
         item = nodes.list_item()
-        old_parent = self.current_node
-        self.current_node = item
+        with self._push_parent(item, append=True):
+            para = nodes.paragraph()
+            with self._push_parent(para):
+                for inline in node.principal:
+                    self.visit(inline)
+            item += para
 
-        para = nodes.paragraph()
-        self.current_node = para
-        for inline in node.principal:
-            self.visit(inline)
-        item += para
-
-        self.current_node = item
-        for block in node.blocks:
-            self.visit(block)
-
-        old_parent += item
-        self.current_node = old_parent
+            for block in node.blocks:
+                self.visit(block)
 
     def visit_callout(self, node: Callout) -> None:
         co = nodes.inline(classes=["callout"])
@@ -311,12 +296,9 @@ class DocutilsRenderer(NodeVisitor):
         if node.variant == "mark" and not roles:
             span_node["classes"].append("mark")
 
-        old_parent = self.current_node
-        self.current_node = span_node
-        for inline in node.inlines:
-            self.visit(inline)
-        old_parent += span_node
-        self.current_node = old_parent
+        with self._push_parent(span_node, append=True):
+            for inline in node.inlines:
+                self.visit(inline)
 
     def visit_list(self, node: ASTList) -> None:
         """
@@ -367,12 +349,9 @@ class DocutilsRenderer(NodeVisitor):
             list_node["classes"].append("checklist")
             list_node["classes"].append("task-list")
 
-        old_parent = self.current_node
-        self.current_node = list_node
-        for item in node.items:
-            self.visit(item)
-        old_parent += list_node
-        self.current_node = old_parent
+        with self._push_parent(list_node, append=True):
+            for item in node.items:
+                self.visit(item)
 
     def visit_table(self, node: Table) -> None:
         table = nodes.table()
@@ -393,21 +372,16 @@ class DocutilsRenderer(NodeVisitor):
         tbody = nodes.tbody()
         tgroup += tbody
 
-        old_parent = self.current_node
-        self.current_node = tbody
-        for row in node.rows:
-            self.visit(row)
-        old_parent += table
-        self.current_node = old_parent
+        with self._push_parent(tbody):
+            for row in node.rows:
+                self.visit(row)
+        self.current_node += table
 
     def visit_row(self, node: TableRow) -> None:
         row = nodes.row()
-        old_parent = self.current_node
-        self.current_node = row
-        for cell in node.cells:
-            self.visit(cell)
-        old_parent += row
-        self.current_node = old_parent
+        with self._push_parent(row, append=True):
+            for cell in node.cells:
+                self.visit(cell)
 
     def visit_cell(self, node: TableCell) -> None:
         entry = nodes.entry()
@@ -423,15 +397,12 @@ class DocutilsRenderer(NodeVisitor):
 
         old_style = getattr(self, "_cell_style", None)
         self._cell_style = getattr(node, "style", None)
-
-        old_parent = self.current_node
-        self.current_node = entry
-        for block in node.blocks:
-            self.visit(block)
-        old_parent += entry
-        self.current_node = old_parent
-
-        self._cell_style = old_style
+        try:
+            with self._push_parent(entry, append=True):
+                for block in node.blocks:
+                    self.visit(block)
+        finally:
+            self._cell_style = old_style
 
     def visit_listitem(self, node: ListItem) -> None:
         """
@@ -445,40 +416,31 @@ class DocutilsRenderer(NodeVisitor):
         `node`:: The `ListItem` node to convert.
         """
         item = nodes.list_item()
-        old_parent = self.current_node
-        self.current_node = item
+        with self._push_parent(item, append=True):
+            checkbox_text = None
+            if node.checked is not None:
+                item["classes"].append("task-list-item")
+                checkbox_text = "\u2611 " if node.checked else "\u2610 "
 
-        checkbox_text = None
-        if node.checked is not None:
-            item["classes"].append("task-list-item")
-            checkbox_text = "\u2611 " if node.checked else "\u2610 "
+            if node.principal:
+                para = nodes.paragraph()
+                with self._push_parent(para):
+                    if checkbox_text is not None:
+                        para += nodes.Text(checkbox_text)
+                    for inline in node.principal:
+                        self.visit(inline)
+                item += para
+            elif checkbox_text is not None:
+                item += nodes.paragraph("", checkbox_text)
 
-        if node.principal:
-            para = nodes.paragraph()
-            self.current_node = para
-            if checkbox_text is not None:
-                para += nodes.Text(checkbox_text)
-            for inline in node.principal:
-                self.visit(inline)
-            item += para
-            self.current_node = item
-        elif checkbox_text is not None:
-            item += nodes.paragraph("", checkbox_text)
-
-        for block in node.blocks:
-            self.visit(block)
-
-        old_parent += item
-        self.current_node = old_parent
+            for block in node.blocks:
+                self.visit(block)
 
     def visit_descriptionlist(self, node: DescriptionList) -> None:
         list_node = nodes.definition_list()
-        old_parent = self.current_node
-        self.current_node = list_node
-        for item in node.items:
-            self.visit(item)
-        old_parent += list_node
-        self.current_node = old_parent
+        with self._push_parent(list_node, append=True):
+            for item in node.items:
+                self.visit(item)
 
     def visit_descriptionlistitem(self, node: DescriptionListItem) -> None:
         item = nodes.definition_list_item()
@@ -486,100 +448,63 @@ class DocutilsRenderer(NodeVisitor):
             self.visit(term, parent=item)
 
         definition = nodes.definition()
-        old_parent = self.current_node
-        self.current_node = definition
-        for block in node.blocks:
-            self.visit(block)
+        with self._push_parent(definition):
+            for block in node.blocks:
+                self.visit(block)
 
         item += definition
-        old_parent += item
-        self.current_node = old_parent
+        self.current_node += item
 
     def visit_descriptionlistterm(
         self, node: DescriptionListTerm, **kwargs: Any
     ) -> None:
         term = nodes.term()
-        old_parent = self.current_node
-        self.current_node = term
-        for inline in node.inlines:
-            self.visit(inline)
+        with self._push_parent(term):
+            for inline in node.inlines:
+                self.visit(inline)
 
         if "parent" in kwargs:
             kwargs["parent"] += term
         else:
-            old_parent += term
-        self.current_node = old_parent
+            self.current_node += term
+
+    def _render_footnote_ref(self, node: Ref) -> None:
+        custom_id = node.target
+        already_exists = bool(custom_id and custom_id in self.footnote_registry.by_id)
+        entry_index = self.footnote_registry.register(node)
+        label = str(entry_index)
+        docutils_id = f"fn-{custom_id}" if custom_id else f"fn-{label}"
+
+        if not already_exists:
+            fn_node = nodes.footnote(ids=[docutils_id])
+            fn_node += nodes.label("", label)
+            if node.inlines:
+                fn_para = nodes.paragraph()
+                with self._push_parent(fn_para):
+                    for inline in node.inlines:
+                        self.visit(inline)
+                fn_node += fn_para
+            else:
+                fn_node += nodes.paragraph("", "")
+            self.footnotes.append(fn_node)
+        elif node.inlines:
+            for fn_node in self.footnotes:
+                if docutils_id in fn_node.get("ids", []):
+                    for child in fn_node.children:
+                        if isinstance(child, nodes.paragraph) and not child.children:
+                            with self._push_parent(child):
+                                for inline in node.inlines:
+                                    self.visit(inline)
+                            break
+                    break
+
+        ref_node = nodes.footnote_reference(refid=docutils_id)
+        ref_node += nodes.Text(label)
+        self.current_node += ref_node
 
     def visit_ref(self, node: Ref) -> None:
         if node.variant == "footnote":
-            custom_id = node.target
-            if custom_id:
-                if node.inlines:
-                    # Defining footnoteref:[custom_id, text]
-                    self.footnote_counter += 1
-                    docutils_id = f"fn-{custom_id}"
-                    label = str(self.footnote_counter)
-                    self.footnote_by_custom_id[custom_id] = (label, docutils_id)
-
-                    fn_node = nodes.footnote(ids=[docutils_id])
-                    fn_node += nodes.label("", label)
-
-                    fn_para = nodes.paragraph()
-                    old_parent = self.current_node
-                    self.current_node = fn_para
-                    for inline in node.inlines:
-                        self.visit(inline)
-                    self.current_node = old_parent
-
-                    fn_node += fn_para
-                    self.footnotes.append(fn_node)
-
-                    ref_node = nodes.footnote_reference(refid=docutils_id)
-                    ref_node += nodes.Text(label)
-                    self.current_node += ref_node
-                else:
-                    # Referencing footnoteref:[custom_id]
-                    if custom_id in self.footnote_by_custom_id:
-                        label, docutils_id = self.footnote_by_custom_id[custom_id]
-                        ref_node = nodes.footnote_reference(refid=docutils_id)
-                        ref_node += nodes.Text(label)
-                        self.current_node += ref_node
-                    else:
-                        self.footnote_counter += 1
-                        docutils_id = f"fn-{custom_id}"
-                        label = str(self.footnote_counter)
-                        self.footnote_by_custom_id[custom_id] = (label, docutils_id)
-
-                        fn_node = nodes.footnote(ids=[docutils_id])
-                        fn_node += nodes.label("", label)
-                        fn_node += nodes.paragraph("", "")
-                        self.footnotes.append(fn_node)
-
-                        ref_node = nodes.footnote_reference(refid=docutils_id)
-                        ref_node += nodes.Text(label)
-                        self.current_node += ref_node
-            else:
-                # Standard auto-numbered footnote:[text]
-                self.footnote_counter += 1
-                docutils_id = f"fn-{self.footnote_counter}"
-                label = str(self.footnote_counter)
-
-                fn_node = nodes.footnote(ids=[docutils_id])
-                fn_node += nodes.label("", label)
-
-                fn_para = nodes.paragraph()
-                old_parent = self.current_node
-                self.current_node = fn_para
-                for inline in node.inlines:
-                    self.visit(inline)
-                self.current_node = old_parent
-
-                fn_node += fn_para
-                self.footnotes.append(fn_node)
-
-                ref_node = nodes.footnote_reference(refid=docutils_id)
-                ref_node += nodes.Text(label)
-                self.current_node += ref_node
+            self._render_footnote_ref(node)
             return
 
         if node.variant == "anchor":
@@ -605,15 +530,12 @@ class DocutilsRenderer(NodeVisitor):
         else:
             link_node["refuri"] = target
 
-        old_parent = self.current_node
-        self.current_node = link_node
-        if node.inlines:
-            for inline in node.inlines:
-                self.visit(inline)
-        else:
-            self.current_node += nodes.Text(node.target)
-        old_parent += link_node
-        self.current_node = old_parent
+        with self._push_parent(link_node, append=True):
+            if node.inlines:
+                for inline in node.inlines:
+                    self.visit(inline)
+            else:
+                self.current_node += nodes.Text(node.target)
 
     def visit_listing(self, node: Listing) -> None:
         content = node.code
@@ -659,12 +581,9 @@ class DocutilsRenderer(NodeVisitor):
         creator = mapping.get(node.variant, nodes.admonition)
         adm = creator()
 
-        old_parent = self.current_node
-        self.current_node = adm
-        for block in node.blocks:
-            self.visit(block)
-        old_parent += adm
-        self.current_node = old_parent
+        with self._push_parent(adm, append=True):
+            for block in node.blocks:
+                self.visit(block)
 
     def visit_image(self, node: Image) -> None:
         img = nodes.image(uri=node.target, alt=node.attributes.get("alt", ""))
@@ -690,68 +609,33 @@ class DocutilsRenderer(NodeVisitor):
 
     def visit_quote(self, node: Quote) -> None:
         bq = nodes.block_quote()
-        old_parent = self.current_node
-        self.current_node = bq
-        for block in node.blocks:
-            self.visit(block)
-        self._append_attribution(bq, node.attribution, node.citetitle)
-        old_parent += bq
-        self.current_node = old_parent
+        with self._push_parent(bq, append=True):
+            for block in node.blocks:
+                self.visit(block)
+            self._append_attribution(bq, node.attribution, node.citetitle)
 
     def visit_verse(self, node: Verse) -> None:
         # Verse is often rendered as a block quote with preserved line breaks
         bq = nodes.block_quote()
         bq["classes"].append("verse")
-        old_parent = self.current_node
-        self.current_node = bq
-        for block in node.blocks:
-            self.visit(block)
-        self._append_attribution(bq, node.attribution, node.citetitle)
-        old_parent += bq
-        self.current_node = old_parent
+        with self._push_parent(bq, append=True):
+            for block in node.blocks:
+                self.visit(block)
+            self._append_attribution(bq, node.attribution, node.citetitle)
 
     def visit_open(self, node: Open) -> None:
-        if "style" in node.attributes and node.attributes["style"] == "toctree":
-            try:
-                from sphinx import addnodes
+        if node.attributes.get("style") == "toctree":
+            from .sphinx_ext import build_toctree_node
 
-                toctree = addnodes.toctree()
-                toctree["maxdepth"] = int(node.attributes.get("maxdepth", 1))
-                toctree["caption"] = node.attributes.get("caption")
-                toctree["hidden"] = (
-                    "hidden" in node.attributes
-                    or "%hidden" in node.attributes
-                    or "hidden" in node.attributes.get("options", "").split(",")
-                )
-
-                # In our AST, toctree links are likely in paragraphs inside the block
-                entries = []
-                for block in node.blocks:
-                    if isinstance(block, Paragraph):
-                        # Simple implementation: each word/line is a document name
-                        content = "".join(
-                            [getattr(n, "value", "") for n in block.inlines]
-                        )
-                        for line in content.splitlines():
-                            if line.strip():
-                                entries.append((None, line.strip()))
-
-                toctree["entries"] = entries
-                toctree["includefiles"] = [e[1] for e in entries]
-                toctree["glob"] = False
+            toctree = build_toctree_node(node)
+            if toctree is not None:
                 self.current_node += toctree
                 return
-            except ImportError:
-                # Sphinx not available, render as normal container
-                pass
 
         container = nodes.container()
-        old_parent = self.current_node
-        self.current_node = container
-        for block in node.blocks:
-            self.visit(block)
-        old_parent += container
-        self.current_node = old_parent
+        with self._push_parent(container, append=True):
+            for block in node.blocks:
+                self.visit(block)
 
     def visit_thematic_break(self, node: ThematicBreak) -> None:
         self.current_node += nodes.transition()
@@ -778,19 +662,14 @@ class DocutilsRenderer(NodeVisitor):
         sb = nodes.sidebar()
         if node.title:
             title = nodes.title()
-            old_parent_inner = self.current_node
-            self.current_node = title
-            for inline in node.title.inlines:
-                self.visit(inline)
+            with self._push_parent(title):
+                for inline in node.title.inlines:
+                    self.visit(inline)
             sb += title
-            self.current_node = old_parent_inner
 
-        old_parent = self.current_node
-        self.current_node = sb
-        for block in node.blocks:
-            self.visit(block)
-        old_parent += sb
-        self.current_node = old_parent
+        with self._push_parent(sb, append=True):
+            for block in node.blocks:
+                self.visit(block)
 
     def visit_header(self, node: Any) -> None:
         pass
@@ -818,32 +697,20 @@ class DocutilsRenderer(NodeVisitor):
         container = nodes.container(classes=["collapsible"])
         if node.title:
             title_node = nodes.title()
-            old_parent_inner = self.current_node
-            self.current_node = title_node
-            self.visit(node.title)
+            with self._push_parent(title_node):
+                self.visit(node.title)
             container += title_node
-            self.current_node = old_parent_inner
 
-        old_parent = self.current_node
-        self.current_node = container
-        for block in node.blocks:
-            self.visit(block)
-        old_parent += container
-        self.current_node = old_parent
+        with self._push_parent(container, append=True):
+            for block in node.blocks:
+                self.visit(block)
 
     def visit_indexterm(self, node: IndexTerm) -> None:
-        try:
-            from sphinx import addnodes
+        from .sphinx_ext import build_index_node
 
-            # Define standard Sphinx index entry
-            # Tuples: (type, text, target, class, key)
-            entry_text = ", ".join(node.terms)
-            entry = ("single", entry_text, "", "", None)
-            idx = addnodes.index(entries=[entry])
+        idx = build_index_node(node)
+        if idx is not None:
             self.current_node += idx
-        except ImportError:
-            # Sphinx not available, do not output index node
-            pass
 
         if node.variant == "flow_double":
             # For double parens, we also render the inline term text in-place
