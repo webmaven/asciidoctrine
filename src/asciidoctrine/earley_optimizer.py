@@ -595,90 +595,55 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
                     item.node = item_node
                     item_node.add_family(item.s, item.rule, item.start, None, None)
 
-                start_tr = transitives[item.start]
-                if item.rule.origin in start_tr:
-                    transitive = start_tr[item.s]
-                    tr_col = transitives[transitive.column]
-                    root_transitive = (
-                        tr_col[transitive.previous]
-                        if transitive.previous in tr_col
-                        else transitive
+                is_empty_item = item.start == i
+                if is_empty_item:
+                    orig_sid = (
+                        item._state.origin_sid
+                        if type(item) is fast_item_type
+                        else get_sym_id_fn(item.rule.origin)
                     )
+                    held_completions[orig_sid] = item_node
 
-                    st = get_state_fn(transitive.rule, transitive.ptr)
-                    tr_start = transitive.start
-                    label = (root_transitive.s, root_transitive.start, i)
-                    node = node_cache_get(label)
-                    if node is None:
-                        node = sym_node(*label)
-                        node_cache[label] = node
-                    node.add_path(root_transitive, item_node)
-                    key = st.sid_shifted | tr_start
-                    if st.is_term:
-                        if key not in scan_seen:
-                            scan_seen_add(key)
-                            scan_add(make_item_fn(st, tr_start, key, node))
-                    elif key not in col_seen:
-                        col_seen_add(key)
-                        ni = make_item_fn(st, tr_start, key, node)
-                        col_add(ni)
-                        if st.expect_sid >= 0:
-                            col_waiting[st.expect_sid].append(ni)
-                        items_append(ni)
-                else:
-                    is_empty_item = item.start == i
-                    if is_empty_item:
-                        orig_sid = (
-                            item._state.origin_sid
-                            if type(item) is fast_item_type
-                            else get_sym_id_fn(item.rule.origin)
-                        )
-                        held_completions[orig_sid] = item_node
-
-                    start_waiting = waiting_get(item.start)
-                    if start_waiting is not None:
-                        s_sid = (
-                            item._state.s_sid
-                            if type(item) is fast_item_type
-                            else get_sym_id_fn(item.s)
-                        )
-                        originators = start_waiting.get(s_sid)
-                        if originators:
-                            if is_empty_item:
-                                originators = list(originators)
-                            for originator in originators:
-                                if type(originator) is fast_item_type:
-                                    next_st = originator._state.next_state
-                                    if next_st is None:
-                                        continue
-                                    st = next_st
-                                else:
-                                    st = get_state_fn(
-                                        originator.rule, originator.ptr + 1
-                                    )
-                                orig_start = originator.start
-                                label = (st.s, orig_start, i)
-                                node = node_cache_get(label)
-                                if node is None:
-                                    node = sym_node(*label)
-                                    node_cache[label] = node
-                                node.add_family(
-                                    st.s, st.rule, i, originator.node, item_node
-                                )
-                                key = st.sid_shifted | orig_start
-                                if st.is_term:
-                                    if key not in scan_seen:
-                                        scan_seen_add(key)
-                                        scan_add(
-                                            make_item_fn(st, orig_start, key, node)
-                                        )
-                                elif key not in col_seen:
-                                    col_seen_add(key)
-                                    ni = make_item_fn(st, orig_start, key, node)
-                                    col_add(ni)
-                                    if st.expect_sid >= 0:
-                                        col_waiting[st.expect_sid].append(ni)
-                                    items_append(ni)
+                start_waiting = waiting_get(item.start)
+                if start_waiting is not None:
+                    s_sid = (
+                        item._state.s_sid
+                        if type(item) is fast_item_type
+                        else get_sym_id_fn(item.s)
+                    )
+                    originators = start_waiting.get(s_sid)
+                    if originators:
+                        if is_empty_item:
+                            originators = list(originators)
+                        for originator in originators:
+                            if type(originator) is fast_item_type:
+                                next_st = originator._state.next_state
+                                if next_st is None:
+                                    continue
+                                st = next_st
+                            else:
+                                st = get_state_fn(originator.rule, originator.ptr + 1)
+                            orig_start = originator.start
+                            label = (st.s, orig_start, i)
+                            node = node_cache_get(label)
+                            if node is None:
+                                node = sym_node(*label)
+                                node_cache[label] = node
+                            node.add_family(
+                                st.s, st.rule, i, originator.node, item_node
+                            )
+                            key = st.sid_shifted | orig_start
+                            if st.is_term:
+                                if key not in scan_seen:
+                                    scan_seen_add(key)
+                                    scan_add(make_item_fn(st, orig_start, key, node))
+                            elif key not in col_seen:
+                                col_seen_add(key)
+                                ni = make_item_fn(st, orig_start, key, node)
+                                col_add(ni)
+                                if st.expect_sid >= 0:
+                                    col_waiting[st.expect_sid].append(ni)
+                                items_append(ni)
 
             elif (
                 item._state.is_nt

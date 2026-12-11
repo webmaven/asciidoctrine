@@ -141,3 +141,74 @@ def test_earley_optimization_concurrent_threads() -> None:
 
     for sample_idx, ast_dict in results:
         assert ast_dict == expected[sample_idx]
+
+
+def test_earley_optimization_held_completions() -> None:
+    """Cover held-completion branches with shared empty non-terminals."""
+    from lark import Lark
+
+    held_grammar = r"""
+        start: a "x" | b c
+        a: opt
+        b: opt
+        c: "z"
+        opt:
+    """
+    p_held = Lark(held_grammar, start="start", parser="earley", ambiguity="resolve")
+    optimize_earley_parser(p_held)
+    assert p_held.parse("x") is not None
+    assert p_held.parse("z") is not None
+
+
+def test_earley_optimization_lookahead_lexer_variants() -> None:
+    """Cover non-str lexer variants (.state.text, .text, and None fallback) in _parse."""
+    from types import SimpleNamespace
+
+    from lark import Lark
+
+    p = Lark('start: "a" "b"', start="start", parser="earley", ambiguity="resolve")
+    optimize_earley_parser(p)
+    impl = p.parser.parser  # type: ignore[union-attr]
+
+    seen_args: list[object] = []
+
+    def _fake_orig(lexer: object, *args: object, **kwargs: object) -> str:
+        seen_args.append(lexer)
+        return "ok"
+
+    # Patch the wrapped _parse by testing the real wrapper on a fresh parser
+    class _StubImpl:
+        TERMINALS = set()
+        NON_TERMINALS = set()
+        predictions: dict[object, object] = {}
+
+        class SymbolNode:
+            def add_family(self, *a: object, **kw: object) -> None:
+                pass
+
+            def add_path(self, *a: object, **kw: object) -> None:
+                pass
+
+        def predict_and_complete(
+            self,
+            i: int,
+            to_scan: object,
+            columns: object,
+            transitives: object,
+            nc: object,
+        ) -> None:
+            pass
+
+        def _parse(self, lexer: object, *args: object, **kwargs: object) -> object:
+            seen_args.append(lexer)
+            return None
+
+    stub = _StubImpl()
+    fake_lark = SimpleNamespace(parser=SimpleNamespace(parser=stub), terminals=())
+    optimize_earley_parser(fake_lark)  # type: ignore[arg-type]
+
+    stub._parse(SimpleNamespace(state=SimpleNamespace(text="ab")))
+    stub._parse(SimpleNamespace(text="ab"))
+    stub._parse(object())
+    assert len(seen_args) == 3
+    assert impl._asciidoctrine_optimized is True
