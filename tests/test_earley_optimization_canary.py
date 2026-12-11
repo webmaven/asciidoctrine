@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from asciidoctrine.earley_optimizer import (
+    optimize_earley_parser,
+    regex_first_chars,
+)
 from asciidoctrine.lark_parser import (
-    _optimize_earley_parser,
-    _regex_first_chars,
     clear_parser_cache,
     get_document_parser,
     get_inline_parser,
@@ -43,9 +46,9 @@ def test_earley_optimization_tripwire_active_and_no_fallback_warnings() -> None:
 
 def test_regex_first_chars_tripwire() -> None:
     """Tripwire: ensure CPython regex parser still resolves static FIRST1 sets."""
-    assert _regex_first_chars(r"https?://") == {"h"}
-    assert _regex_first_chars(r"[*_`]") == {"*", "_", "`"}
-    assert _regex_first_chars(r"foo|bar") == {"f", "b"}
+    assert regex_first_chars(r"https?://") == {"h"}
+    assert regex_first_chars(r"[*_`]") == {"*", "_", "`"}
+    assert regex_first_chars(r"foo|bar") == {"f", "b"}
 
 
 def test_earley_optimization_env_kill_switch(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,7 +111,7 @@ def test_earley_capability_mismatch_warns_and_falls_back() -> None:
     fake = _FakeLark()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        _optimize_earley_parser(fake)  # type: ignore[arg-type]
+        optimize_earley_parser(fake)  # type: ignore[arg-type]
 
     assert getattr(fake.parser.parser, "_asciidoctrine_optimized", False) is False
     assert any(
@@ -116,3 +119,25 @@ def test_earley_capability_mismatch_warns_and_falls_back() -> None:
         and "Lark incompatibility" in str(w.message)
         for w in caught
     )
+
+
+def test_earley_optimization_concurrent_threads() -> None:
+    """Thread-safety: concurrent parses sharing cached Earley parsers produce identical ASTs."""
+    clear_parser_cache()
+    samples = [
+        "= Doc A\n\n* item 1\n* item 2\n\nParagraph with *bold* and `code`.\n",
+        "= Doc B\n\n== Section\n\n[source,python]\n----\ndef f(): pass\n----\n",
+        "|===\n| A | B\n| 1 | 2\n|===\n",
+        "Term:: Definition with _italic_ and https://example.com[link].\n",
+    ]
+    expected = [parse_to_ast(s).to_dict() for s in samples]
+
+    def _worker(idx: int) -> tuple[int, dict]:
+        s = samples[idx % len(samples)]
+        return idx % len(samples), parse_to_ast(s).to_dict()
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(_worker, range(32)))
+
+    for sample_idx, ast_dict in results:
+        assert ast_dict == expected[sample_idx]

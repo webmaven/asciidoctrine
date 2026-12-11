@@ -299,8 +299,9 @@ def test_resolve_list_continuations_edge_cases():
 def test_earley_helpers_and_cache_fallback(monkeypatch, tmp_path):
     from lark.grammar import NonTerminal, Rule
 
+    from asciidoctrine import earley_optimizer as eo
     from asciidoctrine import lark_parser as lp
-    from asciidoctrine.lark_parser import Item
+    from asciidoctrine.earley_optimizer import Item
 
     # _get_cache_dir fallback on OSError
     monkeypatch.setattr(lp.platformdirs, "user_cache_dir", lambda _name: str(tmp_path))
@@ -313,14 +314,14 @@ def test_earley_helpers_and_cache_fallback(monkeypatch, tmp_path):
 
     # _FastItem.__eq__ paths
     r = Rule(NonTerminal("s"), [])
-    ns = lp._EarleyState(1, r, 0, set(), {NonTerminal("s")}, {}, [0])
-    fi1 = object.__new__(lp._FastItem)
+    ns = eo._EarleyState(1, r, 0, set(), {NonTerminal("s")}, {}, [0])
+    fi1 = object.__new__(eo._FastItem)
     fi1._state = ns
     fi1.s = ns.s
     fi1.start = 0
     fi1.rule = r
     fi1._key = ns.sid_shifted | 0
-    fi2 = object.__new__(lp._FastItem)
+    fi2 = object.__new__(eo._FastItem)
     fi2._state = ns
     fi2.s = ns.s
     fi2.start = 0
@@ -331,21 +332,21 @@ def test_earley_helpers_and_cache_fallback(monkeypatch, tmp_path):
     assert fi1 == Item(r, 0, 0)
     assert (fi1 == "not-an-item") is False
 
-    # _regex_first_chars paths
-    assert lp._regex_first_chars(r"[") is None
-    assert lp._regex_first_chars(r"\d+") == frozenset("0123456789")
-    assert lp._regex_first_chars(r"\s") is not None
-    assert lp._regex_first_chars(r"\w") is None
-    assert lp._regex_first_chars(r"[\x00-\xff]") is None
-    assert lp._regex_first_chars(r"a", lp.re.IGNORECASE) == frozenset({"a", "A"})
-    assert lp._regex_first_chars(r"(a|b)?c") is not None
-    assert lp._regex_first_chars(r"a*") is None
+    # regex_first_chars paths
+    assert eo.regex_first_chars(r"[") is None
+    assert eo.regex_first_chars(r"\d+") == frozenset("0123456789")
+    assert eo.regex_first_chars(r"\s") is not None
+    assert eo.regex_first_chars(r"\w") is None
+    assert eo.regex_first_chars(r"[\x00-\xff]") is None
+    assert eo.regex_first_chars(r"a", lp.re.IGNORECASE) == frozenset({"a", "A"})
+    assert eo.regex_first_chars(r"(a|b)?c") is not None
+    assert eo.regex_first_chars(r"a*") is None
 
-    # _check_earley_capabilities / _optimize_earley_parser defensive branches
+    # _check_earley_capabilities / optimize_earley_parser defensive branches
     class BadParser:
         pass
 
-    assert "missing" in (lp._check_earley_capabilities(BadParser()) or "")
+    assert "missing" in (eo._check_earley_capabilities(BadParser()) or "")
 
     class BadSig:
         predict_and_complete = 123
@@ -355,7 +356,7 @@ def test_earley_helpers_and_cache_fallback(monkeypatch, tmp_path):
         NON_TERMINALS = set()
         SymbolNode = object
 
-    assert "cannot inspect" in (lp._check_earley_capabilities(BadSig()) or "")
+    assert "cannot inspect" in (eo._check_earley_capabilities(BadSig()) or "")
 
     class BadSymNode:
         def predict_and_complete(self, a, b, c, d, e):
@@ -367,16 +368,16 @@ def test_earley_helpers_and_cache_fallback(monkeypatch, tmp_path):
         NON_TERMINALS = set()
         SymbolNode = object
 
-    assert "SymbolNode missing" in (lp._check_earley_capabilities(BadSymNode()) or "")
+    assert "SymbolNode missing" in (eo._check_earley_capabilities(BadSymNode()) or "")
 
     class FakeLark:
         parser = None
 
-    lp._optimize_earley_parser(FakeLark())  # type: ignore[arg-type]
+    eo.optimize_earley_parser(FakeLark())  # type: ignore[arg-type]
 
-    # _optimize_earley_parser defensive check: already-optimized parser is a no-op
+    # optimize_earley_parser defensive check: already-optimized parser is a no-op
     doc_parser = lp.get_document_parser()
-    lp._optimize_earley_parser(doc_parser)
+    eo.optimize_earley_parser(doc_parser)
     lp.clear_parser_cache()
 
 
@@ -384,6 +385,7 @@ def test_lark_parser_remaining_branches(monkeypatch):
     from lark.exceptions import VisitError
     from lark.grammar import NonTerminal, Rule
 
+    from asciidoctrine import earley_optimizer as eo
     from asciidoctrine import lark_parser as lp
     from asciidoctrine.lark_parser import (
         Admonition,
@@ -427,11 +429,11 @@ def test_lark_parser_remaining_branches(monkeypatch):
             Document(blocks=[Paragraph(inlines=[Text("foo::bar")])])
         )
 
-    # _regex_first_chars additional branches: empty branch & category inside class
-    assert lp._regex_first_chars(r"(?:|a)b") == frozenset({"a", "b"})
-    assert lp._regex_first_chars(r"^a") == frozenset({"a"})
-    assert lp._regex_first_chars(r"[\d]") == frozenset("0123456789")
-    assert lp._regex_first_chars(r"[\w]") is None
+    # regex_first_chars additional branches: empty branch & category inside class
+    assert eo.regex_first_chars(r"(?:|a)b") == frozenset({"a", "b"})
+    assert eo.regex_first_chars(r"^a") == frozenset({"a"})
+    assert eo.regex_first_chars(r"[\d]") == frozenset("0123456789")
+    assert eo.regex_first_chars(r"[\w]") is None
 
     # Standalone Item fallback in resolve_list_continuations
     solo = ListItem("*", [Text("Solo")])
@@ -454,7 +456,7 @@ def test_lark_parser_remaining_branches(monkeypatch):
     # Lines 2146-2148: _EarleyState with unseen origin nonterminal
     lhs = NonTerminal("unseen_lhs")
     rhs = NonTerminal("seen_rhs")
-    st = lp._EarleyState(1, Rule(lhs, [rhs]), 0, set(), {lhs, rhs}, {}, [0])
+    st = eo._EarleyState(1, Rule(lhs, [rhs]), 0, set(), {lhs, rhs}, {}, [0])
     assert st.origin_sid == 2
 
     # Lines 2967-2976: parse_inlines VisitError & single-Node / other return paths

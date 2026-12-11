@@ -143,7 +143,7 @@
   - Add `Node.plain_text -> str`, `Node.title_text -> str | None`, `Node.roles` / `has_role()`, `Node.options` / `has_option()`, and concise `Node.__repr__`; delete `Listing.listing_title`, `Literal.literal_title`, and legacy `hasattr(child, "text")` checks (update `AGENTS.md` Learning #4).
   - Rename `TableCell.align` -> `TableCell.halign` outright (`to_dict()` emits `"halign"`, updating `block_transformer.py`, `serializer.py`, `docutils_backend.py`, and tests).
   - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [ ] **Task 2.1 (`earley_optimizer.py`):**
+- [x] **Task 2.1 (`earley_optimizer.py`):**
   - Extract `optimize_earley_parser` & `regex_first_chars`, storing per-parse mutable state (`waiting_cache`, `last_columns_id`, `current_text`) on `threading.local()` and pre-binding all hot-loop variables to function locals before `while items:`.
   - Run `$PY bin/bench.py --quick --compare tmp/bench_post_phase0.json`, tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
 - [ ] **Task 2.2 (`errors.py`, `grammar.py`, `auditor.py`, `list_continuations.py`, `transformers/__init__.py`, `transformers/document_transformer.py`, slim `lark_parser.py`, `__init__.py`, `docs/conf.py`):**

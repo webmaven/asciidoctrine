@@ -29,14 +29,6 @@ Classes
      - .. autodoc2-docstring:: asciidoctrine.lark_parser.PermissiveSyntaxWarningAuditor
           :parser: sphinx_asciidoctrine.parser
           :summary:
-   * - :py:obj:`_EarleyState <asciidoctrine.lark_parser._EarleyState>`
-     - .. autodoc2-docstring:: asciidoctrine.lark_parser._EarleyState
-          :parser: sphinx_asciidoctrine.parser
-          :summary:
-   * - :py:obj:`_FastItem <asciidoctrine.lark_parser._FastItem>`
-     - .. autodoc2-docstring:: asciidoctrine.lark_parser._FastItem
-          :parser: sphinx_asciidoctrine.parser
-          :summary:
 
 Functions
 ~~~~~~~~~
@@ -115,18 +107,6 @@ Functions
           :summary:
    * - :py:obj:`clear_parser_cache <asciidoctrine.lark_parser.clear_parser_cache>`
      - .. autodoc2-docstring:: asciidoctrine.lark_parser.clear_parser_cache
-          :parser: sphinx_asciidoctrine.parser
-          :summary:
-   * - :py:obj:`_regex_first_chars <asciidoctrine.lark_parser._regex_first_chars>`
-     - .. autodoc2-docstring:: asciidoctrine.lark_parser._regex_first_chars
-          :parser: sphinx_asciidoctrine.parser
-          :summary:
-   * - :py:obj:`_check_earley_capabilities <asciidoctrine.lark_parser._check_earley_capabilities>`
-     - .. autodoc2-docstring:: asciidoctrine.lark_parser._check_earley_capabilities
-          :parser: sphinx_asciidoctrine.parser
-          :summary:
-   * - :py:obj:`_optimize_earley_parser <asciidoctrine.lark_parser._optimize_earley_parser>`
-     - .. autodoc2-docstring:: asciidoctrine.lark_parser._optimize_earley_parser
           :parser: sphinx_asciidoctrine.parser
           :summary:
    * - :py:obj:`get_document_parser <asciidoctrine.lark_parser.get_document_parser>`
@@ -656,90 +636,6 @@ API
    :canonical: asciidoctrine.lark_parser.clear_parser_cache
 
    .. autodoc2-docstring:: asciidoctrine.lark_parser.clear_parser_cache
-      :parser: sphinx_asciidoctrine.parser
-
-.. py:class:: _EarleyState(sid: int, rule: typing.Any, ptr: int, terminals: typing.Any, non_terminals: typing.Any, sym_to_id: dict[typing.Any, int], next_sym_id: list[int])
-   :canonical: asciidoctrine.lark_parser._EarleyState
-
-   .. autodoc2-docstring:: asciidoctrine.lark_parser._EarleyState
-      :parser: sphinx_asciidoctrine.parser
-
-   .. rubric:: Initialization
-
-   .. autodoc2-docstring:: asciidoctrine.lark_parser._EarleyState.__init__
-      :parser: sphinx_asciidoctrine.parser
-
-   .. py:attribute:: __slots__
-      :canonical: asciidoctrine.lark_parser._EarleyState.__slots__
-      :value: ('sid_shifted', 'rule', 'ptr', 'is_complete', 's', 's_sid', 'expect', 'expect_sid', 'origin', 'origi...
-
-      .. autodoc2-docstring:: asciidoctrine.lark_parser._EarleyState.__slots__
-         :parser: sphinx_asciidoctrine.parser
-
-.. py:class:: _FastItem(rule, ptr, start)
-   :canonical: asciidoctrine.lark_parser._FastItem
-
-   Bases: :py:obj:`lark.parsers.earley_common.Item`
-
-   .. autodoc2-docstring:: asciidoctrine.lark_parser._FastItem
-      :parser: sphinx_asciidoctrine.parser
-
-   .. rubric:: Initialization
-
-   .. autodoc2-docstring:: asciidoctrine.lark_parser._FastItem.__init__
-      :parser: sphinx_asciidoctrine.parser
-
-   .. py:attribute:: __slots__
-      :canonical: asciidoctrine.lark_parser._FastItem.__slots__
-      :value: ('_state', '_key')
-
-      .. autodoc2-docstring:: asciidoctrine.lark_parser._FastItem.__slots__
-         :parser: sphinx_asciidoctrine.parser
-
-   .. py:attribute:: _state
-      :canonical: asciidoctrine.lark_parser._FastItem._state
-      :type: asciidoctrine.lark_parser._EarleyState
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.lark_parser._FastItem._state
-         :parser: sphinx_asciidoctrine.parser
-
-   .. py:attribute:: _key
-      :canonical: asciidoctrine.lark_parser._FastItem._key
-      :type: int
-      :value: None
-
-      .. autodoc2-docstring:: asciidoctrine.lark_parser._FastItem._key
-         :parser: sphinx_asciidoctrine.parser
-
-   .. py:method:: advance() -> asciidoctrine.lark_parser._FastItem
-      :canonical: asciidoctrine.lark_parser._FastItem.advance
-
-      .. autodoc2-docstring:: asciidoctrine.lark_parser._FastItem.advance
-         :parser: sphinx_asciidoctrine.parser
-
-   .. py:method:: __eq__(other: object) -> bool
-      :canonical: asciidoctrine.lark_parser._FastItem.__eq__
-
-   .. py:method:: __hash__() -> int
-      :canonical: asciidoctrine.lark_parser._FastItem.__hash__
-
-.. py:function:: _regex_first_chars(pattern: str, flags: int = 0) -> frozenset[str] | None
-   :canonical: asciidoctrine.lark_parser._regex_first_chars
-
-   .. autodoc2-docstring:: asciidoctrine.lark_parser._regex_first_chars
-      :parser: sphinx_asciidoctrine.parser
-
-.. py:function:: _check_earley_capabilities(parser_impl: typing.Any) -> str | None
-   :canonical: asciidoctrine.lark_parser._check_earley_capabilities
-
-   .. autodoc2-docstring:: asciidoctrine.lark_parser._check_earley_capabilities
-      :parser: sphinx_asciidoctrine.parser
-
-.. py:function:: _optimize_earley_parser(lark_parser: lark.Lark) -> None
-   :canonical: asciidoctrine.lark_parser._optimize_earley_parser
-
-   .. autodoc2-docstring:: asciidoctrine.lark_parser._optimize_earley_parser
       :parser: sphinx_asciidoctrine.parser
 
 .. py:function:: get_document_parser(grammar_file: str = DEFAULT_GRAMMAR, extra_authority_schemes: tuple[str, ...] | None = None, extra_opaque_schemes: tuple[str, ...] | None = None) -> lark.Lark

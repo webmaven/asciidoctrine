@@ -17,6 +17,7 @@ Submodules
    asciidoctrine.attributes
    asciidoctrine.columns
    asciidoctrine.docutils_backend
+   asciidoctrine.earley_optimizer
    asciidoctrine.lark_parser
    asciidoctrine.loader
    asciidoctrine.nodes
