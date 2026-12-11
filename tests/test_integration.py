@@ -14,7 +14,7 @@ def test_full_pipeline_with_locations():
 Hello {name}!
 """
     ast = parse_to_ast(source)
-    resolver = ASGResolver(ast)
+    resolver = ASGResolver()
     resolved = resolver.resolve(ast)
 
     assert resolved["name"] == "document"
@@ -42,7 +42,7 @@ def test_resolver_non_destructive():
     ast_blocks_before = [b.name for b in ast.blocks]
     assert "attribute_entry" in ast_blocks_before
 
-    resolver = ASGResolver(ast)
+    resolver = ASGResolver()
     asg = resolver.resolve(ast)
     assert asg.get("name") == "document"
 

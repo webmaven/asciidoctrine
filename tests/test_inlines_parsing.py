@@ -811,7 +811,7 @@ class TestInlines(unittest.TestCase):
             "Third footnoteref:[fn1].\n"
         )
         ast = parse_to_ast(source)
-        resolved = ASGResolver(ast).resolve(ast)
+        resolved = ASGResolver().resolve(ast)
 
         # Check inlines and ref indices
         inlines = resolved["blocks"][0]["inlines"]
@@ -850,7 +850,7 @@ class TestInlines(unittest.TestCase):
             "This footnote:[A note by {author} with *bold* text].\n"
         )
         ast = parse_to_ast(source)
-        resolved = ASGResolver(ast).resolve(ast)
+        resolved = ASGResolver().resolve(ast)
 
         self.assertIn("footnotes", resolved)
         fn = resolved["footnotes"][0]
@@ -873,7 +873,7 @@ class TestInlines(unittest.TestCase):
             "then define footnoteref:[fn-fwd, Forward defined note].\n"
         )
         ast = parse_to_ast(source)
-        resolved = ASGResolver(ast).resolve(ast)
+        resolved = ASGResolver().resolve(ast)
 
         inlines = resolved["blocks"][0]["inlines"]
         refs = [
@@ -897,7 +897,7 @@ class TestInlines(unittest.TestCase):
 
         source = "Just a regular paragraph.\n"
         ast = parse_to_ast(source)
-        resolved = ASGResolver(ast).resolve(ast)
+        resolved = ASGResolver().resolve(ast)
 
         self.assertNotIn("footnotes", resolved)
 
@@ -1174,7 +1174,7 @@ class TestInlineParsing(TestInlines):
         # 5. ASGResolver does not fail on escaped xref macros
         from asciidoctrine.resolver import ASGResolver
 
-        resolver = ASGResolver(doc_plain)
+        resolver = ASGResolver()
         resolved = resolver.resolve(doc_plain)
         self.assertIsNotNone(resolved)
 

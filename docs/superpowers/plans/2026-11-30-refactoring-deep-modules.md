@@ -138,30 +138,31 @@
 
 ### Phase 2 — Zero-Shim Alpha APIs, Thread-Safe Earley Opt, Deep Modules & Gates III–IV
 
-- [x] **Task 2.0 (`nodes.py` & `AGENTS.md` — `D3`, `D5`, `D7`, Issues #136 & #99):**
+- [x] **Task 2.0 (`nodes.py` & `AGENTS.md` — `D3`, `D5`, `D7`, Issues #136 & #99) (`643f95d`):**
   - Accept optional `attributes: dict[str, Any] | None = None` across `Node` and all subclasses + optional `name: str | None = None` on container nodes (`Open`, `Listing`, `Sidebar`, `Section`, `Admonition`, `Example`).
   - Add `Node.plain_text -> str`, `Node.title_text -> str | None`, `Node.roles` / `has_role()`, `Node.options` / `has_option()`, and concise `Node.__repr__`; delete `Listing.listing_title`, `Literal.literal_title`, and legacy `hasattr(child, "text")` checks (update `AGENTS.md` Learning #4).
   - Rename `TableCell.align` -> `TableCell.halign` outright (`to_dict()` emits `"halign"`, updating `block_transformer.py`, `serializer.py`, `docutils_backend.py`, and tests).
-  - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [x] **Task 2.1 (`earley_optimizer.py`):**
+  - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit (`1114 passed`, `ruff`/`mypy` clean).
+- [x] **Task 2.1 (`earley_optimizer.py`) (`f35f5a5`, `0858e56`):**
   - Extract `optimize_earley_parser` & `regex_first_chars`, storing per-parse mutable state (`waiting_cache`, `last_columns_id`, `current_text`) on `threading.local()` and pre-binding all hot-loop variables to function locals before `while items:`.
-  - Run `$PY bin/bench.py --quick --compare tmp/bench_post_phase0.json`, tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [x] **Task 2.2 (`errors.py`, `grammar.py`, `auditor.py`, `list_continuations.py`, `transformers/__init__.py`, `transformers/document_transformer.py`, slim `lark_parser.py`, `__init__.py`, `docs/conf.py`):**
+  - Removed dead Leo `transitives` branch (`0858e56`) and added held-completion/lookahead/concurrency tests (`96.06%` coverage on `earley_optimizer.py`).
+  - Run `$PY bin/bench.py --quick --compare tmp/bench_post_phase0.json` (`ItemsDelta +0.0%`), tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit (`1117 passed`).
+- [x] **Task 2.2 (`errors.py`, `grammar.py`, `auditor.py`, `list_continuations.py`, `transformers/__init__.py`, `transformers/document_transformer.py`, slim `lark_parser.py`, `__init__.py`, `docs/conf.py`) (`f2e5169`):**
   - Delete `loads()` and `dumps()` from `src/asciidoctrine/__init__.py` & `__all__`.
-  - Slim `lark_parser.py` (~220L, `RLock`-guarded `_DOCUMENT_PARSERS`/`_INLINE_PARSERS`, `safe_mode: int | bool = 0`, zero re-export shims); normalize `"<root>"` -> `None` on `AsciiDocSyntaxError.filepath` in `errors.py` (`D6`); break `lark_parser <-> document_transformer` cycle via lazy/injected `get_inline_parser`.
+  - Slim `lark_parser.py` (`RLock`-guarded `_DOCUMENT_PARSERS`/`_INLINE_PARSERS`, `safe_mode: int | bool = 0`, zero re-export shims); normalize `"<root>"` -> `None` on `AsciiDocSyntaxError.filepath` in `errors.py` (`D6`); break `lark_parser <-> document_transformer` cycle via lazy/injected `get_inline_parser`.
   - Add `autodoc2_skip_module_regexes = [r"^asciidoctrine\.transformers\..*"]` in `docs/conf.py` and normalize legacy docstrings in `transformers/*.py`.
-  - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [x] **Task 2.3 (`transformers/table_layout.py`, `transformers/block_promotions.py`, pure list helpers):**
-  - Shared `consolidate_adjacent_text_nodes` (`base_transformer.py`), `build_table_rows` + `infer_table_column_count` (`table_layout.py` via `columns.parse_cols`), pure `block_promotions.py`, unified pure list-building/merging helpers with `list_continuations.py` (no extra MRO mixin), deduplicated verbatim builders in `block_transformer.py`.
-  - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [x] **Task 2.4 (`inline_transformer.py`):**
+  - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit (`1118 passed`, 20 source files `mypy` clean).
+- [x] **Task 2.3 (`transformers/table_layout.py`, `transformers/block_promotions.py`, pure list helpers) (`f61b4f1`):**
+  - Shared `consolidate_adjacent_text_nodes` (`base_transformer.py`), `build_table_rows` + `infer_table_column_count` (`table_layout.py` via `columns.parse_cols`), pure `block_promotions.py`, unified pure list-building/merging helpers with `list_continuations.py` (no extra MRO mixin, `100%` coverage), deduplicated verbatim builders in `block_transformer.py`.
+  - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit (`1119 passed`).
+- [x] **Task 2.4 (`inline_transformer.py`) (`8cc2574`):**
   - Refactor 309L `InlineTransformer.text_content` around a `collections.deque` worklist preserving nested span/macro/autolink unescaping + `_parse_csv_terms`.
-  - Run `$PY bin/bench.py --quick --compare tmp/bench_post_phase0.json`, tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [ ] **Task 2.5 (`docinfo.py`, `footnotes.py`, `workspace.py`, slim `resolver.py`, `__init__.py` — `D4`, `D6`, `D7`):**
+  - Run `$PY bin/bench.py --tier quick --compare tmp/bench_post_phase0.json` (**Parse speedup `1.30x` | End-to-end speedup `1.31x`**, `ItemsDelta +0.0%`), tests (`1121 passed`, **98.15%** total coverage, every module `>= 96%`), `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
+- [x] **Task 2.5 (`docinfo.py`, `footnotes.py`, `workspace.py`, slim `resolver.py`, `__init__.py` — `D4`, `D6`, `D7`):**
   - Extract `resolve_docinfo`, `FootnoteRegistry`, and `WorkspaceCatalog`/`WorkspaceBuilder` (no shims in `resolver.py`).
   - Clean `ASGResolver.__init__(self, catalog: WorkspaceCatalog | None = None, current_file_id: str = "root") -> None` and unify `resolve(node)` to delegate to `self.resolve_to_ast(copy.deepcopy(node)).to_dict()`.
   - Attach `location`, `line`, and `column` to `ASGResolver.warnings` (`D6`); propagate `columns` `halign`/`valign` onto `TableCell.halign`/`valign` in `ASGResolver.visit_table` (`D7`); export `parse_cols`, `resolve_docinfo`, `FootnoteRegistry` in `__all__`.
-  - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
+  - Run `$PY bin/bench.py --tier quick --compare tmp/bench_post_phase0.json` (**Parse speedup `1.17x` | End-to-end speedup `1.19x`**, `ItemsDelta +0.0%`), tests (`1122 passed`, **98.13%** total coverage; `docinfo.py` 96%, `footnotes.py` 100%, `workspace.py` 100%, `resolver.py` 97%), `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
 - [ ] **Task 2.6 (`serializer_metadata.py` + cohesive `serializer.py`):**
   - Extract pure stateless `format_block_metadata(node)` and `format_macro_attributes(node, ...)` into `serializer_metadata.py`; add `_render_inlines_to_str` and `_write_delimited_container` in `serializer.py`.
   - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.

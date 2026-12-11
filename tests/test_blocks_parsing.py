@@ -873,7 +873,7 @@ It should be parsed.
         # 2. ASG resolution (comments should be filtered out)
         from asciidoctrine.resolver import ASGResolver
 
-        resolved_ast = ASGResolver(doc).resolve(doc)
+        resolved_ast = ASGResolver().resolve(doc)
         self.assertEqual(len(resolved_ast["blocks"]), 0)
 
     def test_collapsible_block(self) -> None:
@@ -970,7 +970,7 @@ Second paragraph.
         # ASG Resolver preserves page break
         from asciidoctrine.resolver import ASGResolver
 
-        resolved = ASGResolver(doc).resolve(doc)
+        resolved = ASGResolver().resolve(doc)
         self.assertEqual(len(resolved["blocks"]), 3)
         self.assertEqual(resolved["blocks"][1]["name"], "page_break")
 
@@ -991,7 +991,7 @@ Second paragraph.
         self.assertEqual(quote_node["attribution"], "Antoine de Saint-Exupéry")
         self.assertEqual(quote_node["citetitle"], "Airman's Odyssey")
 
-        asg = ASGResolver(doc).resolve(doc)
+        asg = ASGResolver().resolve(doc)
         asg_quote = asg["blocks"][0]
         self.assertEqual(asg_quote["name"], "quote")
         self.assertEqual(asg_quote["attribution"], "Antoine de Saint-Exupéry")
@@ -1005,7 +1005,7 @@ Second paragraph.
             "____\n"
         )
         doc_named = parse_to_ast(source_quote_named)
-        asg_named = ASGResolver(doc_named).resolve(doc_named)
+        asg_named = ASGResolver().resolve(doc_named)
         quote_named = asg_named["blocks"][0]
         self.assertEqual(quote_named["name"], "quote")
         self.assertEqual(quote_named["attribution"], "Albert Einstein")
@@ -1020,7 +1020,7 @@ Second paragraph.
             "____\n"
         )
         doc_verse = parse_to_ast(source_verse_pos)
-        asg_verse = ASGResolver(doc_verse).resolve(doc_verse)
+        asg_verse = ASGResolver().resolve(doc_verse)
         verse_node = asg_verse["blocks"][0]
         self.assertEqual(verse_node["name"], "verse")
         self.assertEqual(verse_node["attribution"], "Carl Sandburg")
@@ -1032,7 +1032,7 @@ Second paragraph.
             "Don't Panic.\n"
         )
         doc_pq = parse_to_ast(source_para_quote)
-        asg_pq = ASGResolver(doc_pq).resolve(doc_pq)
+        asg_pq = ASGResolver().resolve(doc_pq)
         pq_node = asg_pq["blocks"][0]
         self.assertEqual(pq_node["name"], "quote")
         self.assertEqual(pq_node["attribution"], "Douglas Adams")
@@ -1406,7 +1406,7 @@ def test_image_block_macro_parsing_and_asg():
     assert d["attributes"]["height"] == "300"
 
     # Resolver round-trip check
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "image"
@@ -1441,7 +1441,7 @@ def test_audio_block_macro_parsing_and_asg():
     assert d["attributes"] == {"autoplay": "true", "title": "Episode 1"}
 
     # Resolver round-trip check
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "audio"
@@ -1476,7 +1476,7 @@ def test_video_block_macro_parsing_and_asg():
     assert d["attributes"] == {"width": "640", "height": "360", "controls": "true"}
 
     # Resolver round-trip check
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "video"
@@ -1515,7 +1515,7 @@ def test_toc_block_macro_parsing_and_asg():
     assert d["attributes"] == {"levels": "3", "title": "Table of Contents"}
 
     # Resolver round-trip check
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "toc"
@@ -1626,7 +1626,7 @@ def test_macro_target_attribute_substitution():
     assert video_node.target == "{videodir}/movie.mp4"
 
     # Resolve via ASGResolver
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
 
     resolved_macros = [

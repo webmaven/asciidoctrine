@@ -20,7 +20,7 @@ def test_docinfo_shared_files():
 
         doc_source = ":docinfo: shared\n\nHello World\n"
         doc = parse_to_ast(doc_source, base_dir=tmpdir)
-        asg = ASGResolver(doc).resolve(doc)
+        asg = ASGResolver().resolve(doc)
 
         assert "docinfo" in asg
         assert asg["docinfo"]["name"] == "docinfo"
@@ -42,7 +42,7 @@ def test_docinfo_private_files():
 
         doc_source = ":docname: testdoc\n:docinfo: private\n\nHello World\n"
         doc = parse_to_ast(doc_source, base_dir=tmpdir)
-        asg = ASGResolver(doc, current_file_id="testdoc.adoc").resolve(doc)
+        asg = ASGResolver(current_file_id="testdoc.adoc").resolve(doc)
 
         assert "docinfo" in asg
         assert "<style>body { color: red; }</style>" in asg["docinfo"]["head_content"]
@@ -56,7 +56,7 @@ def test_docinfo_attribute_substitution():
 
         doc_source = ":docinfo: shared\n:author: Jane Doe\n\nHello World\n"
         doc = parse_to_ast(doc_source, base_dir=tmpdir)
-        asg = ASGResolver(doc).resolve(doc)
+        asg = ASGResolver().resolve(doc)
 
         assert "docinfo" in asg
         assert (
@@ -75,7 +75,7 @@ def test_docinfo_safe_mode_traversal_prevention():
         doc_source = ":docinfo: shared\n:docinfodir: ..\n\nHello World\n"
         # safe_mode >= 2 should block reading outside sub_dir
         doc = parse_to_ast(doc_source, base_dir=sub_dir, safe_mode=2)
-        asg = ASGResolver(doc).resolve(doc)
+        asg = ASGResolver().resolve(doc)
 
         # docinfo should either be missing or not contain secret_path content
         if "docinfo" in asg:

@@ -166,7 +166,7 @@ class TestPackageEndToEnd:
         from asciidoctrine import ASGResolver, parse_to_ast
 
         doc = parse_to_ast("= Title\n\nParagraph text.")
-        resolver = ASGResolver(doc)
+        resolver = ASGResolver()
         asg = resolver.resolve(doc)
         assert asg["name"] == "document"
 

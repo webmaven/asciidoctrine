@@ -31,7 +31,7 @@ class TestConsecutiveLists(unittest.TestCase):
         self.assertEqual(len(doc.blocks[1].items), 1)
 
         # ASG resolution check
-        resolver = ASGResolver(doc)
+        resolver = ASGResolver()
         asg = resolver.resolve(doc)
         self.assertEqual(len(asg.get("blocks", [])), 2)
         self.assertEqual(

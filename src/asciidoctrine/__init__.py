@@ -16,7 +16,10 @@ Core features include:
 * `serialize_to_asciidoc()`: Losslessly serialize AST nodes back to AsciiDoc text.
 """
 
+from .columns import parse_cols
+from .docinfo import resolve_docinfo
 from .errors import AsciiDocSyntaxError
+from .footnotes import FootnoteRegistry
 from .lark_parser import (
     clear_ast_cache,
     clear_parser_cache,
@@ -38,11 +41,10 @@ from .nodes import (
 )
 from .resolver import (
     ASGResolver,
-    WorkspaceBuilder,
-    WorkspaceCatalog,
     resolve_to_ast,
 )
 from .serializer import serialize_to_asciidoc
+from .workspace import WorkspaceBuilder, WorkspaceCatalog
 
 __version__ = "0.2.0a8"
 
@@ -70,6 +72,9 @@ __all__ = [
     "NodeTransformer",
     "ASGResolver",
     "resolve_to_ast",
+    "resolve_docinfo",
+    "FootnoteRegistry",
+    "parse_cols",
     "WorkspaceCatalog",
     "WorkspaceBuilder",
 ]
