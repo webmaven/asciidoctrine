@@ -1302,3 +1302,60 @@ def test_indexterm_flow_double_terms_fallback_and_docinfo():
 
     di = Docinfo(head_content="<!-- meta -->")
     assert _ser(di) == ""
+
+
+def test_task_2_6_serializer_metadata_and_helpers():
+    """Task 2.6: serializer_metadata.py + _render_inlines_to_str + _write_delimited_container."""
+    import asciidoctrine.serializer as ser_mod
+    from asciidoctrine.nodes import Image, Sidebar, Span
+    from asciidoctrine.serializer_metadata import (
+        format_block_metadata,
+        format_macro_attributes,
+    )
+
+    assert not hasattr(ser_mod.AsciiDocSerializerVisitor, "_format_macro_attributes")
+
+    p = Paragraph(
+        inlines=[Text("body")],
+        attributes={"id": "p1", "role": "lead", "title": "My Title", "custom": "a b"},
+    )
+    meta = format_block_metadata(p)
+    assert "[[p1]]\n" in meta
+    assert "[.lead]\n" in meta
+    assert ".My Title\n" in meta
+    assert '[custom="a b"]\n' in meta
+
+    img = Image(
+        target="pic.png",
+        attributes={"alt": "A cat", "width": "100", "caption": "Fig 1, top"},
+    )
+    assert format_macro_attributes(img, default_first_attr="alt") == (
+        'A cat, width=100, caption="Fig 1, top"'
+    )
+
+    vis = ser_mod.AsciiDocSerializerVisitor()
+    rendered = vis._render_inlines_to_str(
+        [
+            Text("hello "),
+            Span(variant="strong", form="constrained", inlines=[Text("world")]),
+        ]
+    )
+    assert rendered == "hello *world*"
+
+    vis2 = ser_mod.AsciiDocSerializerVisitor()
+    sb = Sidebar(blocks=[Paragraph(inlines=[Text("inside")])], delimiter="****")
+    vis2._write_delimited_container(sb, "****")
+    assert vis2.stream.getvalue() == "****\ninside\n****\n"
+
+    # Paragraph-form quote without attribution preserves [quote]
+    from asciidoctrine.nodes import Quote
+
+    pq = Quote(blocks=[Paragraph(inlines=[Text("Saying")])], delimiter=None)
+    pq.form = "paragraph"
+    assert _ser(pq) == "[quote]\nSaying\n"
+
+    # Image with positional + alt does not duplicate alt
+    img_pos = Image(
+        target="cat.png", attributes={"positional": ["A cat"], "alt": "A cat"}
+    )
+    assert format_macro_attributes(img_pos, default_first_attr="alt") == "A cat"

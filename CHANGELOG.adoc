@@ -27,6 +27,9 @@
 * **Grammar and Lark Inline/Document Parser Routing:**
   - Streamlined `?block`, `blank_line`, `?block_metadata`, `table_cell`, and `?basic_block` in `grammar.lark`, and consolidated repeated inline span element subsets into `_span_common_inline`.
   * Updated Lark parser caching and routing in `lark_parser.py` by extending `get_inline_parser` with `extra_authority_schemes` and `extra_opaque_schemes` (keying `_INLINE_PARSERS` on scheme tuples) while eagerly validating custom URI schemes in `get_document_parser`.
+* **Deep-Module Refactoring (Phase 2, Tasks 2.0–2.6):**
+  - Standardized AST metadata & alignment (`Node.plain_text`, `Node.title_text`, `Node.roles`/`options`, `TableCell.halign`/`valign`, Issues pass:[#99], pass:[#136]), extracted `earley_optimizer.py` (with `threading.local()`), `errors.py`, `grammar.py`, `auditor.py`, `list_continuations.py`, `transformers/document_transformer.py`, `transformers/table_layout.py`, `transformers/block_promotions.py`, `docinfo.py`, `footnotes.py`, `workspace.py`, and `serializer_metadata.py`.
+  - Removed legacy `loads()`/`dumps()`, `TableCell.align`, `Listing.listing_title`, `Literal.literal_title`, and resolver/serializer internal shims; propagated table column alignments and unresolved-xref coordinates (`location`, `line`, `column`) in `ASGResolver`; refactored `InlineTransformer.text_content` around a `collections.deque` worklist.
 
 == link:https://pypi.org/project/asciidoctrine/0.2.0a10/[0.2.0a10] - 2026-11-28
 

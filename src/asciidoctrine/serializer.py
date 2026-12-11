@@ -1,6 +1,11 @@
+from __future__ import annotations
+
 import io
+from collections.abc import Sequence
+from typing import Any
 
 from .nodes import Node, NodeVisitor
+from .serializer_metadata import format_block_metadata, format_macro_attributes
 
 
 class AsciiDocSerializerVisitor(NodeVisitor):
@@ -73,50 +78,32 @@ class AsciiDocSerializerVisitor(NodeVisitor):
             s = s.replace("\n", self.line_ending)
         self.stream.write(s)
 
-    def _format_macro_attributes(self, node: Node, default_first_attr: str = "") -> str:
-        """
-        Helper to format macro bracket attributes (`[attrlist]`).
+    def _render_inlines_to_str(self, inlines: Sequence[Node] | None) -> str:
+        """Serialize a sequence of inline AST nodes to a string without mutating `self.stream`."""
+        if not inlines:
+            return ""
+        visitor = AsciiDocSerializerVisitor()
+        visitor.line_ending = self.line_ending
+        for child in inlines:
+            visitor.visit(child)
+        return visitor.stream.getvalue()
 
-        *Parameters:*
+    def _render_title_value(self, title_node: Any) -> str:
+        """Render a block `title` (node, list of nodes, or string) into AsciiDoc inline markup."""
+        if isinstance(title_node, list):
+            return self._render_inlines_to_str(title_node)
+        if isinstance(title_node, str):
+            return title_node
+        return self._render_inlines_to_str([title_node])
 
-        `node`:: The macro `Node` containing attributes.
-        `default_first_attr`:: Optional attribute key (e.g. `'alt'`) placed first if positional attributes are absent.
-
-        *Returns:*
-
-        Comma-separated string of formatted macro attributes.
-        """
-        attrs = getattr(node, "attributes", {}) or {}
-        parts: list[str] = []
-        positional = attrs.get("positional")
-        if positional:
-            parts.extend(str(p) for p in positional)
-        elif default_first_attr and default_first_attr in attrs:
-            parts.append(str(attrs[default_first_attr]))
-
-        skip_keys = {
-            "positional",
-            "positional_attributes",
-            "form",
-            "target",
-            "id",
-        }
-        if default_first_attr and not positional:
-            skip_keys.add(default_first_attr)
-
-        for k, v in attrs.items():
-            if k in skip_keys or (isinstance(k, str) and k.isdigit()):
-                continue
-            if isinstance(v, bool):
-                if v:
-                    parts.append(str(k))
-            else:
-                val_s = str(v)
-                if " " in val_s or "," in val_s:
-                    parts.append(f'{k}="{val_s}"')
-                else:
-                    parts.append(f"{k}={val_s}")
-        return ", ".join(parts)
+    def _write_delimited_container(self, node: Node, delim: str) -> None:
+        """Write a delimited container block (`delim\\n...\\ndelim\\n`)."""
+        self.write(f"{delim}\n")
+        for block in getattr(node, "blocks", []):
+            self.visit(block)
+        if not self.stream.getvalue().endswith("\n"):
+            self.write("\n")
+        self.write(f"{delim}\n")
 
     def write_block_metadata(self, node: Node) -> None:
         """
@@ -126,208 +113,9 @@ class AsciiDocSerializerVisitor(NodeVisitor):
 
         `node`:: The `Node` whose metadata is being serialized.
         """
-        attrs = getattr(node, "attributes", {}) or {}
-
-        # 1. Anchor / ID
-        if "id" in attrs and attrs["id"]:
-            self.write(f"[[{attrs['id']}]]\n")
-
-        # 2. Role
-        if "role" in attrs and attrs["role"]:
-            self.write(f"[.{attrs['role']}]\n")
-
-        # 3. Title (Explicit Node or attribute)
-        node_name = getattr(node, "name", "")
-        if node_name not in ("heading", "section"):
-            title_node = getattr(node, "title", None)
-            if title_node:
-                self.write(".")
-                if isinstance(title_node, list):
-                    for t in title_node:
-                        self.visit(t)
-                elif isinstance(title_node, str):
-                    self.write(title_node)
-                else:
-                    self.visit(title_node)
-                self.write("\n")
-            elif "title" in attrs and attrs["title"]:
-                self.write(f".{attrs['title']}\n")
-
-        # 4. Other Attributes
-        ignored_keys = {
-            "id",
-            "role",
-            "title",
-            "form",
-            "delimiter",
-            "checked",
-            "positional",
-            "positional_attributes",
-        }
-        style = attrs.get("style")
-        language = attrs.get("language")
-        if style:
-            ignored_keys.add("style")
-        if language:
-            ignored_keys.add("language")
-
-        attr_parts: list[str] = []
-        is_list = node_name == "list"
-        if is_list:
-            ignored_keys.update({"numeration", "start", "reversed"})
-            # 1. Numeration style
-            numeration = (
-                getattr(node, "numeration", None)
-                or attrs.get("numeration")
-                or (
-                    style
-                    if style
-                    in (
-                        "loweralpha",
-                        "upperalpha",
-                        "lowerroman",
-                        "upperroman",
-                        "arabic",
-                    )
-                    else None
-                )
-            )
-            if numeration:
-                attr_parts.append(numeration)
-                if style == numeration:
-                    style = None
-
-            # 2. Start offset
-            start = getattr(node, "start", None)
-            if start is None and "start" in attrs:
-                try:
-                    start = int(attrs["start"])
-                except (ValueError, TypeError):
-                    pass
-            if start is not None:
-                attr_parts.append(f"start={start}")
-
-            # 3. Reversed option
-            is_reversed = (
-                getattr(node, "reversed", False)
-                or "reversed" in str(attrs.get("options", "")).split(",")
-                or attrs.get("reversed") is not None
-                or style == "reversed"
-            )
-            if is_reversed:
-                attr_parts.append("%reversed")
-                if style == "reversed":
-                    style = None
-                if "options" in attrs:
-                    opts = [
-                        o.strip()
-                        for o in str(attrs["options"]).split(",")
-                        if o.strip() and o.strip() != "reversed"
-                    ]
-                    if not opts:
-                        ignored_keys.add("options")
-                    else:
-                        attrs = dict(attrs)
-                        attrs["options"] = ",".join(opts)
-
-        elif node_name == "quote":
-            ignored_keys.update({"attribution", "citetitle"})
-            attribution = getattr(node, "attribution", None) or attrs.get("attribution")
-            citetitle = getattr(node, "citetitle", None) or attrs.get("citetitle")
-            if attribution or citetitle:
-                attr_parts.append("quote")
-                if attribution:
-                    attr_parts.append(
-                        f'"{attribution}"'
-                        if ("," in str(attribution))
-                        else str(attribution)
-                    )
-                    if citetitle:
-                        attr_parts.append(
-                            f'"{citetitle}"'
-                            if ("," in str(citetitle))
-                            else str(citetitle)
-                        )
-                elif citetitle:
-                    attr_parts.append('""')
-                    attr_parts.append(
-                        f'"{citetitle}"' if ("," in str(citetitle)) else str(citetitle)
-                    )
-
-        elif node_name == "verse":
-            ignored_keys.update({"attribution", "citetitle"})
-            attribution = getattr(node, "attribution", None) or attrs.get("attribution")
-            citetitle = getattr(node, "citetitle", None) or attrs.get("citetitle")
-            attr_parts.append("verse")
-            if attribution:
-                attr_parts.append(
-                    f'"{attribution}"'
-                    if ("," in str(attribution))
-                    else str(attribution)
-                )
-                if citetitle:
-                    attr_parts.append(
-                        f'"{citetitle}"' if ("," in str(citetitle)) else str(citetitle)
-                    )
-            elif citetitle:
-                attr_parts.append('""')
-                attr_parts.append(
-                    f'"{citetitle}"' if ("," in str(citetitle)) else str(citetitle)
-                )
-
-        elif node_name == "collapsible":
-            ignored_keys.add("options")
-            opts_raw = attrs.get("options", "")
-            opts = (
-                [o.strip() for o in str(opts_raw).split(",") if o.strip()]
-                if opts_raw
-                else []
-            )
-            if "collapsible" in opts:
-                opts.remove("collapsible")
-            attr_parts.append("%collapsible")
-            if opts:
-                attrs = dict(attrs)
-                attrs["options"] = ",".join(opts)
-                ignored_keys.discard("options")
-
-        elif node_name == "sidebar":
-            delim = getattr(node, "delimiter", "****")
-            form = getattr(node, "form", "delimited" if delim else "paragraph")
-            if form == "paragraph" or delim != "****":
-                attr_parts.append("sidebar")
-
-        if (
-            style
-            and node_name.lower() != "stem"
-            and style.lower()
-            not in (
-                node_name.lower(),
-                "collapsible",
-                "verse",
-                "quote",
-            )
-        ):
-            attr_parts.append(style)
-            if language:
-                attr_parts.append(language)
-
-        # Remaining key-values
-        for k, v in attrs.items():
-            if k in ignored_keys or (isinstance(k, str) and k.isdigit()):
-                continue
-            if isinstance(v, bool):
-                if v:
-                    attr_parts.append(k)
-            else:
-                # Quote values with spaces
-                if " " in str(v) or "," in str(v):
-                    attr_parts.append(f'{k}="{v}"')
-                else:
-                    attr_parts.append(f"{k}={v}")
-
-        if attr_parts:
-            self.write(f"[{', '.join(attr_parts)}]\n")
+        meta = format_block_metadata(node, render_title=self._render_title_value)
+        if meta:
+            self.write(meta)
 
     # --- Block Visitors ---
 
@@ -593,14 +381,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         delim = getattr(node, "delimiter", None)
         form = getattr(node, "form", "delimited" if delim else "paragraph")
         if form == "delimited" or delim:
-            d = delim or "****"
-            self.write(f"{d}\n")
-            for block in getattr(node, "blocks", []):
-                self.visit(block)
-            val = self.stream.getvalue()
-            if not val.endswith("\n"):
-                self.write("\n")
-            self.write(f"{d}\n")
+            self._write_delimited_container(node, delim or "****")
         else:
             for block in getattr(node, "blocks", []):
                 self.visit(block)
@@ -615,13 +396,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         """
         self.write_block_metadata(node)
         delim = getattr(node, "delimiter", "====") or "===="
-        self.write(f"{delim}\n")
-        for block in getattr(node, "blocks", []):
-            self.visit(block)
-        val = self.stream.getvalue()
-        if not val.endswith("\n"):
-            self.write("\n")
-        self.write(f"{delim}\n")
+        self._write_delimited_container(node, delim)
 
     def visit_quote(self, node: Node) -> None:
         """
@@ -638,14 +413,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         delim = getattr(node, "delimiter", None)
         form = getattr(node, "form", "delimited" if delim else "paragraph")
         if form == "delimited" or delim:
-            d = delim or "____"
-            self.write(f"{d}\n")
-            for block in getattr(node, "blocks", []):
-                self.visit(block)
-            val = self.stream.getvalue()
-            if not val.endswith("\n"):
-                self.write("\n")
-            self.write(f"{d}\n")
+            self._write_delimited_container(node, delim or "____")
         else:
             for block in getattr(node, "blocks", []):
                 self.visit(block)
@@ -665,14 +433,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         delim = getattr(node, "delimiter", None)
         form = getattr(node, "form", "delimited" if delim else "paragraph")
         if form == "delimited" or delim:
-            d = delim or "____"
-            self.write(f"{d}\n")
-            for block in getattr(node, "blocks", []):
-                self.visit(block)
-            val = self.stream.getvalue()
-            if not val.endswith("\n"):
-                self.write("\n")
-            self.write(f"{d}\n")
+            self._write_delimited_container(node, delim or "____")
         else:
             for block in getattr(node, "blocks", []):
                 self.visit(block)
@@ -690,13 +451,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         """
         self.write_block_metadata(node)
         delim = getattr(node, "delimiter", "====") or "===="
-        self.write(f"{delim}\n")
-        for block in getattr(node, "blocks", []):
-            self.visit(block)
-        val = self.stream.getvalue()
-        if not val.endswith("\n"):
-            self.write("\n")
-        self.write(f"{delim}\n")
+        self._write_delimited_container(node, delim)
 
     def visit_admonition(self, node: Node) -> None:
         """
@@ -711,13 +466,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         if form == "delimited":
             self.write(f"[{variant}]\n")
             delim = getattr(node, "delimiter", "====") or "===="
-            self.write(f"{delim}\n")
-            for block in getattr(node, "blocks", []):
-                self.visit(block)
-            val = self.stream.getvalue()
-            if not val.endswith("\n"):
-                self.write("\n")
-            self.write(f"{delim}\n")
+            self._write_delimited_container(node, delim)
         else:
             self.write(f"{variant}: ")
             blocks = getattr(node, "blocks", [])
@@ -743,13 +492,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         """
         self.write_block_metadata(node)
         delim = getattr(node, "delimiter", "--") or "--"
-        self.write(f"{delim}\n")
-        for block in getattr(node, "blocks", []):
-            self.visit(block)
-        val = self.stream.getvalue()
-        if not val.endswith("\n"):
-            self.write("\n")
-        self.write(f"{delim}\n")
+        self._write_delimited_container(node, delim)
 
     def visit_list(self, node: Node) -> None:
         """
@@ -1031,7 +774,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         `node`:: The `Toc` block node to serialize.
         """
         target = getattr(node, "target", "")
-        attr_str = self._format_macro_attributes(node)
+        attr_str = format_macro_attributes(node)
         self.write(f"toc::{target}[{attr_str}]\n")
 
     # --- Inline Visitors ---
@@ -1125,20 +868,12 @@ class AsciiDocSerializerVisitor(NodeVisitor):
             else:
                 prefix = "" if has_scheme else "link:"
                 self.write(f"{prefix}{target}[")
-
-                label_parts = []
-                for child in inlines:
-                    label_parts.append(AsciiDocSerializerVisitor().serialize(child))
-                self.write("".join(label_parts))
-
+                self.write(self._render_inlines_to_str(inlines))
                 if attrs.get("window") == "_blank":
                     self.write("^")
                 self.write("]")
         elif variant == "xref":
-            label_parts = []
-            for child in getattr(node, "inlines", []):
-                label_parts.append(AsciiDocSerializerVisitor().serialize(child))
-            label = "".join(label_parts)
+            label = self._render_inlines_to_str(getattr(node, "inlines", []))
             if source_text.startswith("xref:"):
                 self.write(f"xref:{target}[{label}]")
             else:
@@ -1147,26 +882,16 @@ class AsciiDocSerializerVisitor(NodeVisitor):
                     self.write(f", {label}")
                 self.write(">>")
         elif variant == "footnote":
+            label = self._render_inlines_to_str(getattr(node, "inlines", []))
             if not target:
-                self.write("footnote:[")
-                label_parts = []
-                for child in getattr(node, "inlines", []):
-                    label_parts.append(AsciiDocSerializerVisitor().serialize(child))
-                self.write("".join(label_parts))
-                self.write("]")
+                self.write(f"footnote:[{label}]")
             else:
                 self.write(f"footnoteref:[{target}")
-                label_parts = []
-                for child in getattr(node, "inlines", []):
-                    label_parts.append(AsciiDocSerializerVisitor().serialize(child))
-                if label_parts:
-                    self.write(f", {''.join(label_parts)}")
+                if label:
+                    self.write(f", {label}")
                 self.write("]")
         elif variant == "anchor":
-            label_parts = []
-            for child in getattr(node, "inlines", []):
-                label_parts.append(AsciiDocSerializerVisitor().serialize(child))
-            label = "".join(label_parts)
+            label = self._render_inlines_to_str(getattr(node, "inlines", []))
             if source_text.startswith("anchor:"):
                 self.write(f"anchor:{target}[{label}]")
             else:
@@ -1175,10 +900,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
                 else:
                     self.write(f"[[{target}]]")
         elif variant == "bibref":
-            label_parts = []
-            for child in getattr(node, "inlines", []):
-                label_parts.append(AsciiDocSerializerVisitor().serialize(child))
-            label = "".join(label_parts)
+            label = self._render_inlines_to_str(getattr(node, "inlines", []))
             if label and label != target:
                 self.write(f"[[[{target}, {label}]]]")
             else:
@@ -1195,7 +917,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         target = getattr(node, "target", "")
         form = getattr(node, "form", "macro")
         node_type = getattr(node, "type", "block")
-        attr_str = self._format_macro_attributes(node, default_first_attr="alt")
+        attr_str = format_macro_attributes(node, default_first_attr="alt")
 
         if node_type == "inline" or form == "inline":
             self.write(f"image:{target}[{attr_str}]")
@@ -1211,7 +933,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         `node`:: The `Audio` block node to serialize.
         """
         target = getattr(node, "target", "")
-        attr_str = self._format_macro_attributes(node)
+        attr_str = format_macro_attributes(node)
         self.write(f"audio::{target}[{attr_str}]\n")
 
     def visit_video(self, node: Node) -> None:
@@ -1223,7 +945,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         `node`:: The `Video` block node to serialize.
         """
         target = getattr(node, "target", "")
-        attr_str = self._format_macro_attributes(node)
+        attr_str = format_macro_attributes(node)
         self.write(f"video::{target}[{attr_str}]\n")
 
     def visit_kbd(self, node: Node) -> None:

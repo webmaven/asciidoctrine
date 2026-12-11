@@ -163,9 +163,9 @@
   - Clean `ASGResolver.__init__(self, catalog: WorkspaceCatalog | None = None, current_file_id: str = "root") -> None` and unify `resolve(node)` to delegate to `self.resolve_to_ast(copy.deepcopy(node)).to_dict()`.
   - Attach `location`, `line`, and `column` to `ASGResolver.warnings` (`D6`); propagate `columns` `halign`/`valign` onto `TableCell.halign`/`valign` in `ASGResolver.visit_table` (`D7`); export `parse_cols`, `resolve_docinfo`, `FootnoteRegistry` in `__all__`.
   - Run `$PY bin/bench.py --tier quick --compare tmp/bench_post_phase0.json` (**Parse speedup `1.17x` | End-to-end speedup `1.19x`**, `ItemsDelta +0.0%`), tests (`1122 passed`, **98.13%** total coverage; `docinfo.py` 96%, `footnotes.py` 100%, `workspace.py` 100%, `resolver.py` 97%), `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [ ] **Task 2.6 (`serializer_metadata.py` + cohesive `serializer.py`):**
+- [x] **Task 2.6 (`serializer_metadata.py` + cohesive `serializer.py`):**
   - Extract pure stateless `format_block_metadata(node)` and `format_macro_attributes(node, ...)` into `serializer_metadata.py`; add `_render_inlines_to_str` and `_write_delimited_container` in `serializer.py`.
-  - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
+  - Run `$PY bin/bench.py --tier quick --compare tmp/bench_post_phase0.json` (**Parse speedup `1.13x` | End-to-end speedup `1.15x`**, `ItemsDelta +0.0%`), tests (`1123 passed`, **98.05%** total coverage; `serializer_metadata.py` 96%, `serializer.py` 98%), `ruff`, `mypy`, `sphinx -W`, fresh subagent review (fixed duplicate `alt`, paragraph-form `[quote]`, and single sub-visitor preserving `line_ending`) & commit.
 - [ ] **Task 2.7 (`sphinx_ext.py` + cohesive `docutils_backend.py`):**
   - Extract optional `sphinx.addnodes` `[toctree]` & `indexterm` builders into `sphinx_ext.py`; wire `FootnoteRegistry`, `resolve_docinfo(ast)`, and `_push_parent(node)` into `DocutilsRenderer`.
   - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
