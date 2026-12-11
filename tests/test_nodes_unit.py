@@ -382,12 +382,12 @@ class TestNodesUnit(unittest.TestCase):
         listing.style = None
         self.assertIsNone(listing.style)
 
-        # Test listing_title fallback
+        # Test title_text fallback
         listing.attributes["title"] = "Fallback Title"
-        self.assertEqual(listing.listing_title, "Fallback Title")
+        self.assertEqual(listing.title_text, "Fallback Title")
 
         listing.title = Title([Text("True Title")])
-        self.assertEqual(listing.listing_title, "True Title")
+        self.assertEqual(listing.title_text, "True Title")
 
     def test_verbatim_block_mixin_callouts_parsing(self):
         # A mix of autoguide, manual, and bare html callouts with \r\n
@@ -542,13 +542,13 @@ class TestNodesUnit(unittest.TestCase):
         assert lit.style is None
         assert "style" not in lit.attributes
 
-        # literal_title via attribute
+        # title_text via attribute
         lit.attributes["title"] = "Attr Title"
-        assert lit.literal_title == "Attr Title"
+        assert lit.title_text == "Attr Title"
 
-        # literal_title via title node
+        # title_text via title node
         lit.title = Title(inlines=[Text("Node Title")])
-        assert lit.literal_title == "Node Title"
+        assert lit.title_text == "Node Title"
 
     def test_additional_node_serializations_and_collections(self):
         # Title
@@ -680,13 +680,13 @@ class TestNodesUnit(unittest.TestCase):
         self.assertIsNone(lis.style)
         self.assertNotIn("style", lis.attributes)
 
-        # listing_title via attribute
+        # title_text via attribute
         lis.attributes["title"] = "Listing Attr Title"
-        self.assertEqual(lis.listing_title, "Listing Attr Title")
+        self.assertEqual(lis.title_text, "Listing Attr Title")
 
-        # listing_title via title node
+        # title_text via title node
         lis.title = Title(inlines=[Text("Listing Node Title")])
-        self.assertEqual(lis.listing_title, "Listing Node Title")
+        self.assertEqual(lis.title_text, "Listing Node Title")
 
 
 if __name__ == "__main__":
@@ -1050,15 +1050,15 @@ class TestListingProperties:
     def test_listing_title_from_title_node(self) -> None:
         lst = Listing()
         lst.title = Title(inlines=[Text("My Code")])
-        assert lst.listing_title == "My Code"
+        assert lst.title_text == "My Code"
 
     def test_listing_title_from_attributes(self) -> None:
         lst = Listing(attributes={"title": "Attr Title"})
-        assert lst.listing_title == "Attr Title"
+        assert lst.title_text == "Attr Title"
 
     def test_listing_title_none(self) -> None:
         lst = Listing()
-        assert lst.listing_title is None
+        assert lst.title_text is None
 
     def test_listing_append(self) -> None:
         lst = Listing()
@@ -1096,15 +1096,15 @@ class TestLiteralProperties:
     def test_literal_title_from_title_node(self) -> None:
         lit = Literal()
         lit.title = Title(inlines=[Text("Lit Title")])
-        assert lit.literal_title == "Lit Title"
+        assert lit.title_text == "Lit Title"
 
     def test_literal_title_from_attributes(self) -> None:
         lit = Literal(attributes={"title": "My Literal"})
-        assert lit.literal_title == "My Literal"
+        assert lit.title_text == "My Literal"
 
     def test_literal_title_none(self) -> None:
         lit = Literal()
-        assert lit.literal_title is None
+        assert lit.title_text is None
 
     def test_literal_form_indented(self) -> None:
         lit = Literal(form="indented")
@@ -1378,7 +1378,7 @@ class TestTableNodes:
         cell = TableCell()
         assert cell.colspan == 1
         assert cell.rowspan == 1
-        assert cell.align is None
+        assert cell.halign is None
         assert cell.style is None
 
 
@@ -1691,3 +1691,132 @@ def test_child_collection_runtime_protocol() -> None:
 
     assert isinstance([], ChildCollection)
     assert not isinstance("string", ChildCollection)
+
+
+def test_task_2_0_universal_attributes_and_container_names() -> None:
+    attrs = {"id": "my-id", "role": "lead highlight", "options": "header,autowidth"}
+
+    nodes_with_attrs: list[Node] = [
+        Node(attributes=attrs),
+        InlineNode(attributes=attrs),
+        BlockNode(attributes=attrs),
+        Docinfo(attributes=attrs),
+        Document(attributes=attrs),
+        Title(attributes=attrs),
+        Author(attributes=attrs),
+        Revision(attributes=attrs),
+        DiscreteHeading(level=2, attributes=attrs),
+        Header(attributes=attrs),
+        Section(level=1, attributes=attrs),
+        Paragraph(attributes=attrs),
+        Text("hi", attributes=attrs),
+        Break(attributes=attrs),
+        InlinePassthrough("raw", attributes=attrs),
+        Kbd(["Ctrl", "C"], attributes=attrs),
+        Button("OK", attributes=attrs),
+        Menu("File", ["Save"], attributes=attrs),
+        Callout(1, attributes=attrs),
+        InlineStem("latexmath", "x^2", attributes=attrs),
+        CalloutList(attributes=attrs),
+        CalloutListItem(1, attributes=attrs),
+        Span("strong", attributes=attrs),
+        Ref("link", "https://example.com", attributes=attrs),
+        Image("a.png", attributes=attrs),
+        Audio("a.mp3", attributes=attrs),
+        Video("a.mp4", attributes=attrs),
+        List("unordered", "*", attributes=attrs),
+        ListItem("*", attributes=attrs),
+        DescriptionList(attributes=attrs),
+        DescriptionListItem(terms=[], attributes=attrs),
+        DescriptionListTerm(attributes=attrs),
+        Listing(attributes=attrs),
+        Literal(attributes=attrs),
+        Passthrough(attributes=attrs),
+        Comment("c", attributes=attrs),
+        Stem("latexmath", attributes=attrs),
+        Example(attributes=attrs),
+        Collapsible(attributes=attrs),
+        Quote(attributes=attrs),
+        Admonition("NOTE", attributes=attrs),
+        Sidebar(attributes=attrs),
+        Verse(attributes=attrs),
+        Open(attributes=attrs),
+        Table(attributes=attrs),
+        TableRow(attributes=attrs),
+        TableCell(attributes=attrs),
+        ThematicBreak(attributes=attrs),
+        PageBreak(attributes=attrs),
+        AttributeEntry("k", "v", attributes=attrs),
+        Attributes(attributes=attrs),
+        Include("inc.adoc", attributes=attrs),
+        Toc(attributes=attrs),
+        IndexTerm(["term"], attributes=attrs),
+    ]
+    for node in nodes_with_attrs:
+        assert node.attributes["id"] == "my-id"
+        assert node.roles == ("lead", "highlight")
+        assert node.has_role("lead")
+        assert not node.has_role("missing")
+        assert node.options == ("header", "autowidth")
+        assert node.has_option("header")
+        assert not node.has_option("missing")
+
+    # Container nodes accept optional name=
+    assert Open(name="custom-open").name == "custom-open"
+    assert Listing(name="custom-listing").name == "custom-listing"
+    assert Sidebar(name="custom-sidebar").name == "custom-sidebar"
+    assert Section(level=1, name="custom-section").name == "custom-section"
+    assert Admonition("NOTE", name="custom-admon").name == "custom-admon"
+    assert Example(name="custom-example").name == "custom-example"
+
+
+def test_task_2_0_plain_text_title_text_and_repr() -> None:
+    span = Span("strong", [Text("bold")])
+    para = Paragraph([Text("Hello "), span, Text(" "), Callout(1)])
+    assert para.plain_text == "Hello bold <1>"
+
+    ref_with_label = Ref("link", "https://example.com", [Text("Example")])
+    assert ref_with_label.plain_text == "Example"
+    ref_bare = Ref("link", "https://example.com")
+    assert ref_bare.plain_text == "https://example.com"
+
+    assert Break().plain_text == "\n"
+    assert Kbd(["Ctrl", "S"]).plain_text == "Ctrl+S"
+    assert Button("Save").plain_text == "Save"
+    assert Menu("File", ["Open", "Recent"]).plain_text == "File > Open > Recent"
+    assert InlineStem("asciimath", "a+b").plain_text == "a+b"
+    assert IndexTerm(["foo", "bar"]).plain_text == ""
+    assert ThematicBreak().plain_text == ""
+
+    sec = Section(
+        level=1,
+        title=[Text("My "), Span("code", [Text("API")]), Text(" "), Callout(2)],
+        blocks=[Paragraph([Text("Body")])],
+    )
+    assert sec.title_text == "My API <2>"
+    assert sec.plain_text == "Body"
+    assert DiscreteHeading(2, "Sub").plain_text == "Sub"
+
+    node_attr_title = Paragraph(attributes={"title": "Attr Title"})
+    assert node_attr_title.title_text == "Attr Title"
+    assert Paragraph().title_text is None
+
+    # Legacy listing_title / literal_title removed
+    assert not hasattr(Listing(), "listing_title")
+    assert not hasattr(Literal(), "literal_title")
+
+    # Concise __repr__
+    assert "0x" not in repr(span)
+    assert repr(span) == "Span(variant='strong')"
+    assert repr(Text("hi")) == "Text(value='hi')"
+    assert repr(Callout(1)) == "Callout(value=1)"
+
+
+def test_task_2_0_table_cell_halign() -> None:
+    cell = TableCell(blocks=[Paragraph([Text("data")])])
+    assert cell.halign is None
+    assert not hasattr(cell, "align")
+    cell.halign = "center"
+    d = cell.to_dict()
+    assert d["halign"] == "center"
+    assert "align" not in d

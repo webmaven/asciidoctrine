@@ -587,7 +587,7 @@ def test_visit_cell_rowspan_only():
     cell = TableCell(blocks=[Paragraph(inlines=[Text("data")])])
     cell.colspan = 1
     cell.rowspan = 3
-    cell.align = None
+    cell.halign = None
     cell.valign = None
     cell.style = None
     out = _ser(cell)
@@ -598,7 +598,7 @@ def test_visit_cell_colspan_only():
     cell = TableCell(blocks=[Paragraph(inlines=[Text("data")])])
     cell.colspan = 2
     cell.rowspan = 1
-    cell.align = None
+    cell.halign = None
     cell.valign = None
     cell.style = None
     out = _ser(cell)
@@ -609,7 +609,7 @@ def test_visit_cell_align_and_valign():
     cell = TableCell(blocks=[Paragraph(inlines=[Text("data")])])
     cell.colspan = 1
     cell.rowspan = 1
-    cell.align = "center"
+    cell.halign = "center"
     cell.valign = "middle"
     cell.style = None
     out = _ser(cell)
@@ -621,7 +621,7 @@ def test_visit_cell_style_emphasis():
     cell = TableCell(blocks=[Paragraph(inlines=[Text("em")])])
     cell.colspan = 1
     cell.rowspan = 1
-    cell.align = None
+    cell.halign = None
     cell.valign = None
     cell.style = "emphasis"
     out = _ser(cell)
@@ -638,7 +638,7 @@ def test_visit_cell_multiple_blocks():
     )
     cell.colspan = 1
     cell.rowspan = 1
-    cell.align = None
+    cell.halign = None
     cell.valign = None
     cell.style = None
     out = _ser(cell)

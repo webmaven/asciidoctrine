@@ -162,7 +162,7 @@ class TestBlocks(unittest.TestCase):
         self.assertEqual(node.id, "my-id")
         self.assertEqual(node.language, "python")
         self.assertEqual(node.style, "source")
-        self.assertEqual(node.listing_title, "My Title")
+        self.assertEqual(node.title_text, "My Title")
         self.assertEqual(node.attributes.get("doctest"), "True")
 
         # 2. Block-level title line style
@@ -171,7 +171,7 @@ class TestBlocks(unittest.TestCase):
         )
         ast_with_title_line = parse_to_ast(source_with_title_line)
         node_with_title_line = ast_with_title_line.blocks[0]
-        self.assertEqual(node_with_title_line.listing_title, "Line Title")
+        self.assertEqual(node_with_title_line.title_text, "Line Title")
 
         # 3. Mutability of properties
         node.id = "new-id"
@@ -480,8 +480,8 @@ class TestBlocks(unittest.TestCase):
         merged_cell = row2["cells"][0]
         self.assertEqual(merged_cell["colspan"], 2)
         self.assertEqual(merged_cell.get("rowspan", 1), 1)
-        self.assertEqual(merged_cell["align"], "center")
-        self.assertEqual(merged_cell["align"], "center")
+        self.assertEqual(merged_cell["halign"], "center")
+        self.assertEqual(merged_cell["halign"], "center")
         self.assertEqual(merged_cell["style"], "s")
 
     def test_block_positional_attributes(self):

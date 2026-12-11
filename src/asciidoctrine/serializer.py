@@ -910,7 +910,7 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         specifiers = []
         colspan = getattr(node, "colspan", 1)
         rowspan = getattr(node, "rowspan", 1)
-        align = getattr(node, "align", None)
+        align = getattr(node, "halign", None)
         valign = getattr(node, "valign", None)
         style = getattr(node, "style", None)
 

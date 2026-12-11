@@ -1138,7 +1138,7 @@ class BlockTransformer(BaseTransformer):
                     new_cell = TableCell(blocks=cell.blocks)
                     new_cell.colspan = cell.colspan
                     new_cell.rowspan = cell.rowspan
-                    new_cell.align = cell.align
+                    new_cell.halign = cell.halign
                     new_cell.valign = cell.valign
                     new_cell.style = cell.style
                     cells.append(new_cell)
@@ -1241,7 +1241,7 @@ class BlockTransformer(BaseTransformer):
         cell = TableCell(blocks=blocks)
         cell.colspan = spec.get("colspan", 1)
         cell.rowspan = spec.get("rowspan", 1)
-        cell.align = spec.get("align")
+        cell.halign = spec.get("align")
         cell.valign = spec.get("valign")
         cell.style = spec.get("style")
         if "multiplier" in spec:

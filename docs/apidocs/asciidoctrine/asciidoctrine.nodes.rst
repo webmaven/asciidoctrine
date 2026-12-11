@@ -301,7 +301,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.ChildCollection.__len__
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Node(children: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: Node(children: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Node
 
    .. autodoc2-docstring:: asciidoctrine.nodes.Node
@@ -326,6 +326,52 @@ API
       :value: None
 
       .. autodoc2-docstring:: asciidoctrine.nodes.Node._source_text
+         :parser: sphinx_asciidoctrine.parser
+
+   .. py:method:: __repr__() -> str
+      :canonical: asciidoctrine.nodes.Node.__repr__
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Node.__repr__
+         :parser: sphinx_asciidoctrine.parser
+
+   .. py:property:: plain_text
+      :canonical: asciidoctrine.nodes.Node.plain_text
+      :type: str
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Node.plain_text
+         :parser: sphinx_asciidoctrine.parser
+
+   .. py:property:: title_text
+      :canonical: asciidoctrine.nodes.Node.title_text
+      :type: str | None
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Node.title_text
+         :parser: sphinx_asciidoctrine.parser
+
+   .. py:property:: roles
+      :canonical: asciidoctrine.nodes.Node.roles
+      :type: tuple[str, ...]
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Node.roles
+         :parser: sphinx_asciidoctrine.parser
+
+   .. py:method:: has_role(role: str) -> bool
+      :canonical: asciidoctrine.nodes.Node.has_role
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Node.has_role
+         :parser: sphinx_asciidoctrine.parser
+
+   .. py:property:: options
+      :canonical: asciidoctrine.nodes.Node.options
+      :type: tuple[str, ...]
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Node.options
+         :parser: sphinx_asciidoctrine.parser
+
+   .. py:method:: has_option(option: str) -> bool
+      :canonical: asciidoctrine.nodes.Node.has_option
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Node.has_option
          :parser: sphinx_asciidoctrine.parser
 
    .. py:property:: title
@@ -359,7 +405,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Node.walk
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: InlineNode(children: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: InlineNode(children: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.InlineNode
 
    Bases: :py:obj:`asciidoctrine.nodes.Node`
@@ -378,7 +424,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.InlineNode.append
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: BlockNode(children: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: BlockNode(children: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.BlockNode
 
    Bases: :py:obj:`asciidoctrine.nodes.Node`
@@ -404,7 +450,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.BlockNode.has_metadata
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Docinfo(head_content: str = '', footer_content: str = '')
+.. py:class:: Docinfo(head_content: str = '', footer_content: str = '', attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Docinfo
 
    Bases: :py:obj:`asciidoctrine.nodes.Node`
@@ -427,7 +473,7 @@ API
    .. py:method:: to_dict() -> dict[str, typing.Any]
       :canonical: asciidoctrine.nodes.Docinfo.to_dict
 
-.. py:class:: Document(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, base_dir: str | None = None, safe_mode: int = 0)
+.. py:class:: Document(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, base_dir: str | None = None, safe_mode: int = 0, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Document
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -456,7 +502,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Document.to_dict
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Title(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: Title(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Title
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -478,7 +524,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Title.to_list
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Author(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: Author(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Author
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -500,7 +546,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Author.to_asg_dict
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Revision(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: Revision(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Revision
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -534,7 +580,7 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.validate_absolute_level
       :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: DiscreteHeading(level: int, title: asciidoctrine.nodes.Title | collections.abc.Sequence[asciidoctrine.nodes.Node] | str | None = None, absolute_level: int | None = None, strict: bool = False)
+.. py:class:: DiscreteHeading(level: int, title: asciidoctrine.nodes.Title | collections.abc.Sequence[asciidoctrine.nodes.Node] | str | None = None, absolute_level: int | None = None, strict: bool = False, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.DiscreteHeading
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -601,7 +647,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Header.to_dict
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Section(level: int, title: asciidoctrine.nodes.Title | collections.abc.Sequence[asciidoctrine.nodes.Node] | str | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, absolute_level: int | None = None, strict: bool = False)
+.. py:class:: Section(level: int, title: asciidoctrine.nodes.Title | collections.abc.Sequence[asciidoctrine.nodes.Node] | str | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, absolute_level: int | None = None, strict: bool = False, attributes: dict[str, typing.Any] | None = None, name: str | None = None)
    :canonical: asciidoctrine.nodes.Section
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -630,7 +676,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Section.set_absolute_level
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Paragraph(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: Paragraph(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Paragraph
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -652,7 +698,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Paragraph.append
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Text(value: str)
+.. py:class:: Text(value: str, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Text
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -665,7 +711,7 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.Text.__init__
       :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Break()
+.. py:class:: Break(attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Break
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -677,6 +723,13 @@ API
 
    .. autodoc2-docstring:: asciidoctrine.nodes.Break.__init__
       :parser: sphinx_asciidoctrine.parser
+
+   .. py:property:: plain_text
+      :canonical: asciidoctrine.nodes.Break.plain_text
+      :type: str
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Break.plain_text
+         :parser: sphinx_asciidoctrine.parser
 
 .. py:class:: InlinePassthrough(value: str, inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.InlinePassthrough
@@ -694,7 +747,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.InlinePassthrough.get_child_collections
 
-.. py:class:: Kbd(keys: list[str])
+.. py:class:: Kbd(keys: list[str], attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Kbd
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -707,7 +760,7 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.Kbd.__init__
       :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Button(label: str)
+.. py:class:: Button(label: str, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Button
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -720,7 +773,7 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.Button.__init__
       :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Menu(menu: str, items: list[str])
+.. py:class:: Menu(menu: str, items: list[str], attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Menu
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -733,10 +786,17 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.Menu.__init__
       :parser: sphinx_asciidoctrine.parser
 
+   .. py:property:: plain_text
+      :canonical: asciidoctrine.nodes.Menu.plain_text
+      :type: str
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Menu.plain_text
+         :parser: sphinx_asciidoctrine.parser
+
    .. py:method:: to_dict() -> dict[str, typing.Any]
       :canonical: asciidoctrine.nodes.Menu.to_dict
 
-.. py:class:: Callout(number: int)
+.. py:class:: Callout(number: int, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Callout
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -749,7 +809,14 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.Callout.__init__
       :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: InlineStem(variant: str, value: str)
+   .. py:property:: plain_text
+      :canonical: asciidoctrine.nodes.Callout.plain_text
+      :type: str
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Callout.plain_text
+         :parser: sphinx_asciidoctrine.parser
+
+.. py:class:: InlineStem(variant: str, value: str, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.InlineStem
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -762,7 +829,7 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.InlineStem.__init__
       :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: CalloutList(items: collections.abc.Sequence[asciidoctrine.nodes.CalloutListItem] | None = None)
+.. py:class:: CalloutList(items: collections.abc.Sequence[asciidoctrine.nodes.CalloutListItem] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.CalloutList
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -784,7 +851,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.CalloutList.append
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: CalloutListItem(number: int, principal: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: CalloutListItem(number: int, principal: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.CalloutListItem
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -800,7 +867,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.CalloutListItem.get_child_collections
 
-.. py:class:: Span(variant: str, inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, form: str = 'constrained')
+.. py:class:: Span(variant: str, inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, form: str = 'constrained', attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Span
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -816,7 +883,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Span.get_child_collections
 
-.. py:class:: Ref(variant: str, target: str, inlines: list[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: Ref(variant: str, target: str, inlines: list[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Ref
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -831,6 +898,13 @@ API
 
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Ref.get_child_collections
+
+   .. py:property:: plain_text
+      :canonical: asciidoctrine.nodes.Ref.plain_text
+      :type: str
+
+      .. autodoc2-docstring:: asciidoctrine.nodes.Ref.plain_text
+         :parser: sphinx_asciidoctrine.parser
 
 .. py:class:: Image(target: str, alt: str = '', type: str = 'block', attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Image
@@ -895,7 +969,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Video.form
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: List(variant: str, marker: str, items: collections.abc.Sequence[asciidoctrine.nodes.ListItem] | None = None, numeration: str | None = None, start: int | None = None, reversed: bool = False)
+.. py:class:: List(variant: str, marker: str, items: collections.abc.Sequence[asciidoctrine.nodes.ListItem] | None = None, numeration: str | None = None, start: int | None = None, reversed: bool = False, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.List
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -930,7 +1004,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.List.to_dict
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: ListItem(marker: str, principal: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, checked: bool | None = None)
+.. py:class:: ListItem(marker: str, principal: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, checked: bool | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.ListItem
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -946,7 +1020,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.ListItem.get_child_collections
 
-.. py:class:: DescriptionList(items: collections.abc.Sequence[asciidoctrine.nodes.DescriptionListItem] | None = None)
+.. py:class:: DescriptionList(items: collections.abc.Sequence[asciidoctrine.nodes.DescriptionListItem] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.DescriptionList
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -968,7 +1042,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.DescriptionList.append
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: DescriptionListItem(terms: list[asciidoctrine.nodes.DescriptionListTerm], blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: DescriptionListItem(terms: list[asciidoctrine.nodes.DescriptionListTerm], blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.DescriptionListItem
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -984,7 +1058,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.DescriptionListItem.get_child_collections
 
-.. py:class:: DescriptionListTerm(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: DescriptionListTerm(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.DescriptionListTerm
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`
@@ -1041,7 +1115,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.VerbatimBlockMixin.callouts
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Listing(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None, delimiter: str = '----')
+.. py:class:: Listing(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None, delimiter: str = '----', name: str | None = None)
    :canonical: asciidoctrine.nodes.Listing
 
    Bases: :py:obj:`asciidoctrine.nodes.VerbatimBlockMixin`, :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1084,13 +1158,6 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Listing.style
          :parser: sphinx_asciidoctrine.parser
 
-   .. py:property:: listing_title
-      :canonical: asciidoctrine.nodes.Listing.listing_title
-      :type: str | None
-
-      .. autodoc2-docstring:: asciidoctrine.nodes.Listing.listing_title
-         :parser: sphinx_asciidoctrine.parser
-
 .. py:class:: Literal(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None, delimiter: str | None = None, form: str = 'delimited')
    :canonical: asciidoctrine.nodes.Literal
 
@@ -1125,13 +1192,6 @@ API
       :type: str | None
 
       .. autodoc2-docstring:: asciidoctrine.nodes.Literal.style
-         :parser: sphinx_asciidoctrine.parser
-
-   .. py:property:: literal_title
-      :canonical: asciidoctrine.nodes.Literal.literal_title
-      :type: str | None
-
-      .. autodoc2-docstring:: asciidoctrine.nodes.Literal.literal_title
          :parser: sphinx_asciidoctrine.parser
 
 .. py:class:: Passthrough(inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None, delimiter: str = '++++')
@@ -1182,7 +1242,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Stem.get_child_collections
 
-.. py:class:: Example(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str = '====')
+.. py:class:: Example(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str = '====', attributes: dict[str, typing.Any] | None = None, name: str | None = None)
    :canonical: asciidoctrine.nodes.Example
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1230,7 +1290,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Quote.get_child_collections
 
-.. py:class:: Admonition(variant: str, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str | None = '====')
+.. py:class:: Admonition(variant: str, blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str | None = '====', attributes: dict[str, typing.Any] | None = None, name: str | None = None)
    :canonical: asciidoctrine.nodes.Admonition
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1246,7 +1306,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Admonition.get_child_collections
 
-.. py:class:: Sidebar(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str | None = '****')
+.. py:class:: Sidebar(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str | None = '****', attributes: dict[str, typing.Any] | None = None, name: str | None = None)
    :canonical: asciidoctrine.nodes.Sidebar
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1278,7 +1338,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Verse.get_child_collections
 
-.. py:class:: Open(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str = '--')
+.. py:class:: Open(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, delimiter: str = '--', attributes: dict[str, typing.Any] | None = None, name: str | None = None)
    :canonical: asciidoctrine.nodes.Open
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1294,7 +1354,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.Open.get_child_collections
 
-.. py:class:: Table(rows: collections.abc.Sequence[asciidoctrine.nodes.TableRow] | None = None, columns: collections.abc.Sequence[dict[str, typing.Any]] | None = None)
+.. py:class:: Table(rows: collections.abc.Sequence[asciidoctrine.nodes.TableRow] | None = None, columns: collections.abc.Sequence[dict[str, typing.Any]] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Table
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1316,7 +1376,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Table.append
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: TableRow(cells: collections.abc.Sequence[asciidoctrine.nodes.TableCell] | None = None)
+.. py:class:: TableRow(cells: collections.abc.Sequence[asciidoctrine.nodes.TableCell] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.TableRow
 
    Bases: :py:obj:`asciidoctrine.nodes.Node`
@@ -1338,7 +1398,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.TableRow.append
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: TableCell(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: TableCell(blocks: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.TableCell
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1354,7 +1414,7 @@ API
    .. py:method:: get_child_collections() -> dict[str, list[asciidoctrine.nodes.Node]]
       :canonical: asciidoctrine.nodes.TableCell.get_child_collections
 
-.. py:class:: ThematicBreak()
+.. py:class:: ThematicBreak(attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.ThematicBreak
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1367,7 +1427,7 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.ThematicBreak.__init__
       :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: PageBreak()
+.. py:class:: PageBreak(attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.PageBreak
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1380,7 +1440,7 @@ API
    .. autodoc2-docstring:: asciidoctrine.nodes.PageBreak.__init__
       :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: AttributeEntry(name: str, value: str)
+.. py:class:: AttributeEntry(name: str, value: str, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.AttributeEntry
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1413,7 +1473,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Attributes._should_serialize_attributes
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: Include(filename: str)
+.. py:class:: Include(filename: str, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.Include
 
    Bases: :py:obj:`asciidoctrine.nodes.BlockNode`
@@ -1447,7 +1507,7 @@ API
       .. autodoc2-docstring:: asciidoctrine.nodes.Toc.form
          :parser: sphinx_asciidoctrine.parser
 
-.. py:class:: IndexTerm(terms: collections.abc.Sequence[str], variant: str = 'macro', inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None)
+.. py:class:: IndexTerm(terms: collections.abc.Sequence[str], variant: str = 'macro', inlines: collections.abc.Sequence[asciidoctrine.nodes.Node] | None = None, attributes: dict[str, typing.Any] | None = None)
    :canonical: asciidoctrine.nodes.IndexTerm
 
    Bases: :py:obj:`asciidoctrine.nodes.InlineNode`

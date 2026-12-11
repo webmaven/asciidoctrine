@@ -138,7 +138,7 @@
 
 ### Phase 2 — Zero-Shim Alpha APIs, Thread-Safe Earley Opt, Deep Modules & Gates III–IV
 
-- [ ] **Task 2.0 (`nodes.py` & `AGENTS.md` — `D3`, `D5`, `D7`, Issues #136 & #99):**
+- [x] **Task 2.0 (`nodes.py` & `AGENTS.md` — `D3`, `D5`, `D7`, Issues #136 & #99):**
   - Accept optional `attributes: dict[str, Any] | None = None` across `Node` and all subclasses + optional `name: str | None = None` on container nodes (`Open`, `Listing`, `Sidebar`, `Section`, `Admonition`, `Example`).
   - Add `Node.plain_text -> str`, `Node.title_text -> str | None`, `Node.roles` / `has_role()`, `Node.options` / `has_option()`, and concise `Node.__repr__`; delete `Listing.listing_title`, `Literal.literal_title`, and legacy `hasattr(child, "text")` checks (update `AGENTS.md` Learning #4).
   - Rename `TableCell.align` -> `TableCell.halign` outright (`to_dict()` emits `"halign"`, updating `block_transformer.py`, `serializer.py`, `docutils_backend.py`, and tests).

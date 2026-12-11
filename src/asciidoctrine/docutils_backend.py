@@ -416,8 +416,8 @@ class DocutilsRenderer(NodeVisitor):
         if getattr(node, "rowspan", 1) > 1:
             entry["morerows"] = node.rowspan - 1
 
-        if getattr(node, "align", None):
-            entry["align"] = node.align
+        if getattr(node, "halign", None):
+            entry["align"] = node.halign
         if getattr(node, "valign", None):
             entry["valign"] = node.valign
 

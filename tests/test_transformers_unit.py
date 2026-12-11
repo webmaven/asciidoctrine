@@ -331,7 +331,7 @@ def test_table_cell_fallback_and_spec(transformer):
     cell = transformer.table_cell(meta, [spec_dict, cell_token])
     assert cell.colspan == 2
     assert cell.rowspan == 3
-    assert cell.align == "center"
+    assert cell.halign == "center"
     assert cell.valign == "middle"
     assert cell.style == "s"
     assert cell.multiplier == 2
@@ -823,7 +823,7 @@ def test_table_multiplier_expansion(transformer):
     cell = TableCell(blocks=[Paragraph(inlines=[Text("repeated")])])
     cell.colspan = 1
     cell.rowspan = 1
-    cell.align = None
+    cell.halign = None
     cell.valign = None
     cell.style = None
     cell.multiplier = 2
@@ -848,7 +848,7 @@ def test_table_colspan_grid(transformer):
         c = TableCell(blocks=[Paragraph(inlines=[Text("x")])])
         c.colspan = colspan
         c.rowspan = rowspan
-        c.align = None
+        c.halign = None
         c.valign = None
         c.style = None
         c.location = [{"line": line, "col": 1}, {"line": line, "col": col_end}]
@@ -879,7 +879,7 @@ def test_table_num_cols_zero_guard(transformer):
     cell = TableCell(blocks=[])
     cell.colspan = 1
     cell.rowspan = 1
-    cell.align = None
+    cell.halign = None
     cell.valign = None
     cell.style = None
     cell.location = None  # no location → first_line lookup returns 1, sum=0 → fallback
