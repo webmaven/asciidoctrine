@@ -1146,3 +1146,15 @@ def test_task_2_7_sphinx_ext_footnote_registry_and_push_parent():
     )
     bad_toc_node = build_toctree_node(bad_toc)
     assert bad_toc_node is not None and bad_toc_node["maxdepth"] == 1
+
+
+def test_sphinx_ext_returns_none_without_sphinx(monkeypatch):
+    """build_toctree_node and build_index_node return None when sphinx is unavailable."""
+    import sys
+
+    from asciidoctrine.nodes import IndexTerm, Open
+    from asciidoctrine.sphinx_ext import build_index_node, build_toctree_node
+
+    monkeypatch.setitem(sys.modules, "sphinx", None)
+    assert build_toctree_node(Open(blocks=[])) is None
+    assert build_index_node(IndexTerm(terms=["term"])) is None
