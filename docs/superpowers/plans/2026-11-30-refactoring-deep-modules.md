@@ -151,7 +151,7 @@
   - Slim `lark_parser.py` (~220L, `RLock`-guarded `_DOCUMENT_PARSERS`/`_INLINE_PARSERS`, `safe_mode: int | bool = 0`, zero re-export shims); normalize `"<root>"` -> `None` on `AsciiDocSyntaxError.filepath` in `errors.py` (`D6`); break `lark_parser <-> document_transformer` cycle via lazy/injected `get_inline_parser`.
   - Add `autodoc2_skip_module_regexes = [r"^asciidoctrine\.transformers\..*"]` in `docs/conf.py` and normalize legacy docstrings in `transformers/*.py`.
   - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [ ] **Task 2.3 (`transformers/table_layout.py`, `transformers/block_promotions.py`, pure list helpers):**
+- [x] **Task 2.3 (`transformers/table_layout.py`, `transformers/block_promotions.py`, pure list helpers):**
   - Shared `consolidate_adjacent_text_nodes` (`base_transformer.py`), `build_table_rows` + `infer_table_column_count` (`table_layout.py` via `columns.parse_cols`), pure `block_promotions.py`, unified pure list-building/merging helpers with `list_continuations.py` (no extra MRO mixin), deduplicated verbatim builders in `block_transformer.py`.
   - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
 - [ ] **Task 2.4 (`inline_transformer.py`):**

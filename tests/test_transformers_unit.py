@@ -1,6 +1,7 @@
 import pytest
 from lark import Token
 
+from asciidoctrine.list_continuations import merge_consecutive_lists
 from asciidoctrine.nodes import Document, Node, NodeTransformer, Paragraph, Span, Text
 from asciidoctrine.transformers.block_transformer import BlockTransformer
 from asciidoctrine.transformers.inline_transformer import InlineTransformer
@@ -355,7 +356,7 @@ def test_merge_consecutive_lists_description_lists(transformer):
     item = DescriptionListItem(terms=[term], blocks=[])
     dl1 = DescriptionList(items=[item])
     dl2 = DescriptionList(items=[item])
-    result = transformer._merge_consecutive_lists([dl1, dl2])
+    result = merge_consecutive_lists([dl1, dl2])
     assert len(result) == 1
     assert isinstance(result[0], DescriptionList)
     assert len(result[0].items) == 2
@@ -368,7 +369,7 @@ def test_merge_consecutive_lists_callout_lists(transformer):
     cli2 = CalloutListItem(number=2, principal=[Text("second")])
     cl1 = CalloutList(items=[cli1])
     cl2 = CalloutList(items=[cli2])
-    result = transformer._merge_consecutive_lists([cl1, cl2])
+    result = merge_consecutive_lists([cl1, cl2])
     assert len(result) == 1
     assert isinstance(result[0], CalloutList)
     assert len(result[0].items) == 2
@@ -380,12 +381,12 @@ def test_merge_consecutive_lists_different_types_not_merged(transformer):
 
     ul = ASTList(variant="unordered", marker="*")
     para = Paragraph(inlines=[Text("para")])
-    result = transformer._merge_consecutive_lists([ul, para])
+    result = merge_consecutive_lists([ul, para])
     assert len(result) == 2
 
 
 def test_merge_consecutive_lists_empty(transformer):
-    assert transformer._merge_consecutive_lists([]) == []
+    assert merge_consecutive_lists([]) == []
 
 
 def test_merge_consecutive_lists_with_attributes_not_merged(transformer):
@@ -408,7 +409,7 @@ def test_merge_consecutive_lists_with_attributes_not_merged(transformer):
     dl2 = DescriptionList(items=[item2])
     dl2.attributes = {"style": "returns"}
 
-    result_dlist = transformer._merge_consecutive_lists([dl1, dl2])
+    result_dlist = merge_consecutive_lists([dl1, dl2])
     assert len(result_dlist) == 2
     assert result_dlist[0].attributes == {"style": "parameters"}
     assert result_dlist[1].attributes == {"style": "returns"}
@@ -421,7 +422,7 @@ def test_merge_consecutive_lists_with_attributes_not_merged(transformer):
     l2 = ASTList(variant="unordered", marker="*", items=[li2])
     l2.attributes = {"role": "second"}
 
-    result_list = transformer._merge_consecutive_lists([l1, l2])
+    result_list = merge_consecutive_lists([l1, l2])
     assert len(result_list) == 2
     assert result_list[0].attributes == {"role": "first"}
     assert result_list[1].attributes == {"role": "second"}
@@ -444,7 +445,7 @@ def test_merge_consecutive_lists_with_titles_not_merged(transformer):
     l2 = ASTList(variant="unordered", marker="*", items=[li2])
     l2.title = title2
 
-    result_list = transformer._merge_consecutive_lists([l1, l2])
+    result_list = merge_consecutive_lists([l1, l2])
     assert len(result_list) == 2
     assert result_list[0].title == title1
     assert result_list[1].title == title2
@@ -910,7 +911,7 @@ def test_merge_consecutive_lists_ulist_updates_location(transformer):
     l2.items.append(item2)
     l2.location = _loc(2, 1, 2, 9)
 
-    result = transformer._merge_consecutive_lists([l1, l2])
+    result = merge_consecutive_lists([l1, l2])
     assert len(result) == 1
     assert result[0].location[1] == {"line": 2, "col": 9}
 
@@ -924,7 +925,7 @@ def test_merge_consecutive_lists_dlist_updates_location(transformer):
     dl2 = DescriptionList()
     dl2.location = _loc(4, 1, 5, 10)
 
-    result = transformer._merge_consecutive_lists([dl1, dl2])
+    result = merge_consecutive_lists([dl1, dl2])
     assert len(result) == 1
     assert result[0].location[1] == {"line": 5, "col": 10}
 
@@ -938,7 +939,7 @@ def test_merge_consecutive_lists_callout_updates_location(transformer):
     cl2 = CalloutList()
     cl2.location = _loc(11, 1, 11, 5)
 
-    result = transformer._merge_consecutive_lists([cl1, cl2])
+    result = merge_consecutive_lists([cl1, cl2])
     assert len(result) == 1
     assert result[0].location[1] == {"line": 11, "col": 5}
 
@@ -1470,3 +1471,79 @@ def test_table_cell_fallback_when_nested_parse_fails(transformer):
     assert isinstance(cell, TableCell)
     assert isinstance(cell.blocks[0], Paragraph)
     assert cell.blocks[0].inlines[0].value == "footnote:[unclosed"
+
+
+def test_task_2_3_shared_helpers_and_pure_modules():
+    from asciidoctrine.list_continuations import merge_consecutive_lists
+    from asciidoctrine.nodes import (
+        Admonition,
+        Collapsible,
+        Example,
+        List,
+        ListItem,
+        Quote,
+        Sidebar,
+        TableCell,
+    )
+    from asciidoctrine.transformers.base_transformer import (
+        consolidate_adjacent_text_nodes,
+    )
+    from asciidoctrine.transformers.block_promotions import (
+        promote_block_for_style,
+        promote_collapsible_and_attribution,
+    )
+    from asciidoctrine.transformers.table_layout import (
+        build_table_rows,
+        infer_table_column_count,
+    )
+
+    # 1. consolidate_adjacent_text_nodes
+    t1 = Text("Hello ")
+    t1.location = [{"line": 1, "col": 1}, {"line": 1, "col": 6}]
+    t2 = Text("world")
+    t2.location = [{"line": 1, "col": 7}, {"line": 1, "col": 11}]
+    t3 = Text("!", attributes={"role": "em"})
+    merged_text = consolidate_adjacent_text_nodes([t1, t2, t3])
+    assert len(merged_text) == 2
+    assert merged_text[0].value == "Hello world"
+    assert merged_text[0].location == [{"line": 1, "col": 1}, {"line": 1, "col": 11}]
+
+    # 2. table_layout
+    assert infer_table_column_count("3*") == 3
+    assert infer_table_column_count("1,2,1") == 3
+    assert infer_table_column_count("") == 0
+    cells = [TableCell([Paragraph([Text(str(i))])]) for i in range(4)]
+    rows = build_table_rows(cells, 2)
+    assert len(rows) == 2
+    assert len(rows[0].cells) == 2
+
+    # 3. block_promotions
+    ex = Example(blocks=[Paragraph([Text("Note body")])])
+    promoted, handled = promote_block_for_style(ex, "note", {}, strict=True)
+    assert handled is True
+    assert isinstance(promoted, Admonition) and promoted.variant == "note"
+
+    ex2 = Example(blocks=[Paragraph([Text("Side")])], attributes={"style": "sidebar"})
+    promoted2, handled2 = promote_block_for_style(ex2, "sidebar", {}, strict=True)
+    assert handled2 is True and isinstance(promoted2, Sidebar)
+
+    ex_col = Example(
+        blocks=[Paragraph([Text("Hidden")])], attributes={"options": "collapsible"}
+    )
+    col = promote_collapsible_and_attribution(ex_col)
+    assert isinstance(col, Collapsible)
+
+    q = Quote(
+        blocks=[Paragraph([Text("To be")])],
+        attributes={"positional": ["quote", "Shakespeare", "Hamlet"]},
+    )
+    q_res = promote_collapsible_and_attribution(q)
+    assert isinstance(q_res, Quote)
+    assert q_res.attribution == "Shakespeare"
+    assert q_res.citetitle == "Hamlet"
+
+    # 4. merge_consecutive_lists
+    l1 = List("unordered", "*", [ListItem("*", [Text("a")])])
+    l2 = List("unordered", "*", [ListItem("*", [Text("b")])])
+    merged_lists = merge_consecutive_lists([l1, l2])
+    assert len(merged_lists) == 1 and len(merged_lists[0].items) == 2

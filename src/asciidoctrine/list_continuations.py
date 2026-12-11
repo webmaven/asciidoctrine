@@ -5,9 +5,11 @@ Post-parse list continuation (`+`) resolution and adjacent list merging helpers.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 from .nodes import (
     BlockNode,
+    CalloutList,
     DescriptionList,
     DescriptionListItem,
     List,
@@ -143,15 +145,6 @@ def resolve_list_continuations(blocks: list[Node]) -> list[Node]:
                 last_active_item.blocks.append(continued_block)
                 i += 2
                 continue
-            elif resolved and i + 1 < len(blocks):
-                deepest = find_deepest_active_list_item(resolved[-1])
-                if deepest is not None:
-                    last_active_item = deepest
-                    continued_block = blocks[i + 1]
-                    continued_block = resolve_block_internals(continued_block)
-                    last_active_item.blocks.append(continued_block)
-                    i += 2
-                    continue
 
         block = resolve_block_internals(block)
 
@@ -202,3 +195,56 @@ def resolve_list_continuations(blocks: list[Node]) -> list[Node]:
         i += 1
 
     return resolved
+
+
+def merge_consecutive_lists(blocks: Sequence[BlockNode]) -> list[Node]:
+    """
+    Merge adjacent unattributed lists of the same kind (`List`, `DescriptionList`, `CalloutList`).
+
+    *Parameters:*
+
+    `blocks`:: Sequence of block AST nodes.
+
+    *Returns:*
+
+    List of block AST nodes with adjacent compatible lists merged.
+    """
+    if not blocks:
+        return []
+
+    merged_blocks: list[Node] = [blocks[0]]
+    for current_block in blocks[1:]:
+        prev_block = merged_blocks[-1]
+
+        has_metadata = (
+            current_block.has_metadata
+            if isinstance(current_block, BlockNode)
+            else bool(getattr(current_block, "attributes", {}))
+            or getattr(current_block, "title", None) is not None
+        )
+
+        if not has_metadata and (
+            isinstance(current_block, List)
+            and isinstance(prev_block, List)
+            and current_block.variant == prev_block.variant
+        ):
+            prev_block.items.extend(current_block.items)
+            if prev_block.location and current_block.location:
+                prev_block.location[1] = current_block.location[1]
+        elif not has_metadata and (
+            isinstance(current_block, DescriptionList)
+            and isinstance(prev_block, DescriptionList)
+        ):
+            prev_block.items.extend(current_block.items)
+            if prev_block.location and current_block.location:
+                prev_block.location[1] = current_block.location[1]
+        elif not has_metadata and (
+            isinstance(current_block, CalloutList)
+            and isinstance(prev_block, CalloutList)
+        ):
+            prev_block.items.extend(current_block.items)
+            if prev_block.location and current_block.location:
+                prev_block.location[1] = current_block.location[1]
+        else:
+            merged_blocks.append(current_block)
+    return merged_blocks

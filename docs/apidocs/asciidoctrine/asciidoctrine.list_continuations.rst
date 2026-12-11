@@ -37,6 +37,10 @@ Functions
      - .. autodoc2-docstring:: asciidoctrine.list_continuations.resolve_list_continuations
           :parser: sphinx_asciidoctrine.parser
           :summary:
+   * - :py:obj:`merge_consecutive_lists <asciidoctrine.list_continuations.merge_consecutive_lists>`
+     - .. autodoc2-docstring:: asciidoctrine.list_continuations.merge_consecutive_lists
+          :parser: sphinx_asciidoctrine.parser
+          :summary:
 
 API
 ~~~
@@ -69,4 +73,10 @@ API
    :canonical: asciidoctrine.list_continuations.resolve_list_continuations
 
    .. autodoc2-docstring:: asciidoctrine.list_continuations.resolve_list_continuations
+      :parser: sphinx_asciidoctrine.parser
+
+.. py:function:: merge_consecutive_lists(blocks: collections.abc.Sequence[asciidoctrine.nodes.BlockNode]) -> list[asciidoctrine.nodes.Node]
+   :canonical: asciidoctrine.list_continuations.merge_consecutive_lists
+
+   .. autodoc2-docstring:: asciidoctrine.list_continuations.merge_consecutive_lists
       :parser: sphinx_asciidoctrine.parser

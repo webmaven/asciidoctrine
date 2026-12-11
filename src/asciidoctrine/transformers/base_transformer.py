@@ -1,6 +1,46 @@
+"""
+Base transformer class and shared AST node helpers.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
 from typing import Any
 
 from lark import Token
+
+from ..nodes import Node, Text
+
+
+def consolidate_adjacent_text_nodes(nodes: Sequence[Node]) -> list[Node]:
+    """
+    Merge adjacent `Text` nodes with matching attributes and expand location bounds.
+
+    *Parameters:*
+
+    `nodes`:: Sequence of inline AST nodes to consolidate.
+
+    *Returns:*
+
+    List of `Node` instances with adjacent compatible `Text` nodes merged.
+    """
+    consolidated: list[Node] = []
+    for node in nodes:
+        if (
+            consolidated
+            and isinstance(consolidated[-1], Text)
+            and isinstance(node, Text)
+            and consolidated[-1].attributes == node.attributes
+        ):
+            consolidated[-1].value += node.value
+            if node.location:
+                if not consolidated[-1].location:
+                    consolidated[-1].location = node.location
+                else:
+                    consolidated[-1].location[1] = node.location[1]
+        else:
+            consolidated.append(node)
+    return consolidated
 
 
 class LocationDict(dict[str, Any]):

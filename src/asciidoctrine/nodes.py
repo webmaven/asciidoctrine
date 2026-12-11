@@ -149,7 +149,11 @@ class Node:
         if isinstance(raw, str):
             return tuple(r for r in raw.split() if r)
         if isinstance(raw, (list, tuple, set)):
-            return tuple(str(r).strip() for r in raw if str(r).strip())
+            parts: list[str] = []
+            for r in raw:
+                text = (r.plain_text if isinstance(r, Node) else str(r)).strip()
+                parts.extend(part for part in text.split() if part)
+            return tuple(parts)
         return (str(raw),)
 
     def has_role(self, role: str) -> bool:
@@ -165,7 +169,13 @@ class Node:
         if isinstance(raw, str):
             return tuple(o.strip() for o in raw.split(",") if o.strip())
         if isinstance(raw, (list, tuple, set)):
-            return tuple(str(o).strip() for o in raw if str(o).strip())
+            opt_parts: list[str] = []
+            for o in raw:
+                text = (o.plain_text if isinstance(o, Node) else str(o)).strip()
+                opt_parts.extend(
+                    part.strip() for part in text.split(",") if part.strip()
+                )
+            return tuple(opt_parts)
         return (str(raw).strip(),)
 
     def has_option(self, option: str) -> bool:

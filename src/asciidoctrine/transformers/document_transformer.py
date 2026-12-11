@@ -14,43 +14,38 @@ from lark.exceptions import UnexpectedInput
 from ..attributes import resolve_node_to_string
 from ..errors import AsciiDocSyntaxError, _format_expected_terminals
 from ..grammar import DEFAULT_GRAMMAR
+from ..list_continuations import merge_consecutive_lists
 from ..nodes import (
-    Admonition,
     AttributeEntry,
     Audio,
     Author,
     BlockNode,
-    Collapsible,
     DiscreteHeading,
     Document,
-    Example,
     Header,
     Image,
     Include,
     List,
     Node,
-    Open,
     PageBreak,
-    Paragraph,
-    Passthrough,
-    Quote,
     Revision,
     Section,
-    Sidebar,
-    Stem,
     Table,
     TableCell,
-    TableRow,
     Text,
     ThematicBreak,
     Title,
     Toc,
-    Verse,
     Video,
 )
 from .base_transformer import LocationDict
+from .block_promotions import (
+    promote_block_for_style,
+    promote_collapsible_and_attribution,
+)
 from .block_transformer import BlockTransformer
 from .inline_transformer import InlineTransformer
+from .table_layout import build_table_rows, infer_table_column_count
 
 Children = list[Any]
 Transformed = Node | Any | dict[str, Any] | list[Any] | str
@@ -298,7 +293,7 @@ class AsciiDocTransformer(
     def _finalize_document_blocks(self, blocks: list[Any]) -> list[Node]:
         block_nodes = [b for b in blocks if isinstance(b, BlockNode)]
         # 1. Merge consecutive lists of same type
-        merged = self._merge_consecutive_lists(block_nodes)
+        merged = merge_consecutive_lists(block_nodes)
         # 2. Nest sections correctly
         return self._nest_sections(merged)
 
@@ -435,119 +430,11 @@ class AsciiDocTransformer(
                         else:
                             block.attributes["role"] = v
                     elif k == "style":
-                        variant = v.lower()
-                        if variant in [
-                            "note",
-                            "tip",
-                            "important",
-                            "warning",
-                            "caution",
-                        ]:
-                            if isinstance(block, Example):
-                                block = Admonition(variant=variant, blocks=block.blocks)
-                            else:
-                                block.attributes["style"] = v
-                        elif variant == "source":
-                            block.attributes["style"] = v
-                        elif variant == "verse":
-                            if isinstance(block, (Paragraph, Quote, Example, Open)):
-                                blocks = (
-                                    block.blocks
-                                    if hasattr(block, "blocks")
-                                    else [block]
-                                )
-                                delimiter = getattr(block, "delimiter", None)
-                                block = Verse(blocks=blocks, delimiter=delimiter)
-                            else:
-                                block.attributes["style"] = v
-                        elif variant == "quote":
-                            if isinstance(block, (Paragraph, Example, Open)):
-                                old_title = block.title
-                                old_attrs = dict(block.attributes)
-                                old_loc = block.location
-                                if isinstance(block, Paragraph):
-                                    block.title = None
-                                    block.attributes = {}
-                                    blocks = [block]
-                                else:
-                                    blocks = block.blocks
-                                delimiter = getattr(block, "delimiter", None)
-                                block = Quote(blocks=blocks, delimiter=delimiter)
-                                block.title = old_title
-                                block.attributes.update(old_attrs)
-                                block.attributes["style"] = v
-                                block.location = old_loc
-                            else:
-                                block.attributes["style"] = v
-                        elif variant == "sidebar":
-                            if isinstance(block, (Paragraph, Example, Open)):
-                                old_title = block.title
-                                old_attrs = dict(block.attributes)
-                                old_loc = block.location
-                                if isinstance(block, Paragraph):
-                                    block.title = None
-                                    block.attributes = {}
-                                    blocks = [block]
-                                else:
-                                    blocks = block.blocks
-                                delimiter = getattr(block, "delimiter", None)
-                                block = Sidebar(blocks=blocks, delimiter=delimiter)
-                                block.title = old_title
-                                block.attributes.update(old_attrs)
-                                block.attributes["style"] = v
-                                block.location = old_loc
-                            else:
-                                block.attributes["style"] = v
-                        elif variant in ["discrete", "float"]:
-                            if isinstance(block, Section) and block.title:
-                                old_attrs = dict(block.attributes)
-                                old_loc = block.location
-                                old_abs = getattr(block, "absolute_level", None)
-                                block = DiscreteHeading(
-                                    level=block.level,
-                                    title=block.title,
-                                    absolute_level=old_abs,
-                                    strict=self.strict,
-                                )
-                                block.attributes.update(old_attrs)
-                                block.location = old_loc
-                            else:
-                                block.attributes["style"] = v
-
-                        elif variant == "stem":
-                            # Determine variant (asciimath or latexmath)
-                            stem_variant = self.attributes.get(
-                                "stem", [Text("asciimath")]
-                            )
-                            if isinstance(stem_variant, list) and stem_variant:
-                                variant_str = getattr(
-                                    stem_variant[0], "value", "asciimath"
-                                )
-                            else:
-                                variant_str = "asciimath"
-
-                            if isinstance(block, (Passthrough, Paragraph)):
-                                block = Stem(
-                                    variant=variant_str,
-                                    inlines=block.inlines,
-                                    delimiter=getattr(block, "delimiter", None),
-                                )
-                            else:
-                                block.attributes["style"] = v
-                        elif isinstance(block, List) and (
-                            variant
-                            in (
-                                "loweralpha",
-                                "upperalpha",
-                                "lowerroman",
-                                "upperroman",
-                                "arabic",
-                            )
-                            or variant == "reversed"
-                        ):
+                        block, handled = promote_block_for_style(
+                            block, v, self.attributes, strict=self.strict
+                        )
+                        if handled and isinstance(block, List):
                             continue
-                        else:
-                            block.attributes["style"] = v
                     elif isinstance(block, List) and k in ("start", "reversed"):
                         continue
                     elif isinstance(block, List) and k == "options":
@@ -580,129 +467,19 @@ class AsciiDocTransformer(
 
         if isinstance(block, Table) and "cols" in block.attributes:
             try:
-                cols_val = block.attributes["cols"]
-                if isinstance(cols_val, list):
-                    cols_str = "".join(n.value for n in cols_val if hasattr(n, "value"))
-                elif hasattr(cols_val, "value"):
-                    cols_str = cols_val.value
-                else:
-                    cols_str = str(cols_val)
-
-                cols_str = cols_str.strip()
-                num_cols = 0
-                if cols_str.endswith("*"):
-                    try:
-                        num_cols = int(cols_str[:-1])
-                    except ValueError:
-                        pass
-                elif "," in cols_str:
-                    num_cols = len(cols_str.split(","))
-                else:
-                    try:
-                        num_cols = int(cols_str)
-                    except ValueError:
-                        pass
-
+                num_cols = infer_table_column_count(block.attributes["cols"])
                 if num_cols > 0:
-                    flat_cells = []
-                    for row in block.rows:
-                        for cell in row.cells:
-                            if isinstance(cell, TableCell):
-                                flat_cells.append(cell)
-
-                    grid: list[list[Any]] = []
-                    cell_idx = 0
-                    while cell_idx < len(flat_cells):
-                        r = 0
-                        c = 0
-                        found = False
-                        while not found:
-                            if r >= len(grid):
-                                grid.append([None] * num_cols)
-                            for col in range(num_cols):
-                                if grid[r][col] is None:
-                                    c = col
-                                    found = True
-                                    break
-                            if not found:
-                                r += 1
-
-                        cell = flat_cells[cell_idx]
-                        cell_idx += 1
-
-                        colspan = getattr(cell, "colspan", 1) or 1
-                        rowspan = getattr(cell, "rowspan", 1) or 1
-
-                        for dr in range(rowspan):
-                            for dc in range(colspan):
-                                nr = r + dr
-                                nc = c + dc
-                                if nc < num_cols:
-                                    while nr >= len(grid):
-                                        grid.append([None] * num_cols)
-                                    if dr == 0 and dc == 0:
-                                        grid[nr][nc] = cell
-                                    else:
-                                        grid[nr][nc] = "spanned"
-
-                    new_rows = []
-                    for r in range(len(grid)):
-                        row_cells: list[TableCell] = [
-                            cell for cell in grid[r] if isinstance(cell, TableCell)
-                        ]
-                        if row_cells:
-                            new_rows.append(TableRow(cells=row_cells))
-                    block.rows = new_rows
+                    flat_cells = [
+                        cell
+                        for row in block.rows
+                        for cell in row.cells
+                        if isinstance(cell, TableCell)
+                    ]
+                    block.rows = build_table_rows(flat_cells, num_cols)
             except Exception:
                 pass
 
-        # Check if the block is collapsible
-        options = block.attributes.get("options", "")
-        is_collapsible = False
-        if isinstance(options, str):
-            is_collapsible = "collapsible" in [
-                opt.strip() for opt in options.split(",")
-            ]
-        elif isinstance(options, list):
-            opt_strings = []
-            for opt in options:
-                if hasattr(opt, "value"):
-                    opt_strings.append(opt.value)
-                else:
-                    opt_strings.append(str(opt))
-            is_collapsible = "collapsible" in opt_strings
-
-        style = block.attributes.get("style", "")
-        if isinstance(style, str) and style.lower() == "collapsible":
-            is_collapsible = True
-
-        if is_collapsible and isinstance(block, (Example, Open)):
-            blocks = block.blocks if hasattr(block, "blocks") else [block]
-            collapsible_block = Collapsible(
-                title=block.title,
-                blocks=blocks,
-                attributes=block.attributes,
-            )
-            collapsible_block.location = block.location
-            block = collapsible_block
-
-        if isinstance(block, (Quote, Verse)):
-            # Extract attribution and citetitle
-            attrs = block.attributes
-            attribution = attrs.get("attribution") or attrs.get("author")
-            citetitle = attrs.get("citetitle") or attrs.get("title")
-            # Check positional attributes if not explicitly named
-            pos = attrs.get("positional", [])
-            # If style is quote or verse (first positional), then 2nd positional is attribution and 3rd is citetitle
-            if not attribution and len(pos) > 1:
-                attribution = pos[1]
-            if not citetitle and len(pos) > 2:
-                citetitle = pos[2]
-
-            if attribution:
-                block.attribution = attribution
-            if citetitle:
-                block.citetitle = citetitle
+        block = promote_collapsible_and_attribution(block)
 
         return cast(BlockNode, self._set_location_from_children(block, children))
 
