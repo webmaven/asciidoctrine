@@ -154,7 +154,7 @@
 - [x] **Task 2.3 (`transformers/table_layout.py`, `transformers/block_promotions.py`, pure list helpers):**
   - Shared `consolidate_adjacent_text_nodes` (`base_transformer.py`), `build_table_rows` + `infer_table_column_count` (`table_layout.py` via `columns.parse_cols`), pure `block_promotions.py`, unified pure list-building/merging helpers with `list_continuations.py` (no extra MRO mixin), deduplicated verbatim builders in `block_transformer.py`.
   - Tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [ ] **Task 2.4 (`inline_transformer.py`):**
+- [x] **Task 2.4 (`inline_transformer.py`):**
   - Refactor 309L `InlineTransformer.text_content` around a `collections.deque` worklist preserving nested span/macro/autolink unescaping + `_parse_csv_terms`.
   - Run `$PY bin/bench.py --quick --compare tmp/bench_post_phase0.json`, tests, `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
 - [ ] **Task 2.5 (`docinfo.py`, `footnotes.py`, `workspace.py`, slim `resolver.py`, `__init__.py` — `D4`, `D6`, `D7`):**

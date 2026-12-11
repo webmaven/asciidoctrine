@@ -591,6 +591,29 @@ class TestInlineTransformerUnit(unittest.TestCase):
         self.assertEqual(res.variant, "bibref")
         self.assertEqual(res.target, "my-ref")
 
+    def test_parse_csv_terms_helper(self):
+        """_parse_csv_terms parses quoted/unquoted CSV index terms cleanly."""
+        self.assertEqual(self.transformer._parse_csv_terms(""), [])
+        self.assertEqual(self.transformer._parse_csv_terms("   "), [])
+        self.assertEqual(
+            self.transformer._parse_csv_terms("\"AsciiDoc, spec\", syntax, 'test'"),
+            ["AsciiDoc, spec", "syntax", "test"],
+        )
+
+    def test_text_content_nested_span_and_macro_unescaping(self):
+        """Deque worklist preserves nested span and macro unescaping."""
+        from asciidoctrine.nodes import Span, Text
+
+        # Escaped outer strong wrapping nested emphasis
+        inner_em = Span("emphasis", [Text("em")])
+        outer_strong = Span("strong", [inner_em, Text(" tail")])
+        res = self.transformer.text_content(None, [Text("\\"), outer_strong])
+        self.assertEqual(len(res), 3)
+        self.assertEqual(res[0].value, "*")
+        self.assertIsInstance(res[1], Span)
+        self.assertEqual(res[1].variant, "emphasis")
+        self.assertEqual(res[2].value, " tail*")
+
 
 if __name__ == "__main__":
     unittest.main()
