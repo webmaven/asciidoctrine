@@ -85,8 +85,9 @@ dlist_description_5.15: _NEWLINE? [WHITESPACE] (section | ulist | olist | dlist_
 CHECKBOX: /\[[ x*X]\][ \t]+/
 
 // Attributes
-attribute_entry.10: COLON ATTR_NAME [BANG] COLON [WHITESPACE] [text_content] _NEWLINE
+attribute_entry.10: COLON ATTR_NAME [BANG] COLON [WHITESPACE] ATTR_CONT_LINE* [text_content] _NEWLINE
                  | COLON BANG ATTR_NAME COLON [WHITESPACE] _NEWLINE
+ATTR_CONT_LINE.15: /[^\n]*[ \t]\\\n/
 
 BANG: "!"
 

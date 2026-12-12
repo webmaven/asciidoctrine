@@ -2101,3 +2101,80 @@ def test_quote_paragraph_form_and_metadata():
     assert q.title is not None
     assert q.blocks[0].title is None
     assert q.blocks[0].attributes == {}
+
+
+def test_combined_style_id_role_shorthand_issue_176():
+    """Combined <style>#<id>.<role> shorthand parses style, id, and roles (#176)."""
+    doc_adm = parse_to_ast("[NOTE.versionadded]\n====\nAdded in 1.0.\n====\n")
+    adm = doc_adm.blocks[0]
+    assert adm.name == "admonition"
+    assert adm.variant == "note"
+    assert adm.has_role("versionadded")
+
+    doc_src = parse_to_ast("[source.test.fast,python]\n----\nprint(1)\n----\n")
+    lst = doc_src.blocks[0]
+    assert lst.name == "listing"
+    assert lst.style == "source"
+    assert lst.language == "python"
+    assert lst.roles == ("test", "fast")
+
+    doc_sb = parse_to_ast("[sidebar#summary.highlight]\n****\nKey points.\n****\n")
+    sb = doc_sb.blocks[0]
+    assert sb.name == "sidebar"
+    assert sb.attributes.get("id") == "summary"
+    assert sb.has_role("highlight")
+
+    doc_img = parse_to_ast("image::sunset.jpg[sunset.jpg]\n")
+    img = doc_img.blocks[0]
+    assert img.name == "image"
+    assert img.attributes.get("alt") == "sunset.jpg"
+    assert not img.roles
+
+
+def test_node_markers_and_has_marker_issue_175():
+    """Node.markers and has_marker unify role, style, positional, options, and bool flags (#175)."""
+    doc = parse_to_ast(
+        "[source,python,test]\n----\nassert True\n----\n\n[Parameters]\nitem:: desc\n"
+    )
+    lst = doc.blocks[0]
+    assert lst.has_marker("test")
+    assert lst.has_marker("TEST")
+    assert lst.has_marker("source")
+    assert lst.has_marker("python")
+    assert lst.has_role("test", include_positional=True)
+    assert not lst.has_role("test")
+    assert "test" in lst.markers
+
+    dl = doc.blocks[1]
+    assert dl.has_marker("parameters")
+    assert dl.has_marker("Parameters", case_sensitive=True)
+    assert not dl.has_marker("parameters", case_sensitive=True)
+
+
+def test_multiline_attribute_entry_continuations_issue_174():
+    """Multiline attribute entries support soft wrap (' \\') and hard wrap ('+ \\') (#174)."""
+    src_soft = (
+        ":description: This is a long \\\n"
+        "    attribute value \\\n"
+        "  across lines.\n\n"
+        "Body paragraph.\n"
+    )
+    doc_soft = parse_to_ast(src_soft)
+    assert len(doc_soft.blocks) == 2
+    assert doc_soft.blocks[0].name == "attribute_entry"
+    assert doc_soft.blocks[0].value == "This is a long attribute value across lines."
+    assert doc_soft.blocks[1].name == "paragraph"
+
+    src_hard = ":poem: Line one + \\\n  Line two\n"
+    doc_hard = parse_to_ast(src_hard)
+    assert len(doc_hard.blocks) == 1
+    assert doc_hard.blocks[0].name == "attribute_entry"
+    assert doc_hard.blocks[0].value == "Line one\nLine two"
+
+    doc_lead_hard = parse_to_ast(":poem: + \\\nLine 2\n")
+    assert doc_lead_hard.blocks[0].value == "Line 2"
+    assert doc_lead_hard.attributes["poem"][0].value == "\n"
+
+    doc_trailing = parse_to_ast(":attr: foo \\\n\nBody\n")
+    assert doc_trailing.blocks[0].value == "foo"
+    assert [n.value for n in doc_trailing.attributes["attr"]] == ["foo"]

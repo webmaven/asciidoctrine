@@ -556,6 +556,11 @@ class AsciiDocTransformer(
 
     @v_args(meta=True)
     def attribute_list(self, meta: Any, children: Children) -> dict[str, str]:
+        return self._parse_attribute_list(meta, children, parse_style_shorthand=True)
+
+    def _parse_attribute_list(
+        self, meta: Any, children: Children, *, parse_style_shorthand: bool = True
+    ) -> dict[str, str]:
         attrs = LocationDict()
         if meta:
             attrs.location = [
@@ -596,47 +601,69 @@ class AsciiDocTransformer(
         parts.append("".join(current))
         parts = [p.strip() for p in parts]
 
+        positional_parts: list[str] = []
         for part in parts:
             if not part:
                 continue
             if "=" in part:
                 k, v = part.split("=", 1)
                 attrs[k.strip()] = v.strip().strip('"').strip("'")
-            elif part.startswith("#") or part.startswith("."):
-                # Parse shorthands (supporting multiple, e.g. #id.role)
-                curr = part
-                while curr:
-                    if curr.startswith("#"):
-                        match = re.search(r"^#([^.# \[\]]+)", curr)
-                        if match:
-                            attrs["id"] = match.group(1)
-                            curr = curr[match.end() :]
-                        else:
+                continue
+            if part.startswith("%"):
+                option = part[1:]
+                attrs["options"] = (
+                    f"{attrs['options']},{option}" if "options" in attrs else option
+                )
+                continue
+
+            is_unquoted = not part.startswith(('"', "'"))
+            combined_match = (
+                re.match(
+                    r"^([A-Za-z][A-Za-z0-9_-]*)((?:[#.%][^#.% \[\]/:]+)+)$",
+                    part,
+                )
+                if (parse_style_shorthand and is_unquoted and not positional_parts)
+                else None
+            )
+            if (is_unquoted and part.startswith(("#", "."))) or combined_match:
+                if combined_match:
+                    style_prefix, suffix = (
+                        combined_match.group(1),
+                        combined_match.group(2),
+                    )
+                    positional_parts.append(style_prefix)
+                else:
+                    suffix = part
+                while suffix:
+                    if suffix.startswith("#"):
+                        match = re.match(r"^#([^.#% \[\]]+)", suffix)
+                        if not match:
                             break
-                    elif curr.startswith("."):
-                        match = re.search(r"^\.([^.# \[\]]+)", curr)
-                        if match:
-                            role = match.group(1)
-                            if "role" in attrs:
-                                attrs["role"] += f" {role}"
-                            else:
-                                attrs["role"] = role
-                            curr = curr[match.end() :]
-                        else:
+                        attrs["id"] = match.group(1)
+                        suffix = suffix[match.end() :]
+                    elif suffix.startswith("."):
+                        match = re.match(r"^\.([^.#% \[\]]+)", suffix)
+                        if not match:
                             break
+                        role = match.group(1)
+                        attrs["role"] = (
+                            f"{attrs['role']} {role}" if "role" in attrs else role
+                        )
+                        suffix = suffix[match.end() :]
+                    elif suffix.startswith("%"):
+                        match = re.match(r"^%([^.#% \[\]]+)", suffix)
+                        if not match:
+                            break
+                        opt = match.group(1)
+                        attrs["options"] = (
+                            f"{attrs['options']},{opt}" if "options" in attrs else opt
+                        )
+                        suffix = suffix[match.end() :]
                     else:
                         break
-            elif part.startswith("%"):
-                option = part[1:]
-                if "options" in attrs:
-                    attrs["options"] += f",{option}"
-                else:
-                    attrs["options"] = option
+            else:
+                positional_parts.append(part)
 
-        # Map positional attributes (non-named, non-shorthand, non-option for style/language)
-        positional_parts = [
-            p for p in parts if p and "=" not in p and not p.startswith(("#", ".", "%"))
-        ]
         if positional_parts:
             attrs["style"] = positional_parts[0]
             if attrs["style"].lower() == "source" and len(positional_parts) > 1:
@@ -666,6 +693,7 @@ class AsciiDocTransformer(
     def attribute_entry(self, meta: Any, children: Children) -> AttributeEntry:
         name = ""
         value_nodes: list[Node] = []
+        cont_lines: list[str] = []
         negated = False
 
         for c in children:
@@ -674,6 +702,8 @@ class AsciiDocTransformer(
                     name = c.value
                 elif c.type == "BANG":
                     negated = True
+                elif c.type == "ATTR_CONT_LINE":
+                    cont_lines.append(c.value)
             elif isinstance(c, list):
                 value_nodes = c
 
@@ -683,6 +713,53 @@ class AsciiDocTransformer(
                 del self.attributes[name]
             node = AttributeEntry(name, "!")  # Using "!" as a marker for negation
         else:
+            if cont_lines:
+                merged_nodes: list[Node] = []
+                pending_sep: str | None = None
+                for idx, raw_line in enumerate(cont_lines):
+                    line = raw_line.rstrip("\n")
+                    hard_match = re.search(r"(?:^|[ \t]+)\+[ \t]+\\$", line)
+                    if hard_match:
+                        seg_text = line[: hard_match.start()]
+                        sep = "\n"
+                    else:
+                        seg_text = re.sub(r"[ \t]+\\$", "", line)
+                        sep = " "
+                    if idx > 0:
+                        seg_text = seg_text.lstrip(" \t")
+                    if seg_text:
+                        if pending_sep is not None:
+                            merged_nodes.append(Text(pending_sep))
+                            pending_sep = None
+                        parsed = (
+                            self._parse_raw_inline_token(Token("RAW_LINE", seg_text))
+                            if hasattr(self, "_parse_raw_inline_token")
+                            else [Text(seg_text)]
+                        )
+                        merged_nodes.extend(parsed)
+                        pending_sep = sep
+                    elif sep == "\n":
+                        if merged_nodes:
+                            merged_nodes.append(Text("\n"))
+                            pending_sep = None
+                        else:
+                            pending_sep = "\n"
+
+                if value_nodes:
+                    if isinstance(value_nodes[0], Text):
+                        stripped_first = value_nodes[0].value.lstrip(" \t")
+                        tail_nodes: list[Node] = []
+                        if stripped_first:
+                            tail_nodes.append(Text(stripped_first))
+                        tail_nodes.extend(value_nodes[1:])
+                    else:
+                        tail_nodes = list(value_nodes)
+                    if tail_nodes:
+                        if pending_sep is not None:
+                            merged_nodes.append(Text(pending_sep))
+                        merged_nodes.extend(tail_nodes)
+                value_nodes = merged_nodes
+
             self.attributes[name] = value_nodes
             # Use centralized logic to resolve rich nodes to a string value
             value_str = "".join(
@@ -712,7 +789,9 @@ class AsciiDocTransformer(
             None,
         )
         if attr_token is not None:
-            attrs = self.attribute_list(meta, [attr_token])
+            attrs = self._parse_attribute_list(
+                meta, [attr_token], parse_style_shorthand=False
+            )
 
         block: BlockNode
         if name == "image":
@@ -758,7 +837,7 @@ class AsciiDocTransformer(
 
     @v_args(meta=True)
     def inline_attribute_list(self, meta: Any, children: Children) -> dict[str, str]:
-        return self.attribute_list(meta, children)  # type: ignore
+        return self._parse_attribute_list(meta, children, parse_style_shorthand=False)
 
     # --- Terminals ---
 

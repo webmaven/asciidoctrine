@@ -540,6 +540,13 @@ To facilitate producing a TCK-compliant Resolved Abstract Semantic Graph (ASG), 
   3. Assigned container priority `.-1` to `ulist`, `olist`, and `colist` (with `.5` on items) so `-1 + 5n > -k + 5n`, strictly preferring one cohesive list container over splitting mixed-depth items.
   4. Updated `BlockTransformer.indented_literal()` to expand tabs (`expandtabs(4)`), strip common `min_indent`, pass content through `_build_verbatim_inlines()`, and compute exact multi-line `Text.location` bounds; retired `_merge_indented_literals` and `literal_content`.
 
+### Multiline Attribute Entry Continuations (`ATTR_CONT_LINE.15`, Issue #174)
+- **Problem**: Single-line `attribute_entry.10` in `grammar.lark` terminated at the first `_NEWLINE`, leaving trailing ` \` or `+ \` in the attribute value and turning continuation lines (especially indented ones) into standalone `Paragraph` or `Literal` blocks.
+- **Solution**:
+  1. Added `ATTR_CONT_LINE.15: /[^\n]*[ \t]\\\n/` in `grammar.lark` before `// --- Inline Elements ---` (so `_build_block_grammar()` preserves it) and updated `attribute_entry.10` to `COLON ATTR_NAME [BANG] COLON [WHITESPACE] ATTR_CONT_LINE* [text_content] _NEWLINE`.
+  2. In `AsciiDocTransformer.attribute_entry()`, merged `ATTR_CONT_LINE` tokens with `value_nodes`, folding soft-wrap (` \`) + leading `[ \t]+` into `" "` and hard-wrap (`+ \`) + leading `[ \t]+` into `"\n"`, while running `_parse_raw_inline_token()` on each continuation segment so `{attr}` references resolve across wrapped lines.
+  3. Kept `<style>#<id>.<role>` shorthand parsing in `attribute_list` gated on `parse_style_shorthand=True` (`inline_attribute_list` passes `False`) and identifier-only style prefixes (`^[A-Za-z][A-Za-z0-9_-]*`) so inline link labels like `[https://example.com]` are never split on `.com` (Issue #176).
+
 *   **Standing Instruction**: For all coding and coding-adjacent tasks, use your judgement to decide when a lower-power model would be appropriate and run that in a subagent.
 
 

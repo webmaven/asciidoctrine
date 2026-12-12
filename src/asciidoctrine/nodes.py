@@ -156,9 +156,80 @@ class Node:
             return tuple(parts)
         return (str(raw),)
 
-    def has_role(self, role: str) -> bool:
-        """Return `True` if `role` is present in `self.roles`."""
-        return role in self.roles
+    def has_role(self, role: str, *, include_positional: bool = False) -> bool:
+        """
+        Return `True` if `role` is present in `self.roles` (or `self.markers` when `include_positional=True`).
+
+        *Parameters:*
+
+        `role`:: Role name to check.
+        `include_positional`:: When `True`, also check positional, style, option, and boolean flag markers.
+
+        *Returns:*
+
+        `True` if the role/marker is present on this node.
+        """
+        if role in self.roles:
+            return True
+        if include_positional:
+            return self.has_marker(role, case_sensitive=True)
+        return False
+
+    @property
+    def markers(self) -> tuple[str, ...]:
+        """Return deduplicated semantic markers from roles, options, style, positional args, and bool flags."""
+        seen: dict[str, None] = {}
+        for r in self.roles:
+            seen[r] = None
+        for opt in self.options:
+            seen[opt] = None
+
+        style = self.attributes.get("style")
+        if isinstance(style, str) and style.strip():
+            seen[style.strip()] = None
+
+        positional = self.attributes.get("positional")
+        if isinstance(positional, (list, tuple)):
+            for item in positional:
+                text = (
+                    item.plain_text if isinstance(item, Node) else str(item)
+                ).strip()
+                if text:
+                    seen[text] = None
+
+        numeric_keys = sorted(
+            (k for k in self.attributes if isinstance(k, str) and k.isdigit()),
+            key=int,
+        )
+        for k in numeric_keys:
+            val = self.attributes[k]
+            text = (val.plain_text if isinstance(val, Node) else str(val)).strip()
+            if text:
+                seen[text] = None
+
+        for k, v in self.attributes.items():
+            if v is True and isinstance(k, str) and k.strip():
+                seen[k.strip()] = None
+
+        return tuple(seen.keys())
+
+    def has_marker(self, marker: str, *, case_sensitive: bool = False) -> bool:
+        """
+        Return `True` if `marker` is present in `self.markers`.
+
+        *Parameters:*
+
+        `marker`:: Marker, role, style, option, or positional classifier to check.
+        `case_sensitive`:: Whether comparison is case-sensitive (defaults to `False`).
+
+        *Returns:*
+
+        `True` if the marker is present.
+        """
+        if case_sensitive:
+            return marker in self.markers
+        target = marker.lower()
+        return any(m.lower() == target for m in self.markers)
 
     @property
     def options(self) -> tuple[str, ...]:
