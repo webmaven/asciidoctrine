@@ -78,7 +78,13 @@ def promote_block_for_style(
     variant = style_value.lower()
     if variant in _ADMONITION_VARIANTS:
         if isinstance(block, Example):
-            return Admonition(variant=variant, blocks=block.blocks), True
+            old_title = block.title
+            old_attrs = dict(block.attributes)
+            old_loc = block.location
+            adm = Admonition(variant=variant, blocks=block.blocks, attributes=old_attrs)
+            adm.title = old_title
+            adm.location = old_loc
+            return adm, True
         block.attributes["style"] = style_value
         return block, True
     if variant == "source":
