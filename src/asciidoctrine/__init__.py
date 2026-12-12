@@ -16,6 +16,7 @@ Core features include:
 * `serialize_to_asciidoc()`: Losslessly serialize AST nodes back to AsciiDoc text.
 """
 
+from .asg_helpers import extract_plain_text, get_document_title, partition_table_rows
 from .columns import parse_cols
 from .docinfo import resolve_docinfo
 from .errors import AsciiDocSyntaxError
@@ -75,6 +76,9 @@ __all__ = [
     "resolve_docinfo",
     "FootnoteRegistry",
     "parse_cols",
+    "extract_plain_text",
+    "get_document_title",
+    "partition_table_rows",
     "WorkspaceCatalog",
     "WorkspaceBuilder",
 ]
