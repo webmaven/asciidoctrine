@@ -169,7 +169,7 @@
 - [x] **Task 2.7 (`sphinx_ext.py` + cohesive `docutils_backend.py`):**
   - Extract optional `sphinx.addnodes` `[toctree]` & `indexterm` builders into `sphinx_ext.py`; wire `FootnoteRegistry`, `resolve_docinfo(ast)`, and `_push_parent(node)` into `DocutilsRenderer`.
   - Tests (`1124 passed`, **98.03%** total coverage; `docutils_backend.py` 96%, `sphinx_ext.py` 100%), `ruff`, `mypy`, `sphinx -W`, fresh subagent review (fixed forward-reference `footnoteref` backfill and invalid `maxdepth` fallback) & commit.
-- [ ] **Task 2.8 — Gates III & IV Execution (By Isolated Subagents -> PAUSE #3):**
+- [x] **Task 2.8 — Gates III & IV Execution (By Isolated Subagents -> PAUSE #3):**
   1. **Gate III (`asciidoctrine`):** Run `$PY bin/bench.py --compare tmp/bench_be1163f_baseline.json --json-out tmp/bench_post_phase2.json` + `ChartBounds`.
   2. **Gate IV (Update All 5 Dependents on `refactor/asciidoctrine-next` Branches):**
      - `asciidocstring`: top-level `parse_to_ast`, `node.stripped_code`, `node.plain_text`; run `pytest` + `ruff` + `mypy`.
