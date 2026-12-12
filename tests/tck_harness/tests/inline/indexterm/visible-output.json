@@ -1,0 +1,16 @@
+[
+  {
+    "name": "indexterm",
+    "type": "inline",
+    "primary": "Visible",
+    "visible": true,
+    "variant": "flow_double",
+    "inlines": [
+      {
+        "name": "text",
+        "type": "string",
+        "value": "Visible"
+      }
+    ]
+  }
+]

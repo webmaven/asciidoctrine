@@ -1,0 +1,10 @@
+[
+  {
+    "name": "indexterm",
+    "type": "inline",
+    "primary": "Platform",
+    "secondary": "Setup",
+    "visible": false,
+    "variant": "macro"
+  }
+]
