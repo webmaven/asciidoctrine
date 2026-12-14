@@ -1761,14 +1761,6 @@ def test_task_2_0_universal_attributes_and_container_names() -> None:
         assert node.has_option("header")
         assert not node.has_option("missing")
 
-    # Container nodes accept optional name=
-    assert Open(name="custom-open").name == "custom-open"
-    assert Listing(name="custom-listing").name == "custom-listing"
-    assert Sidebar(name="custom-sidebar").name == "custom-sidebar"
-    assert Section(level=1, name="custom-section").name == "custom-section"
-    assert Admonition("NOTE", name="custom-admon").name == "custom-admon"
-    assert Example(name="custom-example").name == "custom-example"
-
 
 def test_task_2_0_plain_text_title_text_and_repr() -> None:
     span = Span("strong", [Text("bold")])
@@ -1820,3 +1812,65 @@ def test_task_2_0_table_cell_halign() -> None:
     d = cell.to_dict()
     assert d["halign"] == "center"
     assert "align" not in d
+
+
+def test_task_4_1_listing_code_line() -> None:
+    """Listing.code_line returns exact 1-based line of first content line (#185)."""
+    from asciidoctrine import parse_to_ast
+
+    src = "= Doc\n\n.Example Title\n[source,python]\n----\nx = 1\ny = 2\n----\n"
+    doc = parse_to_ast(src)
+    listing = doc.blocks[0]
+    assert isinstance(listing, Listing)
+    assert listing.code_line == 6
+
+    # Callout-bearing listing also tracks code_line accurately
+    src_callout = "[source,python]\n----\nprint(1) # <1>\n----\n"
+    doc_c = parse_to_ast(src_callout)
+    listing_c = doc_c.blocks[0]
+    assert isinstance(listing_c, Listing)
+    assert listing_c.code_line == 3
+
+    # Programmatic fallback without locations
+    bare = Listing(inlines=[Text("a = 1")])
+    assert bare.code_line == 1
+
+
+def test_task_4_1_extension_block_and_no_container_name_override() -> None:
+    """ExtensionBlock replaces container name= overrides (#185)."""
+    import pytest
+
+    import asciidoctrine
+    from asciidoctrine import ExtensionBlock
+
+    assert "ExtensionBlock" in asciidoctrine.__all__
+
+    ext = ExtensionBlock(
+        kind="api_class",
+        blocks=[Paragraph([Text("Body")])],
+        inlines=[Text("Inline")],
+        attributes={"id": "cls-1"},
+    )
+    assert ext.name == "extension"
+    assert ext.type == "block"
+    assert ext.kind == "api_class"
+    d = ext.to_dict()
+    assert d["name"] == "extension"
+    assert d["kind"] == "api_class"
+    assert d["attributes"] == {"id": "cls-1"}
+    assert len(d["blocks"]) == 1
+    assert len(d["inlines"]) == 1
+
+    # Container nodes reject custom name= overrides so NodeVisitor dispatch stays intact
+    with pytest.raises(TypeError):
+        Open(name="custom")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        Listing(name="custom")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        Sidebar(name="custom")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        Section(level=1, title=Title([Text("S")]), name="custom")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        Admonition(variant="NOTE", name="custom")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        Example(name="custom")  # type: ignore[call-arg]

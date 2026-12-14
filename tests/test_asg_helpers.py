@@ -92,3 +92,23 @@ def test_partition_table_rows_on_asg_and_ast() -> None:
     plain_ast = parse_to_ast("|===\n| A | B\n|===\n")
     h_plain, b_plain = partition_table_rows(plain_ast.blocks[0])
     assert h_plain == [] and len(b_plain) == 1
+
+
+def test_extract_plain_text_description_list() -> None:
+    """extract_plain_text extracts terms and blocks from dlist AST and ASG dicts (#185)."""
+    ast = parse_to_ast("CPU:: Central Processing Unit\nRAM:: Random Access Memory\n")
+    asg = ASGResolver().resolve(ast)
+
+    dlist_ast = ast.blocks[0]
+    dlist_asg = asg["blocks"][0]
+
+    ast_text = extract_plain_text(dlist_ast)
+    asg_text = extract_plain_text(dlist_asg)
+
+    assert "CPU" in ast_text and "Central Processing Unit" in ast_text
+    assert "RAM" in ast_text and "Random Access Memory" in ast_text
+    assert "CPU" in asg_text and "Central Processing Unit" in asg_text
+    assert "RAM" in asg_text and "Random Access Memory" in asg_text
+    # Direct dlist item dict
+    item_text = extract_plain_text(dlist_asg["items"][0])
+    assert "CPU" in item_text and "Central Processing Unit" in item_text

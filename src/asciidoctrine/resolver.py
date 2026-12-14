@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import copy
 import os
-from typing import Any, cast
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol, cast
 
 from . import workspace
 from .attributes import resolve_attribute_map, substitute_attributes
@@ -19,6 +21,7 @@ from .nodes import (
     Docinfo,
     Document,
     IndexTerm,
+    InlineNode,
     Node,
     NodeTransformer,
     Ref,
@@ -26,7 +29,47 @@ from .nodes import (
     Text,
 )
 
-__all__ = ["ASGResolver", "clean_asg_for_tck", "resolve_to_ast"]
+__all__ = ["ASGResolver", "MacroHandler", "clean_asg_for_tck", "resolve_to_ast"]
+
+
+class MacroHandler(Protocol):
+    """
+    Protocol for custom block and inline macro expansion hooks in `ASGResolver`.
+
+    *Parameters:*
+
+    `node`:: The macro `Node` (`BlockNode` or `InlineNode`) with `name`, `attributes`, and `location`.
+    `resolver`:: The active `ASGResolver` instance providing `attributes`, `catalog`, and `warnings`.
+
+    *Returns:*
+
+    A replacement `Node`, a sequence of replacement `Node`s, or `None` to remove the macro.
+    """
+
+    def __call__(
+        self,
+        node: Node,
+        resolver: ASGResolver,
+    ) -> Node | Sequence[Node] | None: ...
+
+
+def _parse_inline_macro_attrs(raw: str) -> dict[str, Any]:
+    """Parse lightweight `key=val` / positional attribute string from an inline macro."""
+    attrs: dict[str, Any] = {}
+    if not raw.strip():
+        return attrs
+    positional = 1
+    for part in raw.split(","):
+        token = part.strip()
+        if not token:
+            continue
+        if "=" in token:
+            k, v = token.split("=", 1)
+            attrs[k.strip()] = v.strip().strip("\"'")
+        else:
+            attrs[str(positional)] = token.strip("\"'")
+            positional += 1
+    return attrs
 
 
 def _strip_locations(obj: Any) -> Any:
@@ -88,19 +131,49 @@ class ASGResolver(NodeTransformer):
 
     `catalog`:: Optional `WorkspaceCatalog` for multi-file workspace resolution. Defaults to a new empty catalog.
     `current_file_id`:: Relative file ID of the document being resolved (defaults to `"root"`).
+    `macro_handlers`:: Optional mapping of macro names to `MacroHandler` callables for expanding custom block and inline macros.
     """
 
     def __init__(
         self,
         catalog: workspace.WorkspaceCatalog | None = None,
         current_file_id: str = "root",
+        macro_handlers: Mapping[str, MacroHandler] | None = None,
     ) -> None:
         self.catalog = catalog if catalog is not None else workspace.WorkspaceCatalog()
         self.current_file_id: str = current_file_id
+        self.macro_handlers: dict[str, MacroHandler] = (
+            {k.lower(): v for k, v in macro_handlers.items()} if macro_handlers else {}
+        )
+        self._inline_macro_re: re.Pattern[str] | None = (
+            re.compile(
+                r"(?<!\\)\b("
+                + "|".join(re.escape(k) for k in self.macro_handlers)
+                + r"):([^:\[\]\s][^\[\]\s]*)\[([^\]]*)\]"
+            )
+            if self.macro_handlers
+            else None
+        )
         self.attributes: dict[str, Any] = {}
         self.resolved_attributes: dict[str, Any] = {}
         self.footnote_registry = FootnoteRegistry()
         self.warnings: list[dict[str, Any]] = []
+
+    def visit(self, node: Node, **kwargs: Any) -> Any:
+        """Dispatch to registered `macro_handlers` for macro nodes before standard visiting."""
+        if (
+            self.macro_handlers
+            and getattr(node, "is_macro", False)
+            and node.name.lower() in self.macro_handlers
+        ):
+            handler = self.macro_handlers[node.name.lower()]
+            result = handler(node, self)
+            if result is None:
+                return None
+            if isinstance(result, Node):
+                return result
+            return list(result)
+        return super().visit(node, **kwargs)
 
     @property
     def footnotes(self) -> list[dict[str, Any]]:
@@ -262,9 +335,39 @@ class ASGResolver(NodeTransformer):
 
         return node
 
-    def visit_text(self, node: Text, **kwargs: Any) -> Node:
+    def visit_text(self, node: Text, **kwargs: Any) -> Node | list[Node]:
         node.value = substitute_attributes(node.value, self.resolved_attributes)
-        return node
+        if self._inline_macro_re is None or ":" not in node.value:
+            return node
+
+        matches = list(self._inline_macro_re.finditer(node.value))
+        if not matches:
+            return node
+
+        out: list[Node] = []
+        pos = 0
+        for m in matches:
+            if m.start() > pos:
+                out.append(Text(node.value[pos : m.start()]))
+            macro_name = m.group(1).lower()
+            target = m.group(2)
+            attrs = _parse_inline_macro_attrs(m.group(3))
+            attrs["target"] = target
+            macro_node = InlineNode(attributes=attrs)
+            macro_node.name = macro_name
+            macro_node.type = "inline"
+            macro_node.location = node.location
+            macro_node.is_macro = True  # type: ignore[attr-defined]
+            res = self.macro_handlers[macro_name](macro_node, self)
+            if isinstance(res, Node):
+                out.append(res)
+            elif res is not None:
+                out.extend(res)
+            pos = m.end()
+
+        if pos < len(node.value):
+            out.append(Text(node.value[pos:]))
+        return out
 
     def visit_attributes(self, node: Attributes, **kwargs: Any) -> Node:
         for attr_info in node.attributes.values():
@@ -395,16 +498,20 @@ class ASGResolver(NodeTransformer):
         return self.generic_visit(node, **kwargs)
 
 
-def resolve_to_ast(doc: Document) -> Document:
+def resolve_to_ast(
+    doc: Document,
+    macro_handlers: Mapping[str, MacroHandler] | None = None,
+) -> Document:
     """
     Resolve semantic elements and attributes in-place on a `Document` AST.
 
     *Parameters:*
 
     `doc`:: Root `Document` AST node instance to resolve in-place.
+    `macro_handlers`:: Optional mapping of custom macro names to `MacroHandler` callables.
 
     *Returns:*
 
     The resolved `Document` AST instance.
     """
-    return ASGResolver().resolve_to_ast(doc)
+    return ASGResolver(macro_handlers=macro_handlers).resolve_to_ast(doc)

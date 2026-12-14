@@ -1530,3 +1530,43 @@ def test_resolve_include_locations_false_and_tck_adapter():
     parsed = json.loads(proc.stdout)
     assert parsed["name"] == "document"
     assert "location" not in parsed
+
+
+def test_task_4_1_macro_handlers_block_and_inline() -> None:
+    """ASGResolver(macro_handlers=...) expands custom block and inline macros (#185)."""
+    import asciidoctrine
+    from asciidoctrine import (
+        ExtensionBlock,
+        MacroHandler,
+        Node,
+        Paragraph,
+        Text,
+        parse_to_ast,
+    )
+
+    assert "MacroHandler" in asciidoctrine.__all__
+    assert MacroHandler is not None
+
+    def handle_widget(node: Node, resolver: ASGResolver) -> ExtensionBlock:
+        return ExtensionBlock(
+            kind="widget",
+            attributes={"target": node.attributes.get("target", "")},
+            blocks=[Paragraph([Text(f"Widget: {node.attributes.get('target')}")])],
+        )
+
+    def handle_badge(node: Node, resolver: ASGResolver) -> list[Node]:
+        return [Text(f"[{node.attributes.get('target')}]")]
+
+    doc = parse_to_ast("widget::hero[size=lg]\n\nStatus: badge:v2.0[color=green] ok.\n")
+    resolver = ASGResolver(
+        macro_handlers={"widget": handle_widget, "badge": handle_badge}
+    )
+    resolved = resolver.resolve_to_ast(doc)
+
+    assert isinstance(resolved.blocks[0], ExtensionBlock)
+    assert resolved.blocks[0].kind == "widget"
+    assert resolved.blocks[0].attributes["target"] == "hero"
+
+    para = resolved.blocks[1]
+    assert isinstance(para, Paragraph)
+    assert para.plain_text == "Status: [v2.0] ok."

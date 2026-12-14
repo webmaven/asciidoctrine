@@ -21,6 +21,7 @@ from .columns import parse_cols
 from .docinfo import resolve_docinfo
 from .errors import AsciiDocSyntaxError
 from .footnotes import FootnoteRegistry
+from .header import DocumentHeaderInfo, parse_header
 from .lark_parser import (
     clear_ast_cache,
     clear_parser_cache,
@@ -33,6 +34,7 @@ from .loader import FileProvider, FsLoader, MemoryLoader
 from .nodes import (
     Docinfo,
     Document,
+    ExtensionBlock,
     Node,
     NodeTransformer,
     NodeVisitor,
@@ -42,6 +44,7 @@ from .nodes import (
 )
 from .resolver import (
     ASGResolver,
+    MacroHandler,
     resolve_to_ast,
 )
 from .serializer import serialize_to_asciidoc
@@ -66,16 +69,20 @@ __all__ = [
     "Node",
     "Docinfo",
     "Document",
+    "DocumentHeaderInfo",
+    "ExtensionBlock",
     "Section",
     "Paragraph",
     "Text",
     "NodeVisitor",
     "NodeTransformer",
     "ASGResolver",
+    "MacroHandler",
     "resolve_to_ast",
     "resolve_docinfo",
     "FootnoteRegistry",
     "parse_cols",
+    "parse_header",
     "extract_plain_text",
     "get_document_title",
     "partition_table_rows",

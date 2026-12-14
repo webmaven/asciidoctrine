@@ -38,7 +38,21 @@ def extract_plain_text(node: Any) -> str:
     if isinstance(inlines, list) and inlines:
         return "".join(extract_plain_text(child) for child in inlines)
 
+    terms = node.get("terms")
     blocks = node.get("blocks")
+    if isinstance(terms, list) and terms:
+        term_parts = [extract_plain_text(t) for t in terms]
+        block_parts = (
+            [extract_plain_text(b) for b in blocks] if isinstance(blocks, list) else []
+        )
+        parts = [p for p in (*term_parts, *block_parts) if p]
+        return "\n".join(parts)
+
+    items = node.get("items")
+    if isinstance(items, list) and items:
+        parts = [extract_plain_text(item) for item in items]
+        return "\n".join(p for p in parts if p)
+
     if isinstance(blocks, list) and blocks:
         parts = [extract_plain_text(b) for b in blocks]
         return "\n".join(p for p in parts if p)

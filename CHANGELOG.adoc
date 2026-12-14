@@ -28,6 +28,12 @@
   - Streamlined `?block`, `blank_line`, `?block_metadata`, `table_cell`, and `?basic_block` in `grammar.lark`, and consolidated repeated inline span element subsets into `_span_common_inline`.
   * Updated Lark parser caching and routing in `lark_parser.py` by extending `get_inline_parser` with `extra_authority_schemes` and `extra_opaque_schemes` (keying `_INLINE_PARSERS` on scheme tuples) while eagerly validating custom URI schemes in `get_document_parser`.
 * **Deep-Module Refactoring (Phase 2, Tasks 2.0–2.7) & Spec Enhancements (Issues pass:[#174], pass:[#175], pass:[#176], pass:[#180], pass:[#181]):**
+* **P1 Contracts (Issue pass:[#185]):**
+  * Added `Listing.code_line` returning the exact 1-based line number of the first content line in a listing block (including callout-bearing listings).
+  * Added canonical `ExtensionBlock(kind, blocks, inlines, attributes)` (`name == "extension"`, `"kind"` serialized in `to_dict()`) and removed custom `name=` overrides from `Open`, `Listing`, `Sidebar`, `Section`, `Admonition`, and `Example`.
+  * Added `MacroHandler` protocol and `ASGResolver(..., macro_handlers=...)` / `resolve_to_ast(..., macro_handlers=...)` for expanding custom block and inline macros during semantic resolution.
+  * Added fast header-only scanner `parse_header(source) -> DocumentHeaderInfo` (`title`, `attributes`, `has_content_body`) without running two-pass body Earley parsing.
+  * Extended `extract_plain_text()` in `asg_helpers.py` to extract `terms` + `blocks` and `items` from `DescriptionList` / `dlist` ASG dictionaries.
 * **P0 Remediation (Issue pass:[#184]):**
   * Fixed `bin/tck-adapter.py` to call `ASGResolver()` without passing `Document` as `catalog`, moved `clean_asg_for_tck()` into `asciidoctrine.resolver`, added `ASGResolver.resolve(..., include_locations=True)`, and included `bin/tck-adapter.py` in `mypy` checks.
   * Added explicit `__all__` in `asciidoctrine.nodes`, raised `requires-python` to `>=3.11` (dropping EOL Python 3.10), and removed unused `asciidoctest`/`asciidocstring` pins from `[project.optional-dependencies].test`.

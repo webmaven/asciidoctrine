@@ -293,6 +293,7 @@ class Node:
         # Handle simple attributes
         for attr in [
             "variant",
+            "kind",
             "form",
             "delimiter",
             "level",
@@ -879,10 +880,9 @@ class Section(BlockNode):
         absolute_level: int | None = None,
         strict: bool = False,
         attributes: dict[str, Any] | None = None,
-        name: str | None = None,
     ):
         super().__init__(attributes=attributes)
-        self.name = name if name is not None else "section"
+        self.name = "section"
         self.type = "block"
         self.level = level
         self.title = title
@@ -1732,14 +1732,29 @@ class Listing(VerbatimBlockMixin, BlockNode):
         inlines: Sequence[Node] | None = None,
         attributes: dict[str, Any] | None = None,
         delimiter: str = "----",
-        name: str | None = None,
     ):
         super().__init__(attributes=attributes)
-        self.name = name if name is not None else "listing"
+        self.name = "listing"
         self.type = "block"
         self.form = "delimited"
         self.delimiter = delimiter
         self.inlines: list[Node] = list(inlines) if inlines else []
+
+    @property
+    def code_line(self) -> int:
+        """
+        Return the exact 1-based line number of the first content line in the listing.
+
+        Uses the location of the first inline content node when available, falling back
+        to the listing block's own start line (plus 1 for delimited blocks) or ``1``.
+        """
+        for inline in self.inlines:
+            if inline.location and isinstance(inline.location[0].get("line"), int):
+                return int(inline.location[0]["line"])
+        if self.location and isinstance(self.location[0].get("line"), int):
+            base = int(self.location[0]["line"])
+            return base + 1 if self.form == "delimited" else base
+        return 1
 
     def append(self, child: Node) -> None:
         self.inlines.append(child)
@@ -1900,10 +1915,9 @@ class Example(BlockNode):
         blocks: Sequence[Node] | None = None,
         delimiter: str = "====",
         attributes: dict[str, Any] | None = None,
-        name: str | None = None,
     ):
         super().__init__(attributes=attributes)
-        self.name = name if name is not None else "example"
+        self.name = "example"
         self.type = "block"
         self.form = "delimited"
         self.delimiter = delimiter
@@ -1965,10 +1979,9 @@ class Admonition(BlockNode):
         blocks: Sequence[Node] | None = None,
         delimiter: str | None = "====",
         attributes: dict[str, Any] | None = None,
-        name: str | None = None,
     ):
         super().__init__(attributes=attributes)
-        self.name = name if name is not None else "admonition"
+        self.name = "admonition"
         self.type = "block"
         self.variant = variant
         self.form = "delimited" if delimiter else "paragraph"
@@ -1987,10 +2000,9 @@ class Sidebar(BlockNode):
         blocks: Sequence[Node] | None = None,
         delimiter: str | None = "****",
         attributes: dict[str, Any] | None = None,
-        name: str | None = None,
     ):
         super().__init__(attributes=attributes)
-        self.name = name if name is not None else "sidebar"
+        self.name = "sidebar"
         self.type = "block"
         self.form = "delimited" if delimiter else "paragraph"
         self.delimiter = delimiter
@@ -2032,14 +2044,50 @@ class Open(BlockNode):
         blocks: Sequence[Node] | None = None,
         delimiter: str = "--",
         attributes: dict[str, Any] | None = None,
-        name: str | None = None,
     ):
         super().__init__(attributes=attributes)
-        self.name = name if name is not None else "open"
+        self.name = "open"
         self.type = "block"
         self.form = "delimited"
         self.delimiter = delimiter
         self.blocks: list[Node] = list(blocks) if blocks else []
+
+
+class ExtensionBlock(BlockNode):
+    """
+    A canonical block node for domain-specific plugin and macro extensions.
+
+    Keeps `node.name == "extension"` while carrying a semantic `kind` identifier
+    (serialized as `"kind"` in `to_dict()`), so `NodeVisitor` dispatch remains intact
+    and downstream renderers can route on `kind`.
+
+    *Attributes:*
+
+    `kind`:: Semantic extension block kind identifier (e.g., `"api_class"`, `"widget"`).
+    `blocks`:: Child block nodes contained inside the extension block.
+    `inlines`:: Child inline nodes associated with the extension block.
+    `attributes`:: Optional metadata attributes mapping.
+    """
+
+    def get_child_collections(self) -> dict[str, list[Node]]:
+        return {"blocks": self.blocks, "inlines": self.inlines}
+
+    def __init__(
+        self,
+        kind: str,
+        blocks: Sequence[Node] | None = None,
+        inlines: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+        title: Title | Sequence[Node] | str | None = None,
+    ):
+        super().__init__(attributes=attributes)
+        self.name = "extension"
+        self.type = "block"
+        self.kind = kind
+        self.blocks: list[Node] = list(blocks) if blocks else []
+        self.inlines: list[Node] = list(inlines) if inlines else []
+        if title is not None:
+            self.title = title
 
 
 class Table(BlockNode):
@@ -2450,6 +2498,7 @@ __all__ = [
     "Docinfo",
     "Document",
     "Example",
+    "ExtensionBlock",
     "Header",
     "Image",
     "Include",

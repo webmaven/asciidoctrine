@@ -576,6 +576,9 @@ class BlockTransformer(BaseTransformer):
             else:
                 merged.append(node)
 
+        if merged and content_token:
+            self._set_location_from_children(merged[0], [content_token])
+
         return merged
 
     @v_args(meta=True)
