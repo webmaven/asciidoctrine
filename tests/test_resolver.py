@@ -1497,3 +1497,36 @@ def test_task_2_5_extracted_modules_warnings_and_table_alignment(tmp_path) -> No
     asg = ASGResolver().resolve(d_doc)
     assert d_doc.docinfo is None
     assert asg["docinfo"]["head_content"] == "<meta/>"
+
+
+def test_resolve_include_locations_false_and_tck_adapter():
+    """Verify ASGResolver.resolve(..., include_locations=False) and bin/tck-adapter.py."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from asciidoctrine import parse_to_ast
+    from asciidoctrine.resolver import clean_asg_for_tck
+
+    doc = parse_to_ast("Hello *world*.\n")
+    asg_no_loc = ASGResolver().resolve(doc, include_locations=False)
+    assert "location" not in asg_no_loc
+    assert "location" not in asg_no_loc["blocks"][0]
+
+    cleaned = clean_asg_for_tck(asg_no_loc, include_locations=False)
+    assert cleaned["name"] == "document"
+    assert "location" not in cleaned
+
+    adapter = Path(__file__).resolve().parent.parent / "bin" / "tck-adapter.py"
+    proc = subprocess.run(
+        [sys.executable, str(adapter)],
+        input=json.dumps({"contents": "Hello *world*.", "type": "block"}),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"tck-adapter.py failed: {proc.stderr}"
+    parsed = json.loads(proc.stdout)
+    assert parsed["name"] == "document"
+    assert "location" not in parsed

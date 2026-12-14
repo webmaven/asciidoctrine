@@ -10,7 +10,7 @@ authors = [
 ]
 description = "A high-performance, pure-Python AsciiDoc parser based on Lark."
 readme = { file = "README.adoc", content-type = "text/plain" }
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: Apache Software License",
@@ -32,7 +32,7 @@ dependencies = [
 "PyPI" = "https://pypi.org/project/asciidoctrine/"
 
 [project.optional-dependencies]
-test = ["pytest>=9.1,<9.2", "ruff", "mypy", "docutils", "types-docutils", "sphinx", "pytest-pyodide", "playwright", "pytest-cov", "pytest-xdist", "pytest-benchmark>=4.0.0", "asciidoctest>=0.2.0a2; python_version >= '3.14'", "asciidocstring>=0.1.0a6; python_version >= '3.14'"]
+test = ["pytest>=9.1,<9.2", "ruff", "mypy", "docutils", "types-docutils", "sphinx", "pytest-pyodide", "playwright", "pytest-cov", "pytest-xdist", "pytest-benchmark>=4.0.0"]
 docs = ["sphinx", "sphinx-rtd-theme", "sphinx-asciidoctrine>=0.1.0a2", "sphinx-autodoc2"]
 bench = ["pytest-benchmark>=4.0.0", "py-spy>=0.3.14", "snakeviz>=2.2.0", "memray>=1.13.0; sys_platform != 'win32'"]
 
@@ -51,7 +51,7 @@ features = ["test", "docs"]
 test = "pytest {args}"
 lint = "ruff check {args:.}"
 format = "ruff format {args:.}"
-typecheck = "mypy src/asciidoctrine {args}"
+typecheck = "mypy src/asciidoctrine bin/tck-adapter.py {args}"
 docs-build = "sphinx-build -a -E -b html docs docs/_build/html {args}"
 docs-serve = "python -m http.server --directory docs/_build/html 8000"
 
@@ -70,7 +70,7 @@ markers = [
 
 [tool.ruff]
 line-length = 88
-target-version = "py310"
+target-version = "py311"
 exclude = ["vendor", "venv", ".git"]
 
 [tool.ruff.lint]

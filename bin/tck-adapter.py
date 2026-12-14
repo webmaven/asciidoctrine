@@ -4,15 +4,18 @@ TCK Adapter for AsciiDoctrine.
 Converts AsciiDoc source to TCK-compliant ASG JSON.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import sys
+from typing import Any
 
 from asciidoctrine import parse_to_ast
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.resolver import ASGResolver, clean_asg_for_tck
 
 
-def main():
+def main() -> None:
     try:
         # Read from stdin
         input_data = sys.stdin.read()
@@ -20,8 +23,8 @@ def main():
             return
 
         payload = json.loads(input_data)
-        contents = payload.get("contents", "")
-        parse_type = payload.get("type", "block")
+        contents: str = payload.get("contents", "")
+        parse_type: str = payload.get("type", "block")
 
         # Check if we should include locations (default: False for TCK comparison)
         include_locations = (
@@ -36,37 +39,21 @@ def main():
         ast = parse_to_ast(contents)
 
         # Transform AST to ASG
-        resolver = ASGResolver(ast)
-        asg = resolver.resolve(ast)
+        resolver = ASGResolver()
+        asg = resolver.resolve(ast, include_locations=include_locations)
 
-        def clean_asg_for_tck(obj):
-            if isinstance(obj, dict):
-                res = {}
-                for k, v in obj.items():
-                    if k == "location" and not include_locations:
-                        continue
-                    if k == "index":
-                        continue
-                    res[k] = clean_asg_for_tck(v)
-
-                # TCK prefers omitting empty child collections in some contexts
-                for key in ["blocks", "inlines", "items"]:
-                    if key in res and not res[key]:
-                        del res[key]
-                return res
-            elif isinstance(obj, list):
-                return [clean_asg_for_tck(i) for i in obj]
-            return obj
-
+        output: Any
         if parse_type == "inline":
             # For inline type, TCK expects a list of inlines.
             if asg.get("blocks") and asg["blocks"][0].get("name") == "paragraph":
-                output = clean_asg_for_tck(asg["blocks"][0]["inlines"])
+                output = clean_asg_for_tck(
+                    asg["blocks"][0]["inlines"], include_locations=include_locations
+                )
             else:
                 output = []
         else:
             # Block type
-            output = clean_asg_for_tck(asg)
+            output = clean_asg_for_tck(asg, include_locations=include_locations)
 
         result_json = json.dumps(output)
 

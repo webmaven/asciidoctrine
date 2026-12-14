@@ -26,7 +26,53 @@ from .nodes import (
     Text,
 )
 
-__all__ = ["ASGResolver", "resolve_to_ast"]
+__all__ = ["ASGResolver", "clean_asg_for_tck", "resolve_to_ast"]
+
+
+def _strip_locations(obj: Any) -> Any:
+    """Recursively remove ``location`` keys from an ASG structure."""
+    if isinstance(obj, dict):
+        return {k: _strip_locations(v) for k, v in obj.items() if k != "location"}
+    if isinstance(obj, list):
+        return [_strip_locations(item) for item in obj]
+    return obj
+
+
+def clean_asg_for_tck(obj: Any, *, include_locations: bool = False) -> Any:
+    """
+    Canonicalize an ASG dictionary or list for AsciiDoc TCK comparison.
+
+    Strips ``index`` keys, omits ``location`` keys unless ``include_locations``
+    is ``True``, and omits empty child collections (``blocks``, ``inlines``,
+    ``items``).
+
+    *Parameters:*
+
+    `obj`:: ASG dictionary, list, or scalar value to canonicalize.
+    `include_locations`:: When ``True``, preserve ``location`` metadata.
+
+    *Returns:*
+
+    A TCK-canonicalized copy of `obj`.
+    """
+    if isinstance(obj, dict):
+        res: dict[str, Any] = {}
+        for k, v in obj.items():
+            if k == "location" and not include_locations:
+                continue
+            if k == "index":
+                continue
+            res[k] = clean_asg_for_tck(v, include_locations=include_locations)
+
+        for key in ("blocks", "inlines", "items"):
+            if key in res and not res[key]:
+                del res[key]
+        return res
+    if isinstance(obj, list):
+        return [
+            clean_asg_for_tck(item, include_locations=include_locations) for item in obj
+        ]
+    return obj
 
 
 class ASGResolver(NodeTransformer):
@@ -61,7 +107,7 @@ class ASGResolver(NodeTransformer):
         """Return collected footnote dictionaries from the active resolution pass."""
         return self.footnote_registry.footnotes
 
-    def resolve(self, node: Node) -> dict[str, Any]:
+    def resolve(self, node: Node, *, include_locations: bool = True) -> dict[str, Any]:
         """
         Convert an AST node tree to a resolved ASG dictionary without mutating `node`.
 
@@ -71,6 +117,8 @@ class ASGResolver(NodeTransformer):
         *Parameters:*
 
         `node`:: Root AST node (typically a `Document`) to resolve.
+        `include_locations`:: When ``False``, recursively strip ``location`` keys
+            from the returned ASG dictionary.
 
         *Returns:*
 
@@ -82,12 +130,15 @@ class ASGResolver(NodeTransformer):
             asg = resolved_doc.to_dict()
             if asg.get("name") == "document" and "attributes" in asg:
                 asg["attributes"] = self.resolved_attributes
-            return asg
+        else:
+            self.footnote_registry.reset()
+            self.warnings = []
+            self.visit(copied_node)
+            asg = copied_node.to_dict()
 
-        self.footnote_registry.reset()
-        self.warnings = []
-        self.visit(copied_node)
-        return copied_node.to_dict()
+        if not include_locations:
+            return cast(dict[str, Any], _strip_locations(asg))
+        return asg
 
     def resolve_to_ast(self, doc: Document) -> Document:
         """

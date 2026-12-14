@@ -36,7 +36,7 @@ jobs:
       run: ruff check .
 
     - name: Type check (mypy)
-      run: mypy src/asciidoctrine
+      run: mypy src/asciidoctrine bin/tck-adapter.py
 
   test-windows:
     # Guards the Windows contributor path. Development has historically been
@@ -84,7 +84,7 @@ jobs:
       run: ruff check .
 
     - name: Type check (mypy)
-      run: mypy src/asciidoctrine
+      run: mypy src/asciidoctrine bin/tck-adapter.py
 
     - name: Run core tests
       # Round-trip and encoding-sensitive tests are the ones at risk on Windows.
@@ -126,7 +126,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
     - uses: actions/checkout@v4
       with:
