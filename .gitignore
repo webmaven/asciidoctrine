@@ -86,6 +86,7 @@ debug_*.py
 
 # Local Agent Configurations
 .agents/
+.trail/
 
 # Test temporary fixtures
 temp_fixtures*
