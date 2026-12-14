@@ -1,13 +1,13 @@
-# Refactoring Prioritization, Deep Module Extraction, Cross-Repo DX & AST Cache Invalidation Plan
+# Refactoring Prioritization, Deep Module Extraction, Ecosystem Seam Remediation & ASTCache Plan
 
-> **For agentic workers:** Execute tasks sequentially under strict Red/Green TDD. After each task diff, dispatch an independent context-free reviewer subagent; resolve all findings before committing. Pause for Owner evaluation at **PAUSE #1–#4**.
+> **For agentic workers:** Execute tasks sequentially under strict Red/Green TDD. After each task diff, dispatch an independent context-free reviewer subagent; resolve all findings before committing. Pause for Owner evaluation at **PAUSE #1–#6**.
 
-**Goal:** Refactor `asciidoctrine` toward Ousterhout-style deep modules with strong locality while taking advantage of pre-1.0 alpha freedom to eliminate all backward-compatibility shims, pass-through facades, aliases, and duck-typed fallbacks; fix active downstream bugs and `xfail` tripwires across the five sibling/dependent packages (`golem`, `asciidoctype`, `asciidoctest`, `asciidocstring`, `sphinx-asciidoctrine`) on coordinated `refactor/asciidoctrine-next` branches; deliver Issue #140 Option A (`MemoryASTCache` + invalidation + `parse_to_asg()`); and prove both correctness and end-to-end performance across **Gates I–V**.
+**Goal:** Refactor `asciidoctrine` and its six sibling repositories (`asciimath2mathml`, `asciidocstring`, `asciidoctest`, `asciidoctype`, `sphinx-asciidoctrine`, `golem`) toward Ousterhout-style deep modules with strong locality and strict cross-repo contracts; eliminate all pre-1.0 backward-compatibility shims, cross-repo monkeypatches, pass-through facades, and typing blind spots; achieve 100% renderer neutrality in `asciidoctrine` and `asciidocstring` by consolidating Docutils/Sphinx/reST rendering into `sphinx-asciidoctrine`; modularize `asciidoctrine`'s two-pass grammar; deliver an instantiable/subclassable `ASTCache` (`MemoryASTCache` + preset factories + `parse_to_asg()`); and prove both correctness and end-to-end performance across **Gates I–VIII**.
 
-**Architecture (Actual Compilation Pipeline):**
-`raw source` -> `Preprocessor` (`preprocessor.py`: includes, conditionals, outer verbatim shielding, `line_map`) -> Pass-1 Block Earley Parser (`grammar.lark` + `earley_optimizer.py`) -> `AsciiDocTransformer` + Pass-2 Inline Earley Parser (`transformers/`) -> post-parse list-continuation resolution + strict/permissive syntax auditors (`auditor.py`) -> syntax-level AST (`nodes.py`) -> `ASGResolver` / `WorkspaceCatalog` / `WorkspaceBuilder` (`resolver.py`, `workspace.py`, `docinfo.py`, `footnotes.py`) -> `AsciiDocSerializerVisitor` (`serializer.py` + `serializer_metadata.py`) / `DocutilsRenderer` (`docutils_backend.py` + `sphinx_ext.py`).
+**Architecture (Target Post-Remediation Pipeline):**
+`raw source` -> `Preprocessor` (`preprocessor.py`: includes, conditionals, outer verbatim shielding, `line_map`) -> Pass-1 Block Earley Parser (`grammars/{blocks,shared,pass1_bindings}.lark` + `earley_optimizer.py`) -> `AsciiDocTransformer` + Pass-2 Inline Earley Parser (`grammars/{inlines,shared}.lark` + `transformers/`) -> post-parse list-continuation resolution + strict/permissive syntax auditors (`auditor.py`) -> format-neutral syntax AST (`nodes.py`, optionally cached via explicit `ASTCache`) -> `ASGResolver` / `WorkspaceCatalog` / `WorkspaceBuilder` (`resolver.py`, `workspace.py`, `docinfo.py`, `footnotes.py`) -> `AsciiDocSerializerVisitor` (`serializer.py` + `serializer_metadata.py`) | downstream renderers (`asciidoctype` for HTML5/XHTML + MathML; `sphinx-asciidoctrine` owning `DocutilsRenderer`, `sphinx_ext`, and `ReSTSerializerVisitor`).
 
-**Tech Stack:** Python 3.10+ (CI matrix 3.10–3.14), Lark 1.3.1 (Earley), platformdirs, pytest, pytest-cov, mypy (`--strict`), ruff, docutils/sphinx (`sphinx-autodoc2` + `sphinx-asciidoctrine`).
+**Tech Stack:** Python 3.11+ (CI matrix 3.11–3.14 across the ecosystem, dropping EOL Python 3.10; `golem` >=3.12), Lark `>=1.3.1,<1.4` (Earley), platformdirs, pytest, pytest-cov, mypy (`--strict`, zero `ignore_missing_imports` on siblings), ruff (`target-version = "py311"`), docutils/sphinx (`sphinx-autodoc2` + `sphinx-asciidoctrine`).
 
 ---
 
@@ -15,28 +15,33 @@
 
 1. **Line Endings (Critical Correctness Constraint):**
    - `.gitattributes` pins all text files to Unix LF (`\n`), and CI (`test-windows`) fails immediately if any tracked text file has CRLF (`w/crlf`). Every edited or created file **must** use `\n` line endings.
-2. **Cross-Platform Tooling:**
+2. **Cross-Platform Tooling & Python `>=3.11` Ecosystem Floor:**
+   - **Python Floor:** Python 3.10 has reached End-of-Life. Standardize `requires-python = ">=3.11"`, `ruff` `target-version = "py311"`, PyPI classifiers, and CI test matrices (`3.11`–`3.14`) across all six library/extension repos (`asciidoctrine`, `asciimath2mathml`, `asciidocstring`, `asciidoctest`, `asciidoctype`, `sphinx-asciidoctrine`), while `golem` retains `requires-python = ">=3.12"`. Stdlib `tomllib`, `typing.Self`, `StrEnum`, and `ExceptionGroup` are unconditionally available ecosystem-wide.
    - POSIX venv interpreter: `venv/bin/python3`.
    - Windows venv interpreter: `venv\Scripts\python.exe` (or `.\bin\dev.ps1 test|lint|verify|doctest|tck`). Commands below use `$PY -m ...` shorthand.
-3. **Zero-Shim Alpha API Policy (Resolved 2026-12-08):**
-   - All AsciiDoc\* packages and Golem are pre-1.0 alphas with **no** backward-compatibility guarantees yet.
-   - **Remove** all backward-compatibility shims, pass-through facades (`loads()`, `dumps()`), duplicate aliases (`TableCell.align`, `Listing.listing_title`, `Literal.literal_title`, `quote_author`, `quote_title`, `absolute_level` attr, unreachable `visit_*` aliases), duck-typed non-`Node` fallbacks, and submodule re-export shims (`AsciiDocSyntaxError` in `lark_parser.py`, `WorkspaceCatalog`/`WorkspaceBuilder` in `resolver.py`, cache wrappers in `lark_parser.py`).
+3. **Zero-Shim Alpha API Policy (Resolved 2026-12-08, Extended 2026-12-13):**
+   - All seven ecosystem packages (`asciidoctrine`, `asciimath2mathml`, `asciidocstring`, `asciidoctest`, `asciidoctype`, `sphinx-asciidoctrine`, `golem`) are pre-1.0 alphas/betas with **no** backward-compatibility guarantees yet.
+   - **Remove** all backward-compatibility shims, pass-through facades (`loads()`, `dumps()`, 3-tier `extract_plain_text`/`get_document_title`/`partition_table_rows` re-exports), duplicate aliases, duck-typed non-`Node` fallbacks, dual `dict`/`Node` branches in `golem`, multi-key template probing in `asciidoctype`, cross-repo runtime monkeypatches, and process-global `use_cache: bool` / `clear_ast_cache()` singletons.
+   - **Relocate without shims:** Move `docutils_backend.py` + `sphinx_ext.py` (from `asciidoctrine`) and `ReSTSerializerVisitor` / `.to_rest()` (from `asciidocstring`) outright into `sphinx-asciidoctrine` so both `asciidoctrine` and `asciidocstring` are 100% output-renderer neutral.
    - **Preserve** AsciiDoc markup `--` legacy open-block `DeprecationWarning` behavior in both strict and permissive modes (per `AGENTS.md` Learning #10 — this is real-world AsciiDoc document markup, not a Python API shim).
-   - **Coordinate** complementary updates across all five local dependents (`asciidocstring`, `asciidoctest`, `asciidoctype`, `sphinx-asciidoctrine`, `golem`) on `refactor/asciidoctrine-next` branches in Gate IV & Gate V.
+   - **Coordinate** complementary updates across all six sibling repos (`asciimath2mathml`, `asciidocstring`, `asciidoctest`, `asciidoctype`, `sphinx-asciidoctrine`, `golem`) on `refactor/asciidoctrine-next` branches across Gates IV–VIII.
 4. **Coverage Gate (`>= 95%` Per Target Module):**
-   - After Phase 0 prunes dead residue and fixes pre-existing bugs, no Phase 2 structural refactor may touch a module below **95% statement coverage** until Phase 1 brings that module to `>= 95%`.
+   - After Phase 0 prunes dead residue and fixes pre-existing bugs, no structural refactor may touch a module below **95% statement coverage** without keeping/bringing that module to `>= 95%`.
 5. **AsciiDoc Docstrings & Sphinx `autodoc2`:**
    - Every public module, class, method, and function touched or introduced uses pure AsciiDoc docstrings (`*Parameters:*`, `*Attributes:*`, `*Returns:*`, `*Notes:*`, `*Example:*` with `` `name`:: description ``).
-   - Install `.[test,docs]` in Pre-Phase-0 so `$PY -m sphinx -W -b html docs/ docs/_build/html` regenerates `docs/apidocs/` and validates docstrings at every structural task.
+   - Install `.[test,docs]` (with editable `-e ../sphinx-asciidoctrine` once `DocutilsRenderer` relocates in Phase 5) so `$PY -m sphinx -W -b html docs/ docs/_build/html` regenerates `docs/apidocs/` and validates docstrings at every structural gate.
    - Configure `autodoc2_skip_module_regexes = [r"^asciidoctrine\.transformers\..*"]` in `docs/conf.py` so internal CST rule callbacks do not pollute public API reference pages, while still normalizing legacy `transformers/*.py` docstrings for Python 3.14 `asciidocstring` CI.
 6. **Linters, Typing & Benchmarks:**
-   - Every task must pass `$PY -m ruff format --check .`, `$PY -m ruff check .`, and `$PY -m mypy src/asciidoctrine` with 0 errors.
-   - Run `bin/bench.py --quick --compare` immediately after hot-path refactors (Task 2.1 `earley_optimizer.py` and Task 2.4 `inline_transformer.py`), and full comparisons at Gates II, III, IV, V, and Phase 4.
-7. **Verification Chain (Gates I–V) & Owner Evaluation Pauses:**
+   - Every task must pass `$PY -m ruff format --check .`, `$PY -m ruff check .`, and `$PY -m mypy` with 0 errors (and zero `ignore_missing_imports` hiding sibling package drift after Phase 3).
+   - Run `bin/bench.py --tier quick --compare` immediately after hot-path or grammar refactors, and full comparisons at Gates II, III, IV, VI, VII, VIII, and Phase 7.
+7. **Verification Chain (Gates I–VIII) & Owner Evaluation Pauses:**
    - **Gate I & II (Pre-Phase-0 -> PAUSE #1):** Stabilize Golem's `apidoc` Griffe `max_depth`/loader runaway on `reconstruction-plan` with PyPI `asciidoctrine==0.2.0a8`; measure `0.2.0a8` baseline; swap in `be1163f` (post-PR #139) for Gate I smoke test + Gate II Golem benchmark comparison; capture `asciidoctrine` `be1163f` baseline; pause for Owner evaluation and merging `reconstruction-plan` -> `main` in Golem.
    - **Phase 0 & Phase 1 -> PAUSE #2:** Report Phase 0 benchmark comparison and Phase 1 `>= 95%` per-module coverage table before Phase 2 structural splits.
-   - **Gate III & IV (Post-Phase-2 -> PAUSE #3):** Run `asciidoctrine` Gate III benchmark, update all 5 dependents on `refactor/asciidoctrine-next` branches, run every dependent's test suite + Gate IV Golem smoke test & re-benchmark; pause for Owner evaluation before Phase 3.
-   - **Gate V (Post-Phase-3 -> PAUSE #4):** Implement `cache.py` (`MemoryASTCache`, 256 KB, `invalidate_ast`, `invalidate_ast_by_path`, `parse_to_asg`), wire caching/invalidation into Golem & `asciidocstring`, run cold + warm/incremental benchmarks & invalidation smoke tests across `asciidoctrine` and `golem`; pause for Owner evaluation before Phase 4 final conformance sweep.
+   - **Gate III & IV (Post-Phase-2 -> PAUSE #3):** Run `asciidoctrine` Gate III benchmark, update all 5 dependents on `refactor/asciidoctrine-next` branches, run every dependent's test suite + Gate IV Golem smoke test & re-benchmark; pause for Owner evaluation.
+   - **Gate V (Post-Phase-3 / Remediation P0):** Branch `asciimath2mathml` onto `refactor/asciidoctrine-next`; land live bug fixes (`bin/tck-adapter.py`, `_asg_cache` include invalidation, broken `BuildEngine.check()` hook call sites), `py.typed`, Python `>=3.11` floor alignment, exception-narrowing, and packaging hygiene across all 7 repos; verify 7-repo `pytest` + `ruff` + unmasked strict `mypy` + Node.js TCK + Sphinx `-W` + Golem clean build smoke gate.
+   - **Gate VI (Post-Phase-4 / Remediation P1 -> PAUSE #4):** Ship high-leverage upstream contracts & extension hooks (`Listing.code_line`, `parse_header`, `ExtensionBlock`, `ASGResolver(macro_handlers=...)`, `SECTION_ALIASES`, `ExecutableBlock` + `fast_check` + `language_runners` + `context_factory`, callout-safe `highlight_code` + `render_math` + `@trusted_markup` + layered `search_paths` + `view_providers`), overhaul `GolemSpecs` (`remove on_pre_parse`, parameterize `on_ast_created` & `on_post_render`, add `golem_template_dirs`, `golem_static_dirs`, `golem_watch_dirs`, `golem_external_inputs`), and delete downstream monkeypatches/workarounds; run `asciidoctrine` + `golem` benchmarks and 7-repo test suites; pause for Owner evaluation.
+   - **Gate VII (Post-Phase-5 / Remediation P2 -> PAUSE #5):** Relocate `docutils_backend.py` + `sphinx_ext.py` + `ReSTSerializerVisitor` into `sphinx-asciidoctrine` (with `asciidoc-ast-parsed` / `asciidoc-asg-resolved` Sphinx events & `asciidoc_macro_handlers`), normalize `Node`-only Golem (with shared `WorkspaceCatalog` + `on_workspace_indexed`, `golem_discover_virtual_pages`, `on_navigation_built`, and `on_check_document`) & `[xhtml, html5]` `asciidoctype` templates, and split `grammar.lark` into modular `.lark` sources + `lark>=1.3.1,<1.4` canary; run Earley `ChartBounds`, `bin/bench.py`, Sphinx `-W`, TCK, and `bench_golem.py`; pause for Owner evaluation.
+   - **Gate VIII (Post-Phase-6 / `ASTCache` -> PAUSE #6):** Ship `ASTCache` + `MemoryASTCache` (with preset factories `.for_snippets()`, `.for_batch_build()`, `.for_watch_mode()` and `FileProvider.fingerprint`) + `parse_to_asg()`; wire selectively into `asciidocstring`, `sphinx-asciidoctrine`, `golem/views.py`, `bin/tck-adapter.py`, and `asciidoctype`; run cold/warm cache & Golem benchmarks; pause for Owner evaluation before Phase 7 final conformance sweep.
 
 ---
 
@@ -47,16 +52,16 @@
 | Module | Actual Lines | Stmts | Baseline Cov | Assessment & Action |
 | :--- | ---: | ---: | ---: | :--- |
 | `src/asciidoctrine/lark_parser.py` | **2,981** | 1,610 | **87%** | **P0 God module + God functions** (`_optimize_earley_parser` 511L, `AsciiDocTransformer` 886L, `attributed_block` 269L, `_parse_raw_inline_token` 134L, `_parse_to_ast_impl` 152L, `ASTSyntaxAuditor` 199L) |
-| `src/asciidoctrine/nodes.py` | **2,084** | 866 | 98% | Cohesive AST/ASG model; Task 2.0 adds universal `attributes=`/`name=` (#136), `.plain_text`, `.title_text`, `.roles`/`.options`, `__repr__` (#99), and renames `TableCell.align` -> `halign` |
+| `src/asciidoctrine/nodes.py` | **2,084** | 866 | 98% | Cohesive AST/ASG model; Task 2.0 adds universal `attributes=` (#136), `.plain_text`, `.title_text`, `.roles`/`.options`, `__repr__` (#99), and `TableCell.halign`; Task 4.1 replaces custom container `name=` overrides with canonical `ExtensionBlock` + `Listing.code_line` |
 | `src/asciidoctrine/serializer.py` | **1,479** | 730 | **83%** | **P1 God visitor + God method** (`write_block_metadata` 204L, 4 round-trip bugs, 7 dead `visit_*` aliases, 35L duck-typed `IndexTerm` fallback); extract stateless `serializer_metadata.py` |
 | `src/asciidoctrine/transformers/block_transformer.py` | **1,216** | 737 | **91%** | **P0 God mixin** (multi-line/verbatim `indented_literal` bug, Issue #141, duplicated list/table grid machinery, 5 dead CST methods) |
-| `src/asciidoctrine/docutils_backend.py` | **922** | 543 | 97% | **P1 God renderer** (duplicate footnote state with forward-ref bug, private `ASGResolver._resolve_docinfo_files` call, inline `sphinx.addnodes`); extract `sphinx_ext.py`, reuse `FootnoteRegistry` & `resolve_docinfo` -> ~580L |
+| `src/asciidoctrine/docutils_backend.py` | **922** | 543 | 97% | **P1 God renderer -> Relocate in Phase 5:** extract `sphinx_ext.py`, reuse `FootnoteRegistry` & `resolve_docinfo` in Task 2.7, then relocate both outright into `sphinx-asciidoctrine` in Task 5.1 |
 | `src/asciidoctrine/transformers/inline_transformer.py` | **907** | 514 | 97% | **P0 God method** (`text_content` **309L** index-mutating loop -> `collections.deque` worklist preserving nested unescaping) |
 | `src/asciidoctrine/preprocessor.py` | **861** | 483 | 99% | **P2 Deferred (untouched in this branch)** |
-| `src/asciidoctrine/resolver.py` | **787** | 381 | 95% | **P0 Mixed concerns** -> split `docinfo.py`, `footnotes.py`, `workspace.py`; clean `ASGResolver(catalog, current_file_id)`, fix pre-`deepcopy` mutation, add warning coords & table alignment propagation |
-| `src/asciidoctrine/loader.py` | **297** | 128 | 96% | Cohesive `FileProvider` hierarchy (retain) |
+| `src/asciidoctrine/resolver.py` | **787** | 381 | 95% | **P0 Mixed concerns** -> split `docinfo.py`, `footnotes.py`, `workspace.py`; clean `ASGResolver(catalog, current_file_id, macro_handlers)` (Task 4.1), fix pre-`deepcopy` mutation, add warning coords & table alignment propagation |
+| `src/asciidoctrine/loader.py` | **297** | 128 | 96% | Cohesive `FileProvider` hierarchy (add hermetic `fingerprint()` in Task 6.1) |
 | `src/asciidoctrine/columns.py` | **179** | 59 | **88%** | Cohesive `cols` DSL parser (raise to `>= 95%` in Phase 1; export `parse_cols` in `__all__`; reuse in `table_layout.py`) |
-| `src/asciidoctrine/__init__.py` | **138** | 12 | 100% | Public facade (drop `loads()`/`dumps()` in Task 2.2; export `parse_cols`, `resolve_docinfo`, `FootnoteRegistry`, `invalidate_ast`, `invalidate_ast_by_path`, `parse_to_asg`) |
+| `src/asciidoctrine/__init__.py` | **138** | 12 | 100% | Public facade (drop `loads()`/`dumps()` in Task 2.2; export `parse_cols`, `resolve_docinfo`, `FootnoteRegistry`, `ExtensionBlock`, `MacroHandler`, `parse_header`, `ASTCache`, `MemoryASTCache`, `parse_to_asg`; drop `clear_ast_cache` in Task 6.1) |
 | `src/asciidoctrine/transformers/base_transformer.py` | **62** | 37 | 100% | Cohesive base utility + shared `consolidate_adjacent_text_nodes` |
 | `src/asciidoctrine/attributes.py` | **34** | 22 | 100% | Cohesive attribute string helpers (retain) |
 
@@ -64,8 +69,8 @@
 
 - **D1 (Issue #141):** Multi-line paragraph after `Listing` splits into separate `Paragraph`s -> fixed in Task 0.3 (`paragraph.-2`, `indented_literal.-1`).
 - **D2 (Golem Tripwire #1):** `[sidebar]` on `====` stays `Example` -> fixed in Task 0.2 (`Sidebar` promotion + serialization).
-- **D3 (Issue #136 & Golem Tripwire #3):** `Node` constructors reject `attributes=` / custom `name=` -> fixed in Task 2.0.
-- **D4 (`asciidoctype` bug & Issue #140):** `ASGResolver(catalog, "test.adoc")` positional inversion + boilerplate 3-step ASG parse -> fixed in Task 2.5 (`ASGResolver(catalog=None, current_file_id="root")`) & Task 3.1 (`parse_to_asg()`).
+- **D3 (Issue #136 & Golem Tripwire #3):** `Node` constructors reject `attributes=` / custom plugin blocks -> `attributes=` added in Task 2.0; temporary container `name=` superseded by canonical `ExtensionBlock` in Task 4.1 so `NodeVisitor` dispatch stays intact.
+- **D4 (`asciidoctype` bug & Issue #140):** `ASGResolver(catalog, "test.adoc")` positional inversion + boilerplate 3-step ASG parse -> fixed in Task 2.5 (`ASGResolver(catalog=None, current_file_id="root")`) & Task 6.1 (`ASTCache` / `MemoryASTCache` + `parse_to_asg()`).
 - **D5 (Issue #99 & `golem`/`asciidoctest`/`asciidocstring`):** Copy-pasted broken title/inline extractors (`Span` -> `<Span object at 0x...>`, `Callout(1)` `TypeError`) & 5-way role checks -> fixed in Task 2.0 (`Node.plain_text`, `Node.title_text`, `.roles`/`.has_role()`, `.options`/`.has_option()`, `Node.__repr__`).
 - **D6 (`golem/diagnostics.py`):** `filepath == "<root>"` sentinel & raw-text line scanning for `ASGResolver.warnings` -> fixed in Task 2.2 (`errors.py`) & Task 2.5 (`resolver.py`).
 - **D7 (`golem` & `asciidoctype` tables, `sphinx-asciidoctrine`):** `TableCell.align` vs `halign` mismatch, missing column alignment propagation, private `parse_cols`, `safe_mode=False` bool typing -> fixed in Tasks 2.0, 2.2, 2.5.
@@ -179,36 +184,246 @@
      - `golem`: install all 4 updated siblings + `asciidoctrine` editable into `golem/.venv`; update `ASGResolver()`, `parse_to_ast`, `attributes=`/`name=`, `.plain_text`; delete all 3 `xfail` tripwires in `test_upstream_tripwires.py`, `_propagate_table_alignments`, `_patch_asciidocstring_callout_bug`, and diagnostics shims; run Golem `pytest` + clean `docs/` build (**Gate IV Smoke**) and `benchmarks/bench_golem.py --compare` against `0.2.0a8` and `be1163f` (**Gate IV Benchmark**).
   3. **PAUSE #3:** Present Gate III (`asciidoctrine`) & Gate IV (5 dependents + Golem smoke/benchmark) results for Owner evaluation and optional replication before Phase 3.
 
----
+### Post-Phase-2 Incremental Additions & 7-Repo Architecture Review (2026-12-11..13)
 
-### Phase 3 — Issue #140 Option A & Gate V (Pre/Post Cache Smoke & Benchmarks)
-
-- [ ] **Task 3.1 (`cache.py`, `lark_parser.py`, `__init__.py` — `D4`):**
-  - Implement thread-safe `MemoryASTCache` (`maxsize=256`, `max_source_len=262_144` / 256 KB), `get_default_cache_dir()`, `copy.deepcopy` on `put` & `get`, normalized `base_dir` + `grammar_mtime`, `(st_mtime_ns, st_size)` `included_files` validation, and warning replay on hit.
-  - Export `clear_ast_cache()`, `invalidate_ast(source, ...) -> bool`, `invalidate_ast_by_path(path) -> int` (canonical home `asciidoctrine.cache`), and `parse_to_asg(source, ...) -> dict[str, Any]` in `asciidoctrine.__all__` (zero wrappers in `lark_parser.py`).
-  - Tests (including concurrent cache-miss parsing across threads), `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [ ] **Task 3.2 — Gate V Execution (By Isolated Subagent -> PAUSE #4):**
-  1. Benchmark `asciidoctrine`: cold `$PY bin/bench.py --compare tmp/bench_post_phase2.json --json-out tmp/bench_post_phase3.json` (0% regression) + warm `use_cache=True` hit/invalidation benchmark.
-  2. Wire `use_cache=True` + `invalidate_ast_by_path` into `golem` (and `asciidocstring`); verify multi-step partial/file-edit invalidation tests + full `pytest` pass with zero stale AST leakage.
-  3. Run `benchmarks/bench_golem.py --compare` against Post-Phase-2 to measure cold parity and warm/incremental in-process speedup.
-  4. **PAUSE #4:** Present Gate V results for Owner evaluation before Phase 4.
+- [x] **Follow-up Feature & Helper Commits Landed Post-Gate-IV:**
+  - `asciidoctrine`: `c55f0df` (`Example -> Admonition` promotion metadata preservation), `2ba29f3` (multiline attribute continuations, `Node.markers`, `[STYLE.role]` shorthand — `#174`, `#175`, `#176`), `6346e5f` (headless `asg_helpers.py`: `extract_plain_text`, `get_document_title`, `partition_table_rows` — `#180`, `#181`).
+  - Sibling adoptions on `refactor/asciidoctrine-next`: `asciidocstring` (`e3a7d77`, `baf5393`), `asciidoctest` (`5233f48`), `asciidoctype` (`2cd53c5`), `sphinx-asciidoctrine` (`5a5af4a`), `golem` (`34f06f9`, `cf34c42`, plus active `xfail` tripwires `5eccc3d` for `asciidoctype#9` & `#10`).
+- [x] **Stage 1 & Stage 2 Ecosystem Architecture Review (2026-12-13):**
+  - Audited all 7 repos (`asciidoctrine`, `asciimath2mathml`, `asciidocstring`, `asciidoctest`, `asciidoctype`, `sphinx-asciidoctrine`, `golem`) as a single system, establishing Phases 3–5 below prior to AST caching (Phase 6) and final conformance (Phase 7).
 
 ---
 
-### Phase 4 — Final Conformance Gate Before Merge
+### Phase 3 — Ecosystem Remediation P0: Live Bug Fixes, Typing Blind Spots & Packaging Hygiene (+ Gate V Smoke)
 
-- [ ] **Step 1:** Verify zero CRLF (`w/crlf`) files across `asciidoctrine` and sibling branches.
-- [ ] **Step 2:** Core unit + local TCK + coverage (`>= 95%` overall and on every refactored module).
+#### Task 3.1: `asciimath2mathml` P0 Correctness, Exception Narrowing & Python `>=3.11` Floor (`refactor/asciidoctrine-next`, `asciimath2mathml#5`)
+- [ ] **Step 1:** Create branch `refactor/asciidoctrine-next` off `main` (`3448e68`) in `c:\Users\Owner\Documents\GitHub\asciimath2mathml`; write failing RED tests for:
+  - Internal non-parse exceptions propagating instead of being swallowed into `<mtext>` (`strict=False`) or mislabeled `AsciiMathSyntaxError` (`strict=True`).
+  - Large operators with subscript-only (`sum_i`, `prod_i`, `int_0`, `oint_C`, `iint_D`, `iiint_V`) emitting `<munder>` consistently with `sub_sup` (`<munderover>`).
+  - Compound `text(...)` expressions (e.g., `text(a+b)` or `text(x^2)`) constructing a valid `<mtext>` without mutating child `ET.Element.tag` in place.
+  - 1-row vs. multi-row `[...]` `matrix` parity with `_build_matrix`.
+- [ ] **Step 2:** Narrow `except (ParseError, Exception)` to `except UnexpectedInput` in `src/asciimath2mathml/core.py:73`; unify `under_ops` across `sub` and `sub_sup` (`src/asciimath2mathml/transformer.py:75,113`); construct a fresh `ET.Element("mtext")` in `unary("text", ...)` (`transformer.py:376-379`); deduplicate `matrix` / `matrix_rows` / `matrix_row` onto `_build_matrix` (`transformer.py:297-359`); replace private `functools._CacheInfo` import (`core.py:7`) with a public `Protocol` / `NamedTuple` type alias; bump `requires-python = ">=3.11"`, `ruff` `target-version = "py311"`, and CI/classifiers to drop EOL Python 3.10.
+- [ ] **Step 3:** Run `pytest --cov=asciimath2mathml`, `ruff format --check .`, `ruff check .`, and `mypy src`; independent reviewer subagent & commit.
+
+#### Task 3.2: `asciidoctrine` P0 — TCK Adapter Fix, Explicit `nodes.__all__`, Python `>=3.11` Floor & Dependency Hygiene (`asciidoctrine#184`)
+- [ ] **Step 1:** Write failing RED tests in `tests/test_resolver.py` and `tests/test_public_api.py` covering `ASGResolver.resolve(..., include_locations=False)` / TCK canonicalization (verifying `bin/tck-adapter.py` invokes `ASGResolver()` without passing `Document` as `catalog: WorkspaceCatalog | None`) and verifying `asciidoctrine.nodes.__all__` exports every concrete AST `Node` class.
+- [ ] **Step 2:** Fix `bin/tck-adapter.py:39` (`ASGResolver()` instead of `ASGResolver(ast)`) and move `clean_asg_for_tck` logic into `src/asciidoctrine/resolver.py` (`include_locations: bool = True` / TCK output helper); define complete `__all__` in `src/asciidoctrine/nodes.py`; bump `requires-python = ">=3.11"` and `ruff` `target-version = "py311"` in `pyproject.toml` and drop `3.10` from `.github/workflows/ci.yml`; remove unused `asciidoctest` and `asciidocstring` pins from `[project.optional-dependencies].test` (`pyproject.toml:35`); include `bin/tck-adapter.py` in `mypy` checks.
+- [ ] **Step 3:** Run `pytest -k "not functional" -q`, `ruff`, `mypy src/asciidoctrine bin/tck-adapter.py`, and `./run-tck.sh`; independent reviewer subagent & commit.
+
+#### Task 3.3: `sphinx-asciidoctrine` P0 — Python `>=3.11` Floor, Hatchling, Strict Mypy & Sphinx Logging (`sphinx-asciidoctrine#16`; refs `sphinx-asciidoctrine#5`, `sphinx-asciidoctrine#6`)
+- [ ] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\sphinx-asciidoctrine\tests` asserting that malformed `.adoc` pages and malformed docstrings emit structured Sphinx warnings via `sphinx.util.logging` (causing `sphinx-build -W` to fail non-zero rather than silently exiting `0` with inline `.. error::` directives).
+- [ ] **Step 2:** Update `pyproject.toml`: switch `[build-system]` from `setuptools` to `hatchling`, lower `requires-python` from `">=3.14"` to `">=3.11"` with `ruff` `target-version = "py311"` (matching the ecosystem floor and `sphinx>=7.0`, unblocking `asciidoctrine[docs]` resolution on Python 3.11–3.13), and remove global `ignore_missing_imports = true` (scoping any override strictly to untyped third-party packages if needed, never `asciidoctrine` or `asciidocstring`).
+- [ ] **Step 3:** Deduplicate docstring parsing glue across `src/sphinx_asciidoctrine/__init__.py` and `parser.py`, delete dead `except ImportError` branches on mandatory `asciidocstring`, log parse errors via `sphinx.util.logging.getLogger(__name__).warning(..., location=...)`, define `__all__`, and delete the unused `rootdir` fixture in `tests/conftest.py`.
+- [ ] **Step 4:** Run `pytest`, `ruff`, `mypy src`, and self-hosting `sphinx -W -b html docs docs/_build/html`; independent reviewer subagent & commit.
+
+#### Task 3.4: `asciidoctype`, `asciidocstring`, `asciidoctest` & `golem` P0 — `py.typed`, Python `>=3.11` Floor, Block MathML, Discovery & `_asg_cache` Fix
+- [ ] **Step 1 (`asciidoctype` — `asciidoctype#11`):** Add `src/asciidoctype/py.typed`; bump `requires-python = ">=3.11"`, `ruff` `target-version = "py311"`, `mypy` `python_version = "3.11"`, and drop EOL `3.10` from classifiers/CI; write RED/GREEN tests in `tests/test_stem_math.py` asserting `<math ... display="block">` on block `[asciimath]` and `[stem]` nodes across both `html5` and `xhtml` (`core_templates/{html5,xhtml}/{stem,passthrough}.html`); refresh `pylock.toml`; run `pytest`, `ruff`, `mypy src/asciidoctype` & commit.
+- [ ] **Step 2 (`asciidocstring` — `asciidocstring#16` & `asciidoctest` — `asciidoctest#23`):** Bump `requires-python = ">=3.11"`, `ruff` `target-version = "py311"`, and drop EOL `3.10` from classifiers/CI in both repos; delete redundant transitive `lark` pins (`asciidocstring/pyproject.toml:26`, `asciidoctest/pyproject.toml:23`); align `asciidoctest/docs/conf.py:10` version dynamically via `importlib.metadata.version("asciidoctest")`; write RED/GREEN tests in `asciidoctest` fixing `pytest_collect_file` (`pytest_plugin.py:58`) so `.py` docstrings using `[source]` (default Python), `[listing]`, or `>>>` are collected instead of skipped by `r"\[source[^\n\]]*?python"`, and surface parse/collection errors instead of bare `except Exception: pass`; run `pytest`, `ruff`, `mypy` in both repos & commit.
+- [ ] **Step 3 (`golem` — `golem#44`):** Remove `module = "asciidoctype.*"` `ignore_missing_imports = true` (`pyproject.toml:138-140`) and `# type: ignore[import-untyped]` (`src/golem/renderer.py:37`); delete dead `tomli; python_version < '3.11'` (`pyproject.toml:31`); stop mutating input `node["_golem_uid"]` in-place in `GolemRenderer.get_listing_uid()` (`renderer.py:94-120`); write RED/GREEN tests in `tests/test_engine.py` fixing:
+  1. `BuildEngine._asg_cache` (`src/golem/engine.py:380-385,445-447,550-556`) so editing an `include::` partial invalidates/evicts cached parent ASGs instead of returning stale output when the parent's own `source_sha` is unchanged; and
+  2. `BuildEngine.check()` (`src/golem/engine.py:812-903`) broken hook call sites so `check()` invokes `on_build_start(config=self.config)` (initializing `apidoc`'s `_configured_max_resolve_depth` and running pre-flight checks), passes `strict=getattr(self.config, "strict", False)` to `on_asg_created`, and converts `GolemBuildAbortError` / `on_ast_created` / `on_asg_created` exceptions into structured error `Diagnostic`s instead of bare `logging.warning` calls so `golem check --strict` fails non-zero when plugin checks fail.
+  Run `pytest`, `ruff`, `mypy src/golem` & commit.
+
+#### Task 3.5: Gate V Execution — 7-Repo Post-P0 Smoke, Typecheck & Conformance Gate
+- [ ] **Step 1:** Install all 7 local branches (`asciidoctrine` `refactor/maintainability` + 6 siblings on `refactor/asciidoctrine-next`) editable into verification environments; verify zero CRLF (`w/crlf`) across all 7 repos.
+- [ ] **Step 2:** Run `pytest`, `ruff check`, `ruff format --check`, and unmasked `mypy` across all 7 repos (0 errors).
+- [ ] **Step 3:** Run `./run-tck.sh` (verifying repaired `bin/tck-adapter.py`), `$PY -m sphinx -W -b html docs/ docs/_build/html` in `asciidoctrine` and `sphinx-asciidoctrine`, and `golem build --clean` (**Gate V Smoke**).
+
+---
+
+### Phase 4 — Ecosystem Remediation P1: High-Leverage Upstream Contracts, Extension Hooks & Monkeypatch Elimination (+ Gate VI -> PAUSE #4)
+
+#### Task 4.1: `asciidoctrine` P1 Contracts — `Listing.code_line`, `parse_header()`, `ExtensionBlock`, `macro_handlers` & `extract_plain_text` `dlist` Support (`asciidoctrine#185`; refs `asciidoctrine#132`, `asciidoctrine#136`, `asciidoctrine#180`)
+- [ ] **Step 1:** Write failing RED tests in `tests/test_nodes_unit.py`, `tests/test_blocks_parsing.py`, `tests/test_asg_helpers.py`, `tests/test_resolver.py`, and `tests/test_header_fast_parse.py` for:
+  - `Listing.code_line -> int`: exact 1-based line number of the first content line (accounting for attributes, titles, delimiters, leading blank lines if stripped, and `Preprocessor.line_map` offsets).
+  - `ExtensionBlock(kind: str, blocks=..., inlines=..., attributes=...)` (`name == "extension"`, `to_dict()` emitting `"name": "extension", "kind": kind`), while removing custom `name=` overrides from `Open`, `Listing`, `Sidebar`, `Section`, `Admonition`, and `Example` so `node.name` is strictly canonical and `NodeVisitor` dispatch (`visit_open`, `visit_listing`, etc.) is never bypassed.
+  - `MacroHandler` protocol & `ASGResolver(..., macro_handlers: Mapping[str, MacroHandler] | None = None)` hook expanding custom block/inline macros (`name::target[attrs]`, `name:target[attrs]`) into `Node | Sequence[Node]` during semantic resolution so domain macros run identically in Golem, Sphinx, and standalone callers.
+  - `parse_header(source: str) -> DocumentHeaderInfo` (`title`, `attributes`, `has_content_body`) scanning only through the document header without running two-pass body Earley parsing, matching full-parse header semantics.
+  - `extract_plain_text` extracting `DescriptionList` / `dlist` `terms` + `blocks` without downstream duck-typed wrappers.
+- [ ] **Step 2:** Implement `Listing.code_line`, `ExtensionBlock`, `MacroHandler` / `ASGResolver(macro_handlers=...)`, `parse_header()`, and `dlist` `terms` handling in `asg_helpers.py`; export `ExtensionBlock`, `MacroHandler`, `DocumentHeaderInfo`, and `parse_header` in `asciidoctrine.__all__`.
+- [ ] **Step 3:** Run `$PY bin/bench.py --tier quick --compare tmp/bench_post_phase2.json`, `pytest -k "not functional" -q`, `ruff`, `mypy`, `sphinx -W`; independent reviewer subagent & commit.
+
+#### Task 4.2: `asciidocstring` P1 — `SECTION_ALIASES`, Role Deduplication, `from_sections()` Direct Build & Signature Cleanup (`asciidocstring#17`)
+- [ ] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\asciidocstring\tests` for public `SECTION_ALIASES` and `classify_section_title(title: str)` exports, `TypeError` when passing a `str` as `safe_mode` to `parse()` (removing legacy overloaded parameter shim), and `from_sections()` building semantic models directly without round-tripping through Lark.
+- [ ] **Step 2:** Export `SECTION_ALIASES` and `classify_section_title()` in `src/asciidocstring/__init__.py`; collapse the 5x copy-pasted `deprecated`/`versionadded`/`versionchanged` role blocks in `src/asciidocstring/semantics.py` into a single `_extract_lifecycle_role()` helper and deduplicate `_parse_return_term` / `_parse_yield_term`; type `_semantics_cache: DocstringSemantics | None = None` (`document.py:107,233`, removing `# type: ignore[no-any-return]`); delete `isinstance(safe_mode, str)` overload in `document.py:589-594`; construct `AsciiDocStringDocument` / `DocstringSemantics` directly from Griffe sections in `griffe_bridge.from_sections()`.
+- [ ] **Step 3:** Run `pytest --cov=asciidocstring --cov-fail-under=100`, `ruff`, `mypy`; independent reviewer subagent & commit.
+
+#### Task 4.3: `asciidoctest` P1 — `ExecutableBlock`, Native `fast_check`, Package-Aware Loader, `language_runners` & `context_factory` Hooks (`asciidoctest#24`, `asciidoctest#19`, `asciidoctest#22`)
+- [ ] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\asciidoctest\tests` for:
+  - Frozen `ExecutableBlock` extraction using `Listing.code_line` and `Node.markers` directly (zero `asciidocstring.visitors` subclassing, zero `# type: ignore[attr-defined]` monkeypatching, accurate line numbers under `preprocess_directives=True`).
+  - `extract_test_blocks(..., fast_check=True)` / `extract_docstring_tests()` skipping Lark cleanly when no listing/doctest markers exist (`asciidoctest#19`).
+  - `load_module_from_path(path)` resolving nested package `__init__.py` hierarchies cleanly without `ImportError` on relative imports (`asciidoctest#22`).
+  - Populated `want`, `got`, and `lineno` fields in `TestFailureDetail` when doctests fail.
+  - Pluggable `LanguageRunner` protocol (`language_runners` map on `run_test_blocks` / `run_adoc_tests` + `register_language_runner()` with built-in `"python"` default) and `context_factory: Callable[[ExecutableBlock], AbstractContextManager[dict[str, Any]]] | None = None` hook for seeding globals/fixtures and deterministic teardown around block execution.
+- [ ] **Step 2:** Implement `ExecutableBlock`, `extract_test_blocks()`, `load_module_from_path()`, `LanguageRunner` / `language_runners`, and `context_factory`; delete `SafeTestBlockExtractorVisitor`, `_get_title_text` / `_marker_present` multi-shape shims, `align_block_line_numbers()`, and the 3x duplicated `importlib` / module-walking loops across `docstring_extractor.py`, `pytest_plugin.py`, and `unittest_integration.py`; capture structured `(want, got, lineno)` in `CustomDocTestRunner`; migrate `asciidoctest` to standard `src/asciidoctest/` package layout matching the other 6 repos.
+- [ ] **Step 3:** Run `pytest`, `ruff`, `mypy`; independent reviewer subagent & commit.
+
+#### Task 4.4: `asciidoctype` P1 — Callout-Safe `highlight_code`, `get_listing_uid`, Bound `render_math`, `@trusted_markup`, Layered `search_paths` & `view_providers` Hook (`asciidoctype#12`, `asciidoctype#9`, `asciidoctype#10`; refs `golem#41`)
+- [ ] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\asciidoctype\tests` for:
+  - `AsciiDoctypeRenderer.highlight_code()` preserving `<i class="conum" data-value="N"><b>N</b></i>` badges when syntax-highlighting listings with callouts (`asciidoctype#9`).
+  - `AsciiDoctypeRenderer.get_listing_uid(node, ctx)` generating deterministic per-render listing IDs cached in `ctx` without mutating `node` (`asciidoctype#10`).
+  - `AsciiDoctypeRenderer.render_math(formula, variant, display)` replacing ZPT `__import__()` calls in `stem.html` & `passthrough.html` with consistent variant routing (`asciimath` -> `asciimath2mathml.convert(formula, display=display)`, `latexmath`/`latex`/`stem` -> `latex2mathml`).
+  - `@trusted_markup` decorator recognized by `linter.py` (allowing removal of `"asciimath2mathml"`, `"latex2mathml"`, and `"passthrough.html"` special cases in `linter.py:22-27,88`, and ensuring `core_templates` pass `lint_template_source()` cleanly with zero warnings).
+  - `AsciiDoctypeRenderer(search_paths=..., plugin_search_paths=..., view_providers=...)` where explicit user/theme `search_paths` override `plugin_search_paths` (removing global `_PLUGIN_TEMPLATE_DIRS` / `register_template_directory`), `ViewProvider` callables populate derived block views via `get_derived_views(node, ctx)` for headless HTML5 consumers, and the 3 pass-through `asciidoctrine` helper re-exports are removed from `asciidoctype.__all__` and `AsciiDoctypeRenderer` methods (retained in template `ctx`).
+- [ ] **Step 2:** Implement all 6 contracts in `src/asciidoctype/renderer.py`, `linter.py`, `__init__.py`, and `core_templates/`; audit recursive `**/*.html` globs with `(mtime_ns, size)` keys in `audit_search_paths()`.
+- [ ] **Step 3:** Run `pytest --cov=asciidoctype --cov-fail-under=95`, `ruff`, `mypy src/asciidoctype`; independent reviewer subagent & commit.
+
+#### Task 4.5: `golem` P1 — `GolemSpecs` Hook Overhaul, Asset/Template/Watch Hooks & Workaround Deletion (`golem#46`; refs `golem#41`)
+- [ ] **Step 1 (Overhaul `GolemSpecs` & Call Sites in `plugins/__init__.py`, `engine.py`, `staleness.py`, `assets.py`, `cli.py`):** Write failing RED tests in `tests/test_plugins.py`, `tests/test_staleness.py`, `tests/test_assets.py`, and `tests/test_cli.py`, then implement:
+  - **Remove `on_pre_parse(raw_content)`** outright under Zero-Shim Policy (`src/golem/plugins/__init__.py:188`, `engine.py:602-624, 836-850`).
+  - **Re-parameterize `on_ast_created(ast: Document, doc_path: Path, config: GolemConfig, strict: bool = False) -> Document`** (`plugins/__init__.py:213`, `engine.py:390, 861`) and **`on_post_render(html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str`** (`plugins/__init__.py:299`, `engine.py:719`).
+  - **Add `golem_template_dirs(config: GolemConfig) -> list[Path]`** wired into `StalenessTracker._get_template_search_paths()` (`staleness.py:253`) and `BuildEngine` `plugin_search_paths` (`engine.py:592`).
+  - **Add `golem_static_dirs(config: GolemConfig) -> list[Path]`** wired as the plugin static layer (above default theme, below workspace/user themes so user themes can override plugin CSS/JS) in `sync_static_assets()` (`assets.py:70-95`) and tracked by `StalenessTracker`.
+  - **Add `golem_watch_dirs(config: GolemConfig) -> list[Path]`** wired into `golem serve` `watch_directories` (`cli.py:1370-1374`, alongside `static_dir` and `plugins_dir`), with `apidoc` returning configured `api_packages` source roots.
+  - **Add `golem_external_inputs(config: GolemConfig) -> list[Path]`** in `StalenessTracker._scan_changed_files()` (`staleness.py:459-495`) so non-`.adoc` external plugin inputs (`.yaml`, `.json`, `.bib`) are hashed from the very first build and reliably delivered in `changed_files` to `golem_mark_stale`.
+  - **Update `golem new plugin` template (`cli.py:934-995`)** to scaffold `on_build_start`, `on_asg_created` (using `ExtensionBlock` + `TemplateContext`), and `on_check_document` instead of `on_post_render`.
+- [ ] **Step 2 (Adopt Sibling P1 Contracts & Delete Workarounds):**
+  - Delete `_patch_asciidoctest_docstring_fastpath()` and `_resolve_package_module()` in `src/golem/plugins/doctest/runner.py:15-72`, calling `asciidoctest`'s native fast-path & `load_module_from_path()`.
+  - Delete `GolemRenderer.highlight_code()` and `GolemRenderer.get_listing_uid()` overrides in `src/golem/renderer.py`, wire `golem/views.py` as an `asciidoctype` `ViewProvider` (retiring `golem/views_protocol.py`), mark Golem's custom HTML emitter methods with `@asciidoctype.trusted_markup` (cleaning `render_signature_html`), and convert the two `xfail` tripwires in `tests/test_upstream_tripwires.py` (`asciidoctype#9`, `asciidoctype#10`) into normal passing regression tests.
+  - Switch `golem.plugins.apidoc` (`sources.py`, `docstrings.py`, `apidoc/__init__.py`) from `.name = ...` mutation and import-time `register_template_directory()` to `ExtensionBlock(kind=...)` and `@hookimpl def golem_template_dirs(config)`.
+  - Import `SECTION_ALIASES` and `classify_section_title` from `asciidocstring` (deleting mirrored `_SECTION_ALIASES` / `_semantic_role` in `primitives.py:63-92,202-227` and deduplicating `_slugify`), and replace `extract_metadata_from_doc()` (`src/golem/metadata.py:99-150`) with `asciidoctrine.parse_header()`.
+- [ ] **Step 3:** Run `pytest`, `ruff`, `mypy src/golem`, and `golem build --clean`; independent reviewer subagent & commit.
+
+#### Task 4.6: Gate VI Execution — Post-P1 Ecosystem Smoke & Benchmark (-> PAUSE #4)
+- [ ] **Step 1:** Run `$PY bin/bench.py --compare tmp/bench_post_phase2.json --json-out tmp/bench_post_phase4_p1.json` in `asciidoctrine`.
+- [ ] **Step 2:** Run full `pytest`, `ruff`, and `mypy` across all 7 repos (0 errors, 0 `xfail` upstream tripwires remaining in `golem`).
+- [ ] **Step 3:** Run `golem build --clean` (**Gate VI Smoke**) and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase2_full.json --json-out tmp/golem_bench_phase4_p1.json` (**Gate VI Benchmark**, measuring cold/incremental impact of `parse_header()`, native `asciidoctest` fast-path, and lean `GolemRenderer`).
+- [ ] **Step 4 — PAUSE #4:** Present Gate VI results for Owner evaluation before Phase 5 structural consolidation.
+
+---
+
+### Phase 5 — Ecosystem Remediation P2: Full Renderer Neutrality, Canonical IR & Modular Grammar (+ Gate VII -> PAUSE #5)
+
+#### Task 5.1: Full Renderer Neutrality — Relocate `DocutilsRenderer`, `sphinx_ext` & `ReSTSerializerVisitor` into `sphinx-asciidoctrine` (`asciidoctrine#186`, `asciidocstring#18`, `sphinx-asciidoctrine#17`)
+- [ ] **Step 1 (`asciidoctrine` — `asciidoctrine#186`):** Move `src/asciidoctrine/docutils_backend.py`, `src/asciidoctrine/sphinx_ext.py`, and `tests/test_docutils_backend.py` into `sphinx-asciidoctrine` (zero shim per Constraint #3). Rewrite the 3 inline/docinfo assertions in `asciidoctrine/tests/{test_docinfo.py,test_inlines_parsing.py}` to assert on `asciidoctrine` AST/ASG directly; remove `docutils` and `types-docutils` from `asciidoctrine/pyproject.toml` `[test]` dependencies (retaining `sphinx-asciidoctrine` in `[docs]`); verify `asciidoctrine` has zero `docutils` or `sphinx` imports anywhere in `src/` or `tests/`.
+- [ ] **Step 2 (`asciidocstring` — `asciidocstring#18`):** Move `ReSTSerializerVisitor` and `tests/test_renderer.py` from `asciidocstring` into `sphinx-asciidoctrine` (`src/sphinx_asciidoctrine/rest_serializer.py`, exposing `docstring_to_rest(doc: AsciiDocStringDocument) -> str`). Delete `AsciiDocStringDocument.to_rest()` and `src/asciidocstring/visitors.py` (`AsciiDocStringDocument.extract_tests()` returns `list(self.semantics.examples)` directly, eliminating duplicated `Listing` visitor logic); remove `docutils` from `asciidocstring/pyproject.toml` `[test]` dependencies; verify `asciidocstring` is 100% output-renderer neutral.
+- [ ] **Step 3 (`sphinx-asciidoctrine` — `sphinx-asciidoctrine#17`; refs `sphinx-asciidoctrine#4`, `#7`–`#12`):** Add `asciimath2mathml>=0.3.0b1` to `sphinx-asciidoctrine/pyproject.toml` dependencies; update `DocutilsRenderer.visit_stem` / `visit_inlinestem` to compile `variant == "asciimath"` formulas via `asciimath2mathml.convert(formula, display="block" | "inline")` into MathML (`nodes.raw(..., format="html")`); implement `render_docstring_to_docutils(doc, document)` using `DocutilsRenderer` + semantic `nodes.field_list` emitters and wire `sphinx_asciidoctrine.parser.Parser` (`sphinx-autodoc2`) directly to it while keeping `docstring_to_rest(doc)` for `sphinx.ext.autodoc`'s line-based `process_docstring` hook; register Sphinx events `app.add_event("asciidoc-ast-parsed")` `(app, ast, docname)` and `app.add_event("asciidoc-asg-resolved")` `(app, asg, docname)` plus config value `asciidoc_macro_handlers` (forwarded to `ASGResolver(macro_handlers=...)`) and emit both events in `AsciiDocParser.parse()` before `DocutilsRenderer.visit()`.
+- [ ] **Step 4:** Run `pytest --cov`, `ruff`, and `mypy` across `asciidoctrine`, `asciidocstring`, and `sphinx-asciidoctrine` (`>= 95%` coverage on all relocated modules in `sphinx-asciidoctrine`), plus `sphinx -W -b html docs/ docs/_build/html` in both `sphinx-asciidoctrine` and `asciidoctrine`; independent reviewer subagent & commit.
+
+#### Task 5.2: Canonical IR Normalization, Multi-Document Hooks (`golem`) & Layered Templates (`asciidoctype`) (`asciidoctype#13`, `golem#47`)
+- [ ] **Step 1 (`asciidoctype` — `asciidoctype#13`):** Route `ExtensionBlock` dicts (`name == "extension"`, `kind == "<template>"`) in `AsciiDoctypeRenderer.render()` to `<kind>.html`; strip legacy multi-key/AST fallbacks from `core_templates/` (`hasattr(node, 'roles')`, 3-way `isinstance(title, list | dict | str)`, `index` vs `number`, `principal` vs `inlines`); configure `PageTemplateLoader` for `target_format="xhtml"` to search `[core_templates/xhtml, core_templates/html5]` and delete the 34 byte-identical duplicate templates from `core_templates/xhtml/` (retaining only true XHTML void-element/doctype overrides: `break.html`, `document.html`, `image.html`, `image_inline.html`, `thematic_break.html`, after reconciling `passthrough.html`).
+- [ ] **Step 2 (`golem` — `golem#47`):**
+  - Standardize `golem`'s internal pipeline (`src/golem/renderer.py`, `plugins/index_glossary.py`, `diagnostics.py`) strictly on `asciidoctrine.nodes.Node` up to the single serialization boundary in `render_body(doc.to_dict())` (deleting all dual `isinstance(..., dict)` vs `Node` and dict-vs-object warning branches); declare `doc_path` and `strict` directly on `GolemSpecs.on_asg_created` (`src/golem/plugins/__init__.py`) and delete runtime `on_asg_created.spec.argnames` mutation (`src/golem/engine.py:202-206`).
+  - Wire a build-scoped `asciidoctrine.WorkspaceCatalog` across `BuildEngine.build_site()` and `BuildEngine.check()` (replacing isolated per-page `ASGResolver()` calls at `engine.py:411, 876` so cross-document `xref:other.adoc#section[]` resolves titles and reports broken targets) and add `@hookspec def on_workspace_indexed(catalog: WorkspaceCatalog, config: GolemConfig) -> None` + `golem_macro_handlers(config: GolemConfig) -> dict[str, MacroHandler]`.
+  - Add `@hookspec def golem_discover_virtual_pages(config: GolemConfig, cache: BuildCache) -> list[VirtualPage]` (`VirtualPage(rel_path, source_or_ast, metadata, dependencies)` wired into `BuildEngine` target discovery `engine.py:560-575` and `NavigationBuilder.discover_navigation()` `navigation.py:87`).
+  - Add `@hookspec def on_navigation_built(nav_tree: list[dict[str, Any]], config: GolemConfig) -> list[dict[str, Any]]` invoked once per build in `_get_cached_nav_tree()` (`engine.py:642`), migrating `NavigationHelpersPlugin`'s site-wide flattening work out of per-page `on_template_context`.
+  - Add `@hookspec def on_check_document(ast: Document, asg: Document, doc_path: Path, config: GolemConfig) -> list[Diagnostic]` invoked in both `build_site()` and `check()` so linter/auditor plugins return structured `Diagnostic` records.
+- [ ] **Step 3:** Write unit & integration tests covering virtual pages, cross-doc `WorkspaceCatalog` xrefs, `on_navigation_built`, and `on_check_document`; run `pytest`, `ruff`, and `mypy` in `asciidoctype` and `golem`, plus `golem build --clean` and `golem check --strict`; independent reviewer subagent & commit.
+
+#### Task 5.3: `asciidoctrine` Modular `.lark` Grammar Split & Lark `1.3.x` Resilience (`asciidoctrine#187`)
+- [ ] **Step 1:** Write failing RED tests in `tests/test_grammar_modular.py` and `tests/test_earley_optimizer.py` verifying:
+  - Pass-1 block grammar and Pass-2 inline grammar assemble via clean concatenation of `src/asciidoctrine/grammars/{blocks.lark, inlines.lark, shared.lark, pass1_bindings.lark}` with zero unused block terminals (`TABLE_CELL`, `LISTING_CONTENT`, `OUTER_*`, `DLIST_MARKER_*`) present in `get_inline_parser()`'s lexer, while custom single-file `grammar_file=` paths in tests continue to work.
+  - Importing `asciidoctrine` and running `parse_to_ast()` succeeds cleanly with a `RuntimeWarning` (falling back to unoptimized Lark) when `lark.parsers.earley_common` or `predict_and_complete` internals are unavailable/mocked out, and when `ASCIIDOCTRINE_NO_EARLEY_OPT=1` is set.
+- [ ] **Step 2:** Split `src/asciidoctrine/grammar.lark` into `src/asciidoctrine/grammars/{blocks.lark, inlines.lark, shared.lark, pass1_bindings.lark}` (Python string concatenation in `src/asciidoctrine/grammar.py`, **no** Lark `%import`), deleting comment-string splitting, `_BLOCK_DROP_INLINE_TERMINALS`, duplicate `block_macro` string literals, and `re.sub` rule rewrites; update `AGENTS.md` key file paths and grammar learnings.
+- [ ] **Step 3:** Guard `lark.parsers.earley_common.Item` and `re._parser` imports inside `src/asciidoctrine/earley_optimizer.py`; relax `lark==1.3.1` -> `lark>=1.3.1,<1.4` in `asciidoctrine/pyproject.toml`; add a non-blocking/canary CI matrix entry in `.github/workflows/ci.yml` testing latest `lark` + `ASCIIDOCTRINE_NO_EARLEY_OPT=1`.
+- [ ] **Step 4:** Run `pytest -k "not functional" -q`, `ChartBounds`, `$PY bin/bench.py --tier quick --compare tmp/bench_post_phase4_p1.json` (confirming `ItemsDelta +0.0%` on Pass-1), `ruff`, `mypy`, `sphinx -W`; independent reviewer subagent & commit.
+
+#### Task 5.4: Gate VII Execution — Post-P2 Structural Smoke & Benchmark (-> PAUSE #5)
+- [ ] **Step 1:** Run full `$PY bin/bench.py --compare tmp/bench_post_phase4_p1.json --json-out tmp/bench_post_phase5_p2.json` + `ChartBounds` + `./run-tck.sh` in `asciidoctrine`.
+- [ ] **Step 2:** Run `pytest`, `ruff`, and `mypy` across all 7 repos, plus `$PY -m sphinx -W -b html docs/ docs/_build/html` in `asciidoctrine` and `sphinx-asciidoctrine`.
+- [ ] **Step 3:** Run `golem build --clean` (**Gate VII Smoke**) and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase4_p1.json --json-out tmp/golem_bench_phase5_p2.json` (**Gate VII Benchmark**).
+- [ ] **Step 4 — PAUSE #5:** Present Gate VII results for Owner evaluation before Phase 6 (`ASTCache` & `parse_to_asg`).
+
+---
+
+### Phase 6 — Instantiable `ASTCache`, Preset Factories, `parse_to_asg()` & Gate VIII (Trimmed Post-Remediation Scope)
+
+> **Why Trimmed from Original Phase 3:** Golem's `BuildEngine._asg_cache` (fixed for reverse-include invalidation in Task 3.4) already caches post-plugin-hook resolved trees per document, so enabling a global deepcopying AST cache inside Golem's full-page `_compile_to_asg()` would double-cache and slow cold builds. Instead, `asciidoctrine` provides an explicit, subclassable `ASTCache` + `MemoryASTCache` with tunable policy knobs and preset factories so each consumer (`asciidocstring` read-only snippets, `sphinx-asciidoctrine` per-build `app.env`, live-watch tools, and future `LodumASTCache` persistent backends) owns its exact lifecycle and copy/invalidation policy with **zero** process-global mutable AST state.
+
+- [ ] **Task 6.1 (`loader.py`, `cache.py`, `lark_parser.py`, `__init__.py` — `asciidoctrine#140` Option A Refined):**
+  - Add hermetic `FileProvider.fingerprint(path: str) -> Hashable | None` in `src/asciidoctrine/loader.py` (`(st_mtime_ns, st_size)` on `FsLoader`, content SHA-256 on `MemoryLoader`) so include staleness checks never bypass `FileProvider` with raw `os.stat()`.
+  - Implement `ASTCache` ABC and thread-safe LRU `MemoryASTCache` in `src/asciidoctrine/cache.py`:
+    - Policy knobs on `ASTCache`: `max_source_len: int | None = 262_144`, `copy_mode: Literal["always", "on_put", "none"] = "always"`, `validate_includes: bool = True` (via `loader.fingerprint`), `replay_warnings: bool = True`.
+    - Concrete template-method orchestration (`get_or_parse`, `invalidate_source`, `invalidate_include`, `clear`), bound scripter helpers (`cache.parse_to_ast(source, **kwargs)`, `cache.parse_to_asg(source, **kwargs)`), and narrow storage hooks (`_load(key)`, `_store(key, entry)`) for subclassing (e.g., future `LodumASTCache`).
+    - Preset factory classmethods on `MemoryASTCache`:
+      - `MemoryASTCache.for_snippets(maxsize=512, max_source_len=16_384)` (`copy_mode="none"`, `validate_includes=False`)
+      - `MemoryASTCache.for_batch_build(maxsize=512, max_source_len=262_144)` (`copy_mode="always"`, `validate_includes=False`)
+      - `MemoryASTCache.for_watch_mode(maxsize=256, max_source_len=262_144)` (`copy_mode="always"`, `validate_includes=True`)
+  - Replace `use_cache: bool = False`, `_cached_parse_to_ast`, and top-level `clear_ast_cache()` outright (Zero-Shim Policy) with `cache: ASTCache | None = None` on `parse_to_ast()` and new `parse_to_asg(source, ..., catalog=None, current_file_id="root", macro_handlers=None, include_locations=True, cache=None) -> dict[str, Any]`; export `ASTCache`, `MemoryASTCache`, and `parse_to_asg` in `asciidoctrine.__all__`.
+  - Unit & concurrency tests (`>= 95%` coverage on `cache.py`, testing all 3 `copy_mode`s, `MemoryLoader` + `FsLoader` include invalidation, warning replay, custom `ASTCache` subclassing, and multi-thread stampede safety), `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
+- [ ] **Task 6.2 — Gate VIII Execution (Targeted Ecosystem Wiring, Smoke & Benchmarks -> PAUSE #6; `asciidocstring#19`, `sphinx-asciidoctrine#3`, `golem#45`, `asciidoctype#14`, `asciidoctrine#140`):**
+  1. Wire `MemoryASTCache.for_snippets()` into `asciidocstring` (`asciidocstring#19`, read-only AST traversal -> zero `deepcopy`!) and `golem/src/golem/views.py` (`golem#45`); attach `MemoryASTCache.for_batch_build()` to Sphinx's `app.env` in `sphinx-asciidoctrine` (`sphinx-asciidoctrine#3`, GC'd at build end); adopt `parse_to_asg()` in `asciidoctrine/bin/tck-adapter.py` (`asciidoctrine#140`) and `asciidoctype` gallery/integration callers (`asciidoctype#14`); leave `cache=None` on `Golem`'s full-page `BuildEngine._compile_to_asg()`.
+  2. Benchmark `asciidoctrine`: cold `$PY bin/bench.py --compare tmp/bench_post_phase5_p2.json --json-out tmp/bench_post_phase6_cache.json` (0% cold regression) + `MemoryASTCache` hit/copy-mode/invalidation benchmark across snippet and include workloads.
+  3. Run full `pytest`, `ruff`, and `mypy` across all 7 repos, `sphinx -W` docs builds, `golem build --clean`, and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase5_p2.json --json-out tmp/golem_bench_phase6_cache.json` (measuring docstring/apidoc & multi-view snippet cache speedup with zero stale include leakage).
+  4. **PAUSE #6:** Present Gate VIII results for Owner evaluation before Phase 7.
+
+---
+
+### Phase 7 — Final 7-Repo Conformance Gate Before Merge
+
+- [ ] **Step 1:** Verify zero CRLF (`w/crlf`) files across `asciidoctrine` and all 6 sibling `refactor/asciidoctrine-next` branches.
+- [ ] **Step 2:** Core unit + local TCK + coverage (`>= 95%` overall and on every refactored/relocated module across `asciidoctrine` and siblings).
 - [ ] **Step 3:** 244 real-world doctests (`.\bin\dev.ps1 doctest`).
 - [ ] **Step 4:** Official upstream Node.js TCK (`.\bin\dev.ps1 tck` — 100% conformance).
-- [ ] **Step 5:** Static linters & strict mypy (`.\bin\dev.ps1 lint` — 0 errors).
-- [ ] **Step 6:** Strict Sphinx docs build (`$PY -m sphinx -W -b html docs/ docs/_build/html` — 0 warnings).
-- [ ] **Step 7:** Final benchmark summary (`$PY bin/bench.py --compare tmp/bench_be1163f_baseline.json --json-out tmp/bench_post_phase4.json`).
+- [ ] **Step 5:** Static linters & unmasked strict `mypy` across all 7 repos (`.\bin\dev.ps1 lint` + sibling suites — 0 errors).
+- [ ] **Step 6:** Strict Sphinx docs builds in `asciidoctrine` and `sphinx-asciidoctrine` (`$PY -m sphinx -W -b html docs/ docs/_build/html` — 0 warnings) + clean self-hosted `golem build --clean` in `golem`.
+- [ ] **Step 7:** Final benchmark summary (`$PY bin/bench.py --compare tmp/bench_be1163f_baseline.json --json-out tmp/bench_post_phase7_final.json` and `benchmarks/bench_golem.py --compare tmp/golem_bench_0_2_0a8_full.json --json-out tmp/golem_bench_phase7_final.json`).
+
+#### Phase 7 Addendum — Complete Ecosystem Hook Architecture & Plugin Proposals
+
+##### A. Post-Remediation `GolemSpecs` Hook Inventory (`golem/src/golem/plugins/__init__.py`)
+
+| Hook (`GolemSpecs`) | Plan Task / Status | Built-In Callers | Architectural Role |
+| :--- | :--- | :--- | :--- |
+| `on_pre_parse(raw_content)` | **Removed in Task 4.5** | None | **Deleted footgun:** ran before `Preprocessor` (`include::`, `ifdef::`, verbatim shielding) without `doc_path`/`config`, corrupting verbatim blocks and missing partials. |
+| `on_build_start(config)` | **Fixed in Task 3.4** (`check()` call site added) | `apidoc` | Collect-all `GolemBuildAbortError` pre-flight validation before both `build` and `check`. |
+| `golem_add_subcommands(cli)` | Retained | `doctest`, `apidoc` | Lazy Click subcommand attachment on `golem` root CLI. |
+| `golem_template_dirs(config)` | **Added in Task 4.5** | `apidoc` | Supplies plugin component template directories (`plugin_search_paths`, below user theme `search_paths`). |
+| `golem_static_dirs(config)` | **Added in Task 4.5** | — | Supplies plugin CSS/JS asset directories into `sync_static_assets()` (overridable by workspace/user themes). |
+| `golem_watch_dirs(config)` | **Added in Task 4.5** | `apidoc` | Supplies plugin-watched directories/files (`api_packages`, schema dirs) to `golem serve` live reload. |
+| `golem_external_inputs(config)` | **Added in Task 4.5** | — | Registers non-`.adoc` external files (`.yaml`, `.json`, `.bib`) for first-build SHA-256 tracking in `StalenessTracker`. |
+| `golem_mark_stale(changed_files, cache_metadata)` | **Enhanced in Task 4.5** (receives `golem_external_inputs` changes) | `index_glossary` | Marks dependent `.adoc` or virtual pages stale when external data or aggregated pages change. |
+| `golem_discover_virtual_pages(config, cache)` | **Added in Task 5.2** | — | Synthesizes in-memory `VirtualPage` targets (API modules, tag archives, OpenAPI endpoints) without stub `.adoc` files on disk. |
+| `golem_macro_handlers(config)` | **Added in Task 5.2** | — | Registers portable `asciidoctrine.MacroHandler` callables into Golem's `ASGResolver`. |
+| `on_workspace_indexed(catalog, config)` | **Added in Task 5.2** | — | Inspects or seeds cross-document anchor targets in the shared `WorkspaceCatalog` prior to semantic resolution. |
+| `on_ast_created(ast, doc_path, config, strict)` | **Re-parameterized in Task 4.5** | — | Pre-resolution `Document` hook for inspecting `Comment`/`AttributeEntry` nodes or injecting `{attr}`/`xref:` nodes before `ASGResolver` runs. |
+| `on_asg_created(asg, doc_path, strict)` | **Cleaned in Task 5.2** (explicit spec, `check()` `strict` fix) | `apidoc`, `index_glossary` | Primary semantic `Document` transformation hook (pairs with `ExtensionBlock(kind=...)`). |
+| `on_check_document(ast, asg, doc_path, config)` | **Added in Task 5.2** | — | Returns structured `list[Diagnostic]` entries during both `golem build` and `golem check`. |
+| `on_navigation_built(nav_tree, config)` | **Added in Task 5.2** | `nav_helpers` | Mutates/enriches cached site navigation tree once per build instead of per page. |
+| `on_template_context(context, doc_path)` | Retained | `source_links`, `nav_helpers`, `index_glossary` | Per-page Chameleon layout context enrichment. |
+| `on_post_render(html_content, doc_path, out_path, config)` | **Re-parameterized in Task 4.5** | — | Path-aware whole-HTML byte/string pass (minification, relative asset rewriting, SRI/CSP hashing). |
+| `on_build_finish(config, result)` | Retained | — | Post-build incremental (`result.compiled_files`) or whole-site (`result.output_dir`) artifact generation. |
+
+##### B. Sibling Repository Extension Seams Delivered in Phases 4–5
+
+- **`asciidoctrine` (`Task 4.1`):** `MacroHandler` protocol & `ASGResolver(..., macro_handlers=...)` + `ExtensionBlock(kind=...)` for host-neutral block/inline macros and custom container nodes.
+- **`asciidoctype` (`Task 4.4`):** `ViewProvider` protocol (`AsciiDoctypeRenderer(..., view_providers=...)`), `plugin_search_paths` layering, and `@trusted_markup` template security contract.
+- **`asciidoctest` (`Task 4.3`):** `LanguageRunner` registry (`language_runners` / `register_language_runner()`) and `context_factory` execution-namespace fixture manager.
+- **`sphinx-asciidoctrine` (`Task 5.1`):** `asciidoc-ast-parsed` and `asciidoc-asg-resolved` Sphinx events plus `asciidoc_macro_handlers` `conf.py` integration.
+
+##### C. Concrete Plugin & Extension Proposals Across All Original and Added Hooks
+
+1. **`golem-search` — Incremental Client-Side Search Indexer (Pagefind / MiniSearch):**
+   - *Hooks used:* `golem_static_dirs` (ships overridable search modal `.js`/`.css`), `on_template_context` (enables header search trigger), `on_build_finish` (incrementally updates index shards in `result.output_dir / "_search"` from `result.compiled_files`), `golem_add_subcommands` (`golem search-query` CLI smoke tester).
+2. **`asciidoctrine-diagrams` (`golem` + `sphinx-asciidoctrine` Portable Diagram Compiler — Mermaid / D2 / Graphviz / Pikchr):**
+   - *Hooks used:* `asciidoctrine.MacroHandler` / `golem_macro_handlers` + `sphinx-asciidoctrine` `asciidoc_macro_handlers` (portable `diagram::file.d2[]` macro working identically in Golem and Sphinx!), `on_build_start` (verifies diagram CLI/WASM binaries via `GolemBuildAbortError`), `on_asg_created` (converts `[mermaid]`/`[d2]` `Listing` blocks to `ExtensionBlock(kind="diagram")` with SHA-256 SVG caching), `golem_template_dirs` + `golem_static_dirs` (`diagram.html` + pan/zoom CSS/JS).
+3. **`golem-openapi` — Zero-Stub OpenAPI / JSON-Schema Reference Generator:**
+   - *Hooks used:* `on_build_start` (validates OpenAPI/JSON-Schema specs up front), `golem_external_inputs` + `golem_watch_dirs` + `golem_mark_stale` (tracks `.yaml`/`.json` spec edits on first build and live-reloads during `golem serve`), `golem_discover_virtual_pages` (synthesizes `/api/<tag>.html` `VirtualPage`s directly from `openapi.yaml` with zero stub `.adoc` files committed to git), `on_navigation_built` (attaches generated API group hierarchy into site nav once per build), `golem_template_dirs` (`openapi-operation.html`).
+4. **`golem-taxonomy` — Tag, Series & Category Archive Synthesis Plugin:**
+   - *Hooks used:* `golem_discover_virtual_pages` (generates `/tags/<tag>.html` and `/series/<slug>.html` virtual index pages from `:tags:` / `:series:` header attributes scanned via `parse_header()`), `golem_mark_stale` (rebuilds affected tag pages when tagged posts change), `on_navigation_built` (injects tag cloud / badge counts into sidebar nav once per build).
+5. **`golem-xref-linkcheck` — Workspace Symbol Auto-Linker & Broken-Link/Fragment Auditor:**
+   - *Hooks used:* `on_workspace_indexed(catalog, config)` (seeds glossary terms and Python API symbol anchors into `WorkspaceCatalog` so shorthand `<<MyClass>>` xrefs resolve site-wide), `on_check_document` (emits line-accurate `Diagnostic`s on unresolved internal xrefs during `golem check --strict`), `on_build_finish` (verifies rendered HTML `#fragment` anchors and static asset paths across `result.output_dir`), `golem_add_subcommands` (`golem linkcheck --external`).
+6. **`golem-prose-lint` — Authoring Style, Terminology & Comment-Directive Linter:**
+   - *Hooks used:* re-parameterized `on_ast_created(ast, doc_path, config, strict)` (reads `// lint-disable` / `// vale-off` `Comment` nodes and raw `AttributeEntry` lines per `doc_path` before `ASGResolver` strips them), `on_check_document` (returns structured warning/error `Diagnostic`s with exact source coordinates), `golem_add_subcommands` (`golem lint`).
+7. **`golem-citations` — Portable BibTeX / CSL-JSON Bibliography Plugin:**
+   - *Hooks used:* `asciidoctrine.MacroHandler` (`cite:[knuth1984]` portable across Golem and Sphinx), `golem_external_inputs` + `golem_watch_dirs` + `golem_mark_stale` (watches `references.bib` / `csl.json`), `on_workspace_indexed` (registers bibliography entry anchors for cross-page `xref:` links), `on_asg_created` (appends formatted `[bibliography]` section).
+8. **`golem-llms-feeds` — `llms.txt`, `llms-full.txt`, `sitemap.xml` & Atom/RSS Generator:**
+   - *Hooks used:* `on_asg_created` (caches clean normalized AsciiDoc/plain-text excerpts via `serialize_to_asciidoc`), `on_navigation_built` (orders `llms.txt` sections to match canonical site navigation order), `on_build_finish` (writes `llms.txt`, `llms-full.txt`, `sitemap.xml`, and `atom.xml` to `result.output_dir`).
+9. **`golem-git-seo` — Git Provenance, Reading Time, OpenGraph & JSON-LD Structured Data:**
+   - *Hooks used:* `on_template_context` (injects per-`doc_path` git `last_updated`, contributor list, reading time, canonical URL, OpenGraph meta tags, and `TechArticle` JSON-LD), `on_build_finish` (generates deterministic per-page OpenGraph preview SVG/PNG cards).
+10. **`golem-integrity-minify` — Depth-Aware Asset Fingerprinter, SRI Stamper & HTML Minifier:**
+    - *Hooks used:* re-parameterized `on_post_render(html_content, doc_path, out_path, config)` (uses `out_path` relative depth to rewrite fingerprinted static asset URLs, computes `integrity="sha384-..."` SRI attributes on `<script>`/`<link>` tags, and minifies production HTML).
+11. **`asciidoctest-polyglot` — Shell/Console, JSON-Schema & SQL Verifiers + Fixture Seeding:**
+    - *Hooks used:* `asciidoctest` `language_runners` (executes `[source,console,test]` `$ cmd` transcripts, validates `[source,json,test]` payloads against schemas, and runs `[source,sql,test]` against in-memory SQLite) + `context_factory` (provisions temporary working directories, mock clocks, or seeded DB connections around each test block context).
+12. **`asciidoctype-playground` — Headless Interactive Pyodide & AST/MathML Inspector Views:**
+    - *Hooks used:* `asciidoctype` `view_providers` (`views="code,live-pyodide,asg-json,mathml"`), rendering interactive runnable Python tabs or live ASG/MathML inspector tabs in standalone `asciidoctype` apps, Jupyter notebooks, and Golem sites alike.
+13. **`sphinx-asciidoc-transforms` — Cross-Ecosystem Sphinx AST/ASG Extension Pack:**
+    - *Hooks used:* `sphinx-asciidoctrine`'s `asciidoc-ast-parsed` and `asciidoc-asg-resolved` events + `asciidoc_macro_handlers`, allowing Sphinx projects to run the exact same `NodeTransformer` callout/admonition enrichers, prose linters, and custom macros used in Golem without touching Docutils nodes.
 
 ---
 
 ## Out of Scope (Next Wave After This Branch)
 
-- Issue #140 Option B (`lodum`-backed persistent sharded on-disk AST/ASG cache) and `preprocessor.py` P2 refactor.
+- Issue #140 Option B (`LodumASTCache(ASTCache)` persistent sharded on-disk cache subclass) and `preprocessor.py` P2 refactor.
 - ASG 1.0 schema conformance follow-up PR (`#146` block `id` + `metadata`, `#147` `Verse` as `leafBlock`, `#148` `attribution`/`citetitle`/`style` in `metadata.attributes`).
-- Coordinated alpha releases across all 6 packages, Golem UI refresh, deferred AsciiDoc features + TCK expansion, coordinated branding, migrating `asciidoctrine`/`asciidocstring`/`asciidoctest`/`asciidoctype` docs to Golem (`sphinx-asciidoctrine` remaining self-hosted on Sphinx), and onboarding additional projects to Golem.
+- Coordinated alpha/beta releases across all 7 packages, Golem UI refresh, deferred AsciiDoc features + TCK expansion, coordinated branding, migrating `asciidoctrine`/`asciidocstring`/`asciidoctest`/`asciidoctype` docs to Golem (`sphinx-asciidoctrine` remaining self-hosted on Sphinx), and onboarding additional projects to Golem.
