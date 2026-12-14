@@ -314,3 +314,5 @@ def test_parse_cols_comma_only_and_invalid_and_zero_multiplier():
 
     # Zero multiplier results in zero columns -> empty list (line 137)
     assert parse_cols("0*1") == []
+    # Zero sum ratio results in empty list
+    assert parse_cols("0,0") == []
