@@ -244,29 +244,29 @@
 - [x] **Step 3:** Run `$PY bin/bench.py --tier quick --compare tmp/bench_post_phase2.json`, `pytest -k "not functional" -q`, `ruff`, `mypy`, `sphinx -W`; independent reviewer subagent & commit.
 
 #### Task 4.2: `asciidocstring` P1 — `SECTION_ALIASES`, Role Deduplication, `from_sections()` Direct Build & Signature Cleanup (`asciidocstring#17`)
-- [ ] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\asciidocstring\tests` for public `SECTION_ALIASES` and `classify_section_title(title: str)` exports, `TypeError` when passing a `str` as `safe_mode` to `parse()` (removing legacy overloaded parameter shim), and `from_sections()` building semantic models directly without round-tripping through Lark.
-- [ ] **Step 2:** Export `SECTION_ALIASES` and `classify_section_title()` in `src/asciidocstring/__init__.py`; collapse the 5x copy-pasted `deprecated`/`versionadded`/`versionchanged` role blocks in `src/asciidocstring/semantics.py` into a single `_extract_lifecycle_role()` helper and deduplicate `_parse_return_term` / `_parse_yield_term`; type `_semantics_cache: DocstringSemantics | None = None` (`document.py:107,233`, removing `# type: ignore[no-any-return]`); delete `isinstance(safe_mode, str)` overload in `document.py:589-594`; construct `AsciiDocStringDocument` / `DocstringSemantics` directly from Griffe sections in `griffe_bridge.from_sections()`.
-- [ ] **Step 3:** Run `pytest --cov=asciidocstring --cov-fail-under=100`, `ruff`, `mypy`; independent reviewer subagent & commit.
+- [x] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\asciidocstring\tests` for public `SECTION_ALIASES` and `classify_section_title(title: str)` exports, `TypeError` when passing a `str` as `safe_mode` to `parse()` (removing legacy overloaded parameter shim), and `from_sections()` building semantic models directly without round-tripping through Lark.
+- [x] **Step 2:** Export `SECTION_ALIASES` and `classify_section_title()` in `src/asciidocstring/__init__.py`; collapse the 5x copy-pasted `deprecated`/`versionadded`/`versionchanged` role blocks in `src/asciidocstring/semantics.py` into a single `_extract_lifecycle_role()` helper and deduplicate `_parse_return_term` / `_parse_yield_term`; type `_semantics_cache: DocstringSemantics | None = None` (`document.py:107,233`, removing `# type: ignore[no-any-return]`); delete `isinstance(safe_mode, str)` overload in `document.py:589-594`; construct `AsciiDocStringDocument` / `DocstringSemantics` directly from Griffe sections in `griffe_bridge.from_sections()`.
+- [x] **Step 3:** Run `pytest --cov=asciidocstring --cov-fail-under=100`, `ruff`, `mypy`; independent reviewer subagent & commit.
 
 #### Task 4.3: `asciidoctest` P1 — `ExecutableBlock`, Native `fast_check`, Package-Aware Loader, `language_runners` & `context_factory` Hooks (`asciidoctest#24`, `asciidoctest#19`, `asciidoctest#22`)
-- [ ] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\asciidoctest\tests` for:
+- [x] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\asciidoctest\tests` for:
   - Frozen `ExecutableBlock` extraction using `Listing.code_line` and `Node.markers` directly (zero `asciidocstring.visitors` subclassing, zero `# type: ignore[attr-defined]` monkeypatching, accurate line numbers under `preprocess_directives=True`).
   - `extract_test_blocks(..., fast_check=True)` / `extract_docstring_tests()` skipping Lark cleanly when no listing/doctest markers exist (`asciidoctest#19`).
   - `load_module_from_path(path)` resolving nested package `__init__.py` hierarchies cleanly without `ImportError` on relative imports (`asciidoctest#22`).
   - Populated `want`, `got`, and `lineno` fields in `TestFailureDetail` when doctests fail.
   - Pluggable `LanguageRunner` protocol (`language_runners` map on `run_test_blocks` / `run_adoc_tests` + `register_language_runner()` with built-in `"python"` default) and `context_factory: Callable[[ExecutableBlock], AbstractContextManager[dict[str, Any]]] | None = None` hook for seeding globals/fixtures and deterministic teardown around block execution.
-- [ ] **Step 2:** Implement `ExecutableBlock`, `extract_test_blocks()`, `load_module_from_path()`, `LanguageRunner` / `language_runners`, and `context_factory`; delete `SafeTestBlockExtractorVisitor`, `_get_title_text` / `_marker_present` multi-shape shims, `align_block_line_numbers()`, and the 3x duplicated `importlib` / module-walking loops across `docstring_extractor.py`, `pytest_plugin.py`, and `unittest_integration.py`; capture structured `(want, got, lineno)` in `CustomDocTestRunner`; migrate `asciidoctest` to standard `src/asciidoctest/` package layout matching the other 6 repos.
-- [ ] **Step 3:** Run `pytest`, `ruff`, `mypy`; independent reviewer subagent & commit.
+- [x] **Step 2:** Implement `ExecutableBlock`, `extract_test_blocks()`, `load_module_from_path()`, `LanguageRunner` / `language_runners`, and `context_factory`; delete `SafeTestBlockExtractorVisitor`, `_get_title_text` / `_marker_present` multi-shape shims, `align_block_line_numbers()`, and the 3x duplicated `importlib` / module-walking loops across `docstring_extractor.py`, `pytest_plugin.py`, and `unittest_integration.py`; capture structured `(want, got, lineno)` in `CustomDocTestRunner`; migrate `asciidoctest` to standard `src/asciidoctest/` package layout matching the other 6 repos.
+- [x] **Step 3:** Run `pytest`, `ruff`, `mypy`; independent reviewer subagent & commit.
 
 #### Task 4.4: `asciidoctype` P1 — Callout-Safe `highlight_code`, `get_listing_uid`, Bound `render_math`, `@trusted_markup`, Layered `search_paths` & `view_providers` Hook (`asciidoctype#12`, `asciidoctype#9`, `asciidoctype#10`; refs `golem#41`)
-- [ ] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\asciidoctype\tests` for:
+- [x] **Step 1:** Write failing RED tests in `c:\Users\Owner\Documents\GitHub\asciidoctype\tests` for:
   - `AsciiDoctypeRenderer.highlight_code()` preserving `<i class="conum" data-value="N"><b>N</b></i>` badges when syntax-highlighting listings with callouts (`asciidoctype#9`).
   - `AsciiDoctypeRenderer.get_listing_uid(node, ctx)` generating deterministic per-render listing IDs cached in `ctx` without mutating `node` (`asciidoctype#10`).
   - `AsciiDoctypeRenderer.render_math(formula, variant, display)` replacing ZPT `__import__()` calls in `stem.html` & `passthrough.html` with consistent variant routing (`asciimath` -> `asciimath2mathml.convert(formula, display=display)`, `latexmath`/`latex`/`stem` -> `latex2mathml`).
   - `@trusted_markup` decorator recognized by `linter.py` (allowing removal of `"asciimath2mathml"`, `"latex2mathml"`, and `"passthrough.html"` special cases in `linter.py:22-27,88`, and ensuring `core_templates` pass `lint_template_source()` cleanly with zero warnings).
   - `AsciiDoctypeRenderer(search_paths=..., plugin_search_paths=..., view_providers=...)` where explicit user/theme `search_paths` override `plugin_search_paths` (removing global `_PLUGIN_TEMPLATE_DIRS` / `register_template_directory`), `ViewProvider` callables populate derived block views via `get_derived_views(node, ctx)` for headless HTML5 consumers, and the 3 pass-through `asciidoctrine` helper re-exports are removed from `asciidoctype.__all__` and `AsciiDoctypeRenderer` methods (retained in template `ctx`).
-- [ ] **Step 2:** Implement all 6 contracts in `src/asciidoctype/renderer.py`, `linter.py`, `__init__.py`, and `core_templates/`; audit recursive `**/*.html` globs with `(mtime_ns, size)` keys in `audit_search_paths()`.
-- [ ] **Step 3:** Run `pytest --cov=asciidoctype --cov-fail-under=95`, `ruff`, `mypy src/asciidoctype`; independent reviewer subagent & commit.
+- [x] **Step 2:** Implement all 6 contracts in `src/asciidoctype/renderer.py`, `linter.py`, `__init__.py`, and `core_templates/`; audit recursive `**/*.html` globs with `(mtime_ns, size)` keys in `audit_search_paths()`.
+- [x] **Step 3:** Run `pytest --cov=asciidoctype --cov-fail-under=95`, `ruff`, `mypy src/asciidoctype`; independent reviewer subagent & commit.
 
 #### Task 4.5: `golem` P1 — `GolemSpecs` Hook Overhaul, Asset/Template/Watch Hooks & Workaround Deletion (`golem#46`; refs `golem#41`)
 - [ ] **Step 1 (Overhaul `GolemSpecs` & Call Sites in `plugins/__init__.py`, `engine.py`, `staleness.py`, `assets.py`, `cli.py`):** Write failing RED tests in `tests/test_plugins.py`, `tests/test_staleness.py`, `tests/test_assets.py`, and `tests/test_cli.py`, then implement:
@@ -285,10 +285,19 @@
 - [ ] **Step 3:** Run `pytest`, `ruff`, `mypy src/golem`, and `golem build --clean`; independent reviewer subagent & commit.
 
 #### Task 4.6: Gate VI Execution — Post-P1 Ecosystem Smoke & Benchmark (-> PAUSE #4)
-- [ ] **Step 1:** Run `$PY bin/bench.py --compare tmp/bench_post_phase2.json --json-out tmp/bench_post_phase4_p1.json` in `asciidoctrine`.
-- [ ] **Step 2:** Run full `pytest`, `ruff`, and `mypy` across all 7 repos (0 errors, 0 `xfail` upstream tripwires remaining in `golem`).
-- [ ] **Step 3:** Run `golem build --clean` (**Gate VI Smoke**) and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase2_full.json --json-out tmp/golem_bench_phase4_p1.json` (**Gate VI Benchmark**, measuring cold/incremental impact of `parse_header()`, native `asciidoctest` fast-path, and lean `GolemRenderer`).
-- [ ] **Step 4 — PAUSE #4:** Present Gate VI results for Owner evaluation before Phase 5 structural consolidation.
+- [x] **Step 1:** Run `$PY bin/bench.py --compare tmp/bench_post_phase2.json --json-out tmp/bench_post_phase4_p1.json` in `asciidoctrine`.
+- [x] **Step 2:** Run full `pytest`, `ruff`, and `mypy` across all 7 repos (0 errors, 0 `xfail` upstream tripwires remaining in `golem`).
+- [x] **Step 3:** Run `golem build --clean` (**Gate VI Smoke**) and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase2_full.json --json-out tmp/golem_bench_phase4_p1.json` (**Gate VI Benchmark**, measuring cold/incremental impact of `parse_header()`, native `asciidoctest` fast-path, and lean `GolemRenderer`).
+- [x] **Step 4 — PAUSE #4:** Present Gate VI results for Owner evaluation before Phase 5 structural consolidation.
+  - **Gate VI Benchmark Summary (`tmp/bench_post_phase4_p1.json` & `golem/tmp/golem_bench_phase4_p1.json`):**
+    - `asciidoctrine` (`--tier quick`, 9 matched docs):
+      - vs. Phase 2 (`tmp/bench_post_phase2.json`): **Parse `0.96x` | End-to-End `1.04x`**, `ItemsDelta +0.0%` (`+0.1%` on `repo_readme`); standalone `parse_inlines` `1.66x` (`inline_plain_short`), `1.54x` (`inline_plain_long`).
+      - vs. original `be1163f` baseline (`tmp/bench_be1163f_baseline.json`): **Parse `0.67x` | End-to-End `0.73x`** (`long_dlist_25K` `1.15x`, `single_paragraph_40L` `1.00x`, `repo_readme` `0.81x`, `large_table_50R` `0.47x`) — wall-clock run under active Windows load; deterministic Earley `ItemsDelta` remains `+0.0%` vs. Phase 2.
+    - `golem` (`benchmarks/bench_golem.py`, 3 runs, full-site 69 pages, `e64db79` on `asciidoctrine 5b089fb`):
+      - **Cold Full-Site (69 pages):** `105.285s` median (`103.387s`–`108.263s`, peak RSS `611.76 MiB`).
+      - **Warm No-Op (0 pages):** `0.883s` median.
+      - **Warm Template-Only (69 pages):** `12.551s` median.
+      - **Warm Single-Doc Edit (1 page):** `1.304s` median.
 
 ---
 
