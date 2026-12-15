@@ -7,124 +7,74 @@ from __future__ import annotations
 import os
 import re
 
-DEFAULT_GRAMMAR = os.path.join(os.path.dirname(__file__), "grammar.lark")
-
-_BLOCK_DROP_INLINE_TERMINALS = frozenset(
-    {
-        "WORD_WITH_UNDERSCORE",
-        "OPEN_UNDERSCORE",
-        "CLOSE_UNDERSCORE",
-        "OPEN_BACKTICK",
-        "CLOSE_BACKTICK",
-        "LBRACE",
-        "RBRACE",
-        "EQUALS",
-        "BACKTICK",
-        "ASTERISK",
-        "UNDERSCORE",
-        "CIRCUMFLEX",
-        "TILDE",
-        "HASH",
-        "LT",
-        "GT",
-        "PLUS",
-        "INLINE_BREAK",
-        "LPAR",
-        "RPAR",
-        "PASS_MACRO_CONTENT",
-        "PASS_TRIPLE_CONTENT",
-        "FN_ID",
-    }
-)
+GRAMMARS_DIR = os.path.join(os.path.dirname(__file__), "grammars")
+DEFAULT_GRAMMAR = GRAMMARS_DIR
 
 
-def _build_block_grammar(full_grammar: str) -> str:
-    """
-    Derive the Pass-1 block-only Earley grammar from `grammar.lark`.
+def _read_grammar_part(base_dir: str, filename: str) -> str:
+    with open(os.path.join(base_dir, filename), encoding="utf-8") as f:
+        return f.read()
 
-    *Parameters:*
 
-    `full_grammar`:: Raw contents of `grammar.lark`.
+def get_grammar_mtime(grammar_file: str = DEFAULT_GRAMMAR) -> float:
+    """Return a modification timestamp key for a modular grammar directory or custom file."""
+    if os.path.isdir(grammar_file):
+        mtimes = [
+            os.path.getmtime(os.path.join(grammar_file, name))
+            for name in (
+                "blocks.lark",
+                "pass1_bindings.lark",
+                "inlines.lark",
+                "shared.lark",
+            )
+            if os.path.exists(os.path.join(grammar_file, name))
+        ]
+        return max(mtimes, default=0.0)
+    return os.path.getmtime(grammar_file) if os.path.exists(grammar_file) else 0.0
 
-    *Returns:*
 
-    Grammar string restricted to block-level rules and raw line terminals.
-    """
-    block_part, rest = full_grammar.split("// --- Inline Elements ---", 1)
-    _, terminals_part = rest.split("// --- Terminals ---", 1)
-    kept_term_lines = [
-        line
-        for line in terminals_part.splitlines()
-        if not (
-            (m := re.match(r"^([A-Z_][A-Z0-9_]*)(?:\.-?\d+)?:", line))
-            and m.group(1) in _BLOCK_DROP_INLINE_TERMINALS
+def load_block_grammar(grammar_file: str = DEFAULT_GRAMMAR) -> str:
+    """Assemble the Pass-1 block-only Earley grammar via clean file concatenation."""
+    if os.path.isdir(grammar_file):
+        return (
+            _read_grammar_part(grammar_file, "blocks.lark")
+            + "\n"
+            + _read_grammar_part(grammar_file, "pass1_bindings.lark")
+            + "\n"
+            + _read_grammar_part(grammar_file, "shared.lark")
         )
-    ]
-    block_part = re.sub(
-        r"(dlist_term_(\d+)\.12:\s+)text_content(\s+DLIST_MARKER_\2)",
-        r"\1dlist_text_\2\3",
-        block_part,
-    )
-    block_part = re.sub(
-        r"^paragraph_first_line:\s*text_content\b",
-        "paragraph_first_line: PARA_FIRST_RAW_LINE -> text_content",
-        block_part,
-        flags=re.MULTILINE,
-    )
-    return (
-        block_part
-        + r"""
-block_macro.50: WORD "::" MACRO_TARGET [LSQB] [ATTR_LIST_CONTENT] [RSQB] _NEWLINE
-              | WORD "::" LSQB [ATTR_LIST_CONTENT] RSQB _NEWLINE
-MACRO_TARGET: /[^:\[\n ][^\[\n ]*/
-text_content: RAW_LINE
-dlist_text_2: DLIST_TERM_TEXT_2 -> text_content
-dlist_text_3: DLIST_TERM_TEXT_3 -> text_content
-dlist_text_4: DLIST_TERM_TEXT_4 -> text_content
-dlist_text_5: DLIST_TERM_TEXT_5 -> text_content
-PARA_FIRST_RAW_LINE.-10: /[^ \t\n][^\n]*/
-RAW_LINE.-10: /[ \t]*[^ \t\n][^\n]*/
-DLIST_TERM_TEXT_2.-5: /[^\n]+?(?=[ \t]*::(?!:)(?:[ \t\n]|$))/
-DLIST_TERM_TEXT_3.-5: /[^\n]+?(?=[ \t]*:::(?!:)(?:[ \t\n]|$))/
-DLIST_TERM_TEXT_4.-5: /[^\n]+?(?=[ \t]*::::(?!:)(?:[ \t\n]|$))/
-DLIST_TERM_TEXT_5.-5: /[^\n]+?(?=[ \t]*:::::(?!:)(?:[ \t\n]|$))/
-"""
-        + "\n".join(kept_term_lines)
-    )
+    with open(grammar_file, encoding="utf-8") as f:
+        return f.read()
 
 
-def _build_inline_grammar(full_grammar: str) -> str:
-    """
-    Derive the Pass-2 inline-only Earley grammar from `grammar.lark`.
+def load_inline_grammar(
+    grammar_file: str = DEFAULT_GRAMMAR,
+    *,
+    extra_authority_schemes: list[str] | None = None,
+    extra_opaque_schemes: list[str] | None = None,
+) -> str:
+    """Assemble the Pass-2 inline-only Earley grammar via clean file concatenation."""
+    if os.path.isdir(grammar_file):
+        inline_src = (
+            _read_grammar_part(grammar_file, "inlines.lark")
+            + "\n"
+            + _read_grammar_part(grammar_file, "shared.lark")
+        )
+    else:
+        with open(grammar_file, encoding="utf-8") as f:
+            inline_src = f.read()
 
-    *Parameters:*
-
-    `full_grammar`:: Raw contents of `grammar.lark`.
-
-    *Returns:*
-
-    Grammar string restricted to inline-level rules and terminals.
-    """
-    block_part, rest = full_grammar.split("// --- Inline Elements ---", 1)
-    inline_part, terminals_part = rest.split("// --- Terminals ---", 1)
-    extra_block = [
-        line
-        for line in block_part.splitlines()
-        if re.match(r"^(?:inline_attribute_list|ATTR_LIST_CONTENT)\b", line)
-    ]
-    inline_clean = "\n".join(
-        line
-        for line in inline_part.splitlines()
-        if not line.startswith("block_macro")
-        and not line.lstrip().startswith('| WORD "::"')
-    )
-    return (
-        "\n".join(extra_block)
-        + "\n"
-        + inline_clean
-        + "\n// --- Terminals ---\n"
-        + terminals_part
-    )
+    if extra_authority_schemes or extra_opaque_schemes:
+        custom_uri_rule = build_uri_terminal(
+            extra_authority_schemes, extra_opaque_schemes
+        )
+        inline_src = re.sub(
+            r"^URI\.3:.*$",
+            lambda _m: custom_uri_rule,
+            inline_src,
+            flags=re.MULTILINE,
+        )
+    return inline_src
 
 
 DEFAULT_AUTHORITY_SCHEMES = ("https?", "ftps?", "file", "ircs?", "wss?", "git", "ssh")

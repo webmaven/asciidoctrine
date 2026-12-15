@@ -7,7 +7,6 @@ from __future__ import annotations
 import copy
 import functools
 import os
-import re
 import tempfile
 import threading
 from pathlib import Path
@@ -91,20 +90,17 @@ def get_document_parser(
     """
     authority_schemes = tuple(extra_authority_schemes or ())
     opaque_schemes = tuple(extra_opaque_schemes or ())
-    mtime = os.path.getmtime(grammar_file) if os.path.exists(grammar_file) else 0.0
+    mtime = grammar.get_grammar_mtime(grammar_file)
     cache_key = (grammar_file, mtime, authority_schemes, opaque_schemes)
 
     with _PARSER_LOCK:
         if cache_key in _DOCUMENT_PARSERS:
             return _DOCUMENT_PARSERS[cache_key]
 
-        with open(grammar_file, encoding="utf-8") as f:
-            grammar_src = f.read()
-
         if authority_schemes or opaque_schemes:
             grammar.build_uri_terminal(list(authority_schemes), list(opaque_schemes))
 
-        block_grammar = grammar._build_block_grammar(grammar_src)
+        block_grammar = grammar.load_block_grammar(grammar_file)
         parser = Lark(
             block_grammar,
             start="document",
@@ -139,28 +135,20 @@ def get_inline_parser(
     """
     authority_schemes = tuple(extra_authority_schemes or ())
     opaque_schemes = tuple(extra_opaque_schemes or ())
-    mtime = os.path.getmtime(grammar_file) if os.path.exists(grammar_file) else 0.0
+    mtime = grammar.get_grammar_mtime(grammar_file)
     cache_key = (grammar_file, mtime, authority_schemes, opaque_schemes)
 
     with _PARSER_LOCK:
         if cache_key in _INLINE_PARSERS:
             return _INLINE_PARSERS[cache_key]
 
-        with open(grammar_file, encoding="utf-8") as f:
-            grammar_src = f.read()
-
-        if authority_schemes or opaque_schemes:
-            custom_uri_rule = grammar.build_uri_terminal(
-                list(authority_schemes), list(opaque_schemes)
-            )
-            grammar_src = re.sub(
-                r"^URI\.3:.*$",
-                lambda m: custom_uri_rule,
-                grammar_src,
-                flags=re.MULTILINE,
-            )
-
-        inline_grammar = grammar._build_inline_grammar(grammar_src)
+        inline_grammar = grammar.load_inline_grammar(
+            grammar_file,
+            extra_authority_schemes=list(authority_schemes)
+            if authority_schemes
+            else None,
+            extra_opaque_schemes=list(opaque_schemes) if opaque_schemes else None,
+        )
         parser = Lark(
             inline_grammar,
             start="text_content",

@@ -13,10 +13,22 @@ import re
 import threading
 import warnings
 from collections import defaultdict, deque
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from lark import Lark
-from lark.parsers.earley_common import Item
+
+if TYPE_CHECKING:
+    from lark.parsers.earley_common import Item as _ItemBase
+
+    Item: Any = _ItemBase
+else:
+    try:
+        from lark.parsers.earley_common import Item
+
+        _ItemBase = Item
+    except ImportError:  # pragma: no cover - Lark internal fallback
+        Item = None
+        _ItemBase = object
 
 
 class _EarleyState:
@@ -91,7 +103,7 @@ class _EarleyState:
         self.next_state: _EarleyState | None = None
 
 
-class _FastItem(Item):
+class _FastItem(_ItemBase):
     """Lightweight Earley Item using precomputed state and an integer identity key."""
 
     __slots__ = ("_state", "_key")
@@ -285,6 +297,14 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
 
     `lark_parser`:: The `Lark` Earley parser instance to optimize in place.
     """
+    if Item is None:
+        warnings.warn(
+            "Earley optimizer disabled: lark.parsers.earley_common.Item unavailable; "
+            "falling back to unoptimized Lark.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return
     if os.environ.get("ASCIIDOCTRINE_NO_EARLEY_OPT", "").strip().lower() in (
         "1",
         "true",
