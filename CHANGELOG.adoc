@@ -23,6 +23,8 @@
 
 === Changed
 
+* **Full Renderer Neutrality (Issue pass:[#186]):** Relocated `docutils_backend.py` (`DocutilsRenderer`, `asciidoc_to_docutils`), `sphinx_ext.py`, and `tests/test_docutils_backend.py` into `sphinx-asciidoctrine`, and removed `docutils`, `types-docutils`, and `sphinx` from `[project.optional-dependencies].test`. `asciidoctrine` now has zero `docutils` or `sphinx` imports in `src/` or `tests/`.
+
 * **Lark Block-Only Pass-1 Parser:** Derived a Pass-1 block grammar (`_build_block_grammar`) from `grammar.lark` in `lark_parser.py` so Lark's block parser emits `RAW_LINE` and `DLIST_TERM_TEXT_2`–`DLIST_TERM_TEXT_5` tokens instead of expanding inline rules during block parsing.
 * **Grammar and Lark Inline/Document Parser Routing:**
   - Streamlined `?block`, `blank_line`, `?block_metadata`, `table_cell`, and `?basic_block` in `grammar.lark`, and consolidated repeated inline span element subsets into `_span_common_inline`.

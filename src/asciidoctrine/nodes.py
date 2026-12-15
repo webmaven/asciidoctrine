@@ -1258,8 +1258,8 @@ class Image(BlockNode):
     """
     A block or inline node representing an image macro.
 
-    Corresponds to the `image::target[attrlist]` block macro or the
-    `image:target[attrlist]` inline macro in AsciiDoc. Encapsulates the image
+    Corresponds to the `pass:[image::target[attrlist]]` block macro or the
+    `pass:[image:target[attrlist]]` inline macro in AsciiDoc. Encapsulates the image
     target URI or relative path, syntactic form, structural categorization
     (`"block"` or `"inline"`), and named attributes (such as `alt`, `width`,
     `height`, and `title`).

@@ -684,19 +684,7 @@ class TestInlines(unittest.TestCase):
         serialized = AsciiDocSerializerVisitor().serialize(doc)
         self.assertEqual(serialized.strip(), "Visit https://google.com for info.")
 
-        # 8. Render to docutils
-        from asciidoctrine.docutils_backend import asciidoc_to_docutils
-
-        docutils_root = asciidoc_to_docutils("Visit https://google.com for info.")
-        # Search for reference node
-        import docutils.nodes as docutils_nodes
-
-        ref_nodes = list(docutils_root.findall(docutils_nodes.reference))
-        self.assertEqual(len(ref_nodes), 1)
-        self.assertEqual(ref_nodes[0]["refuri"], "https://google.com")
-        self.assertEqual(ref_nodes[0].astext(), "https://google.com")
-
-        # 9. Standard link with attributes takes priority over bare URL
+        # 8. Standard link with attributes takes priority over bare URL
         ast2 = self._strip_locations(
             parse_to_ast("Visit https://google.com[Google] today.").to_dict()
         )
@@ -787,20 +775,20 @@ class TestInlines(unittest.TestCase):
         self.assertEqual(span["variant"], "emphasis")
         self.assertEqual(span["attributes"]["role"], "cite")
 
-        # 9. Docutils backend role class mapping
-        from asciidoctrine.docutils_backend import asciidoc_to_docutils
+        # 9. Inline role attribute preservation on marked and strong spans
+        # 9a. Marked text with role
+        ast1 = self._strip_locations(
+            parse_to_ast("[.line-through]##struck##\n").to_dict()
+        )
+        span1 = ast1["blocks"][0]["inlines"][0]
+        self.assertEqual(span1["variant"], "mark")
+        self.assertEqual(span1["attributes"]["role"], "line-through")
 
-        # 9a. Marked text with role -> inline node with CSS class
-        doc1 = asciidoc_to_docutils("[.line-through]##struck##\n")
-        para1 = doc1[0]
-        span1 = para1[0]
-        self.assertIn("line-through", span1["classes"])
-
-        # 9b. Bold with role -> strong node with CSS class
-        doc2 = asciidoc_to_docutils("[.important]*bold*\n")
-        para2 = doc2[0]
-        span2 = para2[0]
-        self.assertIn("important", span2["classes"])
+        # 9b. Bold with role
+        ast2 = self._strip_locations(parse_to_ast("[.important]*bold*\n").to_dict())
+        span2 = ast2["blocks"][0]["inlines"][0]
+        self.assertEqual(span2["variant"], "strong")
+        self.assertEqual(span2["attributes"]["role"], "important")
 
     def test_footnote_resolution_and_catalog(self):
         from asciidoctrine.resolver import ASGResolver

@@ -82,7 +82,7 @@ def test_docinfo_safe_mode_traversal_prevention():
             assert "leaked" not in asg["docinfo"]["head_content"]
 
 
-def test_docinfo_docutils_rendering():
+def test_docinfo_asg_resolution():
     with tempfile.TemporaryDirectory() as tmpdir:
         head_path = os.path.join(tmpdir, "docinfo.html")
         footer_path = os.path.join(tmpdir, "docinfo-footer.html")
@@ -92,11 +92,8 @@ def test_docinfo_docutils_rendering():
             f.write("<script>console.log('footer-rendered');</script>\n")
 
         doc_source = ":docinfo: shared\n\nHello World\n"
+        ast = parse_to_ast(doc_source, base_dir=tmpdir)
+        asg = ASGResolver().resolve(ast)
 
-        from asciidoctrine.docutils_backend import asciidoc_to_docutils
-
-        docutils_doc = asciidoc_to_docutils(doc_source, base_dir=tmpdir)
-        xml = docutils_doc.pformat()
-
-        assert "custom-docinfo" in xml
-        assert "footer-rendered" in xml
+        assert "custom-docinfo" in asg["docinfo"]["head_content"]
+        assert "footer-rendered" in asg["docinfo"]["footer_content"]
