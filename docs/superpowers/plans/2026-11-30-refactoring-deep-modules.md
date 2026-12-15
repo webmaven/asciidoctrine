@@ -269,7 +269,7 @@
 - [x] **Step 3:** Run `pytest --cov=asciidoctype --cov-fail-under=95`, `ruff`, `mypy src/asciidoctype`; independent reviewer subagent & commit.
 
 #### Task 4.5: `golem` P1 — `GolemSpecs` Hook Overhaul, Asset/Template/Watch Hooks & Workaround Deletion (`golem#46`; refs `golem#41`)
-- [ ] **Step 1 (Overhaul `GolemSpecs` & Call Sites in `plugins/__init__.py`, `engine.py`, `staleness.py`, `assets.py`, `cli.py`):** Write failing RED tests in `tests/test_plugins.py`, `tests/test_staleness.py`, `tests/test_assets.py`, and `tests/test_cli.py`, then implement:
+- [x] **Step 1 (Overhaul `GolemSpecs` & Call Sites in `plugins/__init__.py`, `engine.py`, `staleness.py`, `assets.py`, `cli.py`):** Write failing RED tests in `tests/test_plugins.py`, `tests/test_staleness.py`, `tests/test_assets.py`, and `tests/test_cli.py`, then implement:
   - **Remove `on_pre_parse(raw_content)`** outright under Zero-Shim Policy (`src/golem/plugins/__init__.py:188`, `engine.py:602-624, 836-850`).
   - **Re-parameterize `on_ast_created(ast: Document, doc_path: Path, config: GolemConfig, strict: bool = False) -> Document`** (`plugins/__init__.py:213`, `engine.py:390, 861`) and **`on_post_render(html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str`** (`plugins/__init__.py:299`, `engine.py:719`).
   - **Add `golem_template_dirs(config: GolemConfig) -> list[Path]`** wired into `StalenessTracker._get_template_search_paths()` (`staleness.py:253`) and `BuildEngine` `plugin_search_paths` (`engine.py:592`).
@@ -277,12 +277,12 @@
   - **Add `golem_watch_dirs(config: GolemConfig) -> list[Path]`** wired into `golem serve` `watch_directories` (`cli.py:1370-1374`, alongside `static_dir` and `plugins_dir`), with `apidoc` returning configured `api_packages` source roots.
   - **Add `golem_external_inputs(config: GolemConfig) -> list[Path]`** in `StalenessTracker._scan_changed_files()` (`staleness.py:459-495`) so non-`.adoc` external plugin inputs (`.yaml`, `.json`, `.bib`) are hashed from the very first build and reliably delivered in `changed_files` to `golem_mark_stale`.
   - **Update `golem new plugin` template (`cli.py:934-995`)** to scaffold `on_build_start`, `on_asg_created` (using `ExtensionBlock` + `TemplateContext`), and `on_check_document` instead of `on_post_render`.
-- [ ] **Step 2 (Adopt Sibling P1 Contracts & Delete Workarounds):**
+- [x] **Step 2 (Adopt Sibling P1 Contracts & Delete Workarounds):**
   - Delete `_patch_asciidoctest_docstring_fastpath()` and `_resolve_package_module()` in `src/golem/plugins/doctest/runner.py:15-72`, calling `asciidoctest`'s native fast-path & `load_module_from_path()`.
   - Delete `GolemRenderer.highlight_code()` and `GolemRenderer.get_listing_uid()` overrides in `src/golem/renderer.py`, wire `golem/views.py` as an `asciidoctype` `ViewProvider` (retiring `golem/views_protocol.py`), mark Golem's custom HTML emitter methods with `@asciidoctype.trusted_markup` (cleaning `render_signature_html`), and convert the two `xfail` tripwires in `tests/test_upstream_tripwires.py` (`asciidoctype#9`, `asciidoctype#10`) into normal passing regression tests.
   - Switch `golem.plugins.apidoc` (`sources.py`, `docstrings.py`, `apidoc/__init__.py`) from `.name = ...` mutation and import-time `register_template_directory()` to `ExtensionBlock(kind=...)` and `@hookimpl def golem_template_dirs(config)`.
   - Import `SECTION_ALIASES` and `classify_section_title` from `asciidocstring` (deleting mirrored `_SECTION_ALIASES` / `_semantic_role` in `primitives.py:63-92,202-227` and deduplicating `_slugify`), and replace `extract_metadata_from_doc()` (`src/golem/metadata.py:99-150`) with `asciidoctrine.parse_header()`.
-- [ ] **Step 3:** Run `pytest`, `ruff`, `mypy src/golem`, and `golem build --clean`; independent reviewer subagent & commit.
+- [x] **Step 3:** Run `pytest`, `ruff`, `mypy src/golem`, and `golem build --clean`; independent reviewer subagent & commit.
 
 #### Task 4.6: Gate VI Execution — Post-P1 Ecosystem Smoke & Benchmark (-> PAUSE #4)
 - [x] **Step 1:** Run `$PY bin/bench.py --compare tmp/bench_post_phase2.json --json-out tmp/bench_post_phase4_p1.json` in `asciidoctrine`.
