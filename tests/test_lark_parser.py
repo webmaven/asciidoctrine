@@ -343,7 +343,7 @@ def test_earley_helpers_and_cache_fallback(monkeypatch, tmp_path):
     assert eo.regex_first_chars(r"\s") is not None
     assert eo.regex_first_chars(r"\w") is None
     assert eo.regex_first_chars(r"[\x00-\xff]") is None
-    assert eo.regex_first_chars(r"a", lp.re.IGNORECASE) == frozenset({"a", "A"})
+    assert eo.regex_first_chars(r"a", eo.re.IGNORECASE) == frozenset({"a", "A"})
     assert eo.regex_first_chars(r"(a|b)?c") is not None
     assert eo.regex_first_chars(r"a*") is None
 
