@@ -328,38 +328,44 @@
 - [x] **Step 4:** Run `pytest -k "not functional" -q`, `ChartBounds`, `$PY bin/bench.py --tier quick --compare tmp/bench_post_phase4_p1.json` (confirming `ItemsDelta +0.0%` on Pass-1), `ruff`, `mypy`, `sphinx -W`; independent reviewer subagent & commit.
 
 #### Task 5.4: Gate VII Execution — Post-P2 Structural Smoke, Benchmark & Ecosystem Profiling (-> PAUSE #5)
-- [ ] **Step 1:** Run full `$PY bin/bench.py --compare tmp/bench_post_phase4_p1.json --json-out tmp/bench_post_phase5_p2.json` + `ChartBounds` + `./run-tck.sh` in `asciidoctrine`.
-- [ ] **Step 2:** Run `pytest`, `ruff`, and `mypy` across all 7 repos, plus `$PY -m sphinx -W -b html docs/ docs/_build/html` in `asciidoctrine` and `sphinx-asciidoctrine`.
-- [ ] **Step 3:** Run `golem build --clean` (**Gate VII Smoke**) and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase4_p1.json --json-out tmp/golem_bench_phase5_p2.json` (**Gate VII Benchmark**).
-- [ ] **Step 4 (Pre-Phase-6 Ecosystem Profiling — Validate Highest-Impact Optimization):** Before implementing `ASTCache` in Phase 6, profile the refactored ecosystem end-to-end to rank actual bottlenecks by `%` of wall-clock and peak memory:
-  1. **Golem CPU Attribution (`cProfile` / `py-spy`):** Profile a cold full-site build and a warm template-only rebuild in `benchmarks/bench_golem.py` (`--profile`), bucketing cumulative and self time across `asciidoctrine` (Preprocessor, Pass-1 Earley, Pass-2 Inline Earley, Transformer, `ASGResolver`/`WorkspaceCatalog`), `asciidocstring`, `asciidoctype` (Chameleon ZPT, Pygments `highlight_code`, `render_math`), and `golem` (`apidoc`/Griffe, `views.py`, `StalenessTracker`, `NavigationBuilder`, `index_glossary`).
-  2. **Parse-Call Duplication Audit (`ASTCache` Upper Bound):** Instrument `parse_to_ast` across a Golem cold build and Sphinx `-W` builds (`asciidoctrine`, `sphinx-asciidoctrine`) to report total calls vs. unique `(sha256(source), kwargs)` keys and time spent on duplicate vs. unique parses by caller.
-  3. **Standalone `asciidoctrine` Hot-Path Profile:** Capture `cProfile`/`py-spy` breakdown on the slowest `bin/bench.py` cases (`large_table_50R`, `repo_readme`, `prose_inline_dense_80B`) post-Task 5.3 modular grammar split.
-  4. **Memory Attribution (`tracemalloc`):** Capture top allocation sites driving Golem's peak RSS before introducing an in-memory `MemoryASTCache`.
-- [ ] **Step 5 — PAUSE #5:** Present Gate VII benchmark results and the ranked ecosystem profiling report for Owner evaluation to confirm whether Phase 6 (`ASTCache` & `parse_to_asg`) is the highest-impact next step or if a higher-leverage bottleneck should be prioritized first.
+- [x] **Step 1:** Run full `$PY bin/bench.py --compare tmp/bench_post_phase4_p1.json --json-out tmp/bench_post_phase5_p2.json` + `ChartBounds` + `./run-tck.sh` in `asciidoctrine` (`ItemsDelta = +0.0%` across all 9 quick docs + 5 inline benchmarks).
+- [x] **Step 2:** Run `pytest`, `ruff`, and `mypy` across all 7 repos, plus `$PY -m sphinx -W -b html docs/ docs/_build/html` in `asciidoctrine` and `sphinx-asciidoctrine` (0 errors, 0 warnings).
+- [x] **Step 3:** Run `golem build --clean` (**Gate VII Smoke**) and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase4_p1.json --json-out tmp/golem_bench_phase5_p2.json` (**Gate VII Benchmark**: Cold `110.824s`, Warm No-Op `0.701s` 1.26x, Warm Template-Only `11.796s` 1.06x, Warm Single-Doc Edit `0.908s` 1.44x).
+- [x] **Step 4 (Pre-Phase-6 Ecosystem Profiling — Validate Highest-Impact Optimization):** Profiled Golem cold/warm builds, Sphinx `-E` builds, standalone `asciidoctrine` hot paths, and `tracemalloc` memory:
+  - Fixed top-2 Golem cold-build bugs immediately (`152757e`: `_build_link_map` caching `-40.1s` + `extract_used_node_types` $O(2^d)$ traversal fix `-26.4s`, cutting profiled cold build by ~27%) and added `apidoc` mtime fast-path (`acb814d`) + filed `webmaven/golem#48`.
+  - Measured `ASTCache` cold-build ceiling on Golem at `0.8%` (`0.90s` / `118.28s` parse time; Sphinx `-E` ceiling `18–21%`), while `earley_forest.visit` is `44–46%` of standalone parse time (`48.1s` in Golem), `griffe` `get_module` is `24.3s`, and `table_cell` recursive `parse_to_ast` is `7.6s` (322 calls).
+- [x] **Step 5 — PAUSE #5:** Owner evaluated Gate VII profiling results and approved deferring `ASTCache` to the next wave in favor of Revised Phase 6 (`asciidoctrine` hot-path + `parse_to_asg()`) and Phase 6B (`golem` Griffe cache + `golem#48`).
 
 ---
 
-### Phase 6 — Instantiable `ASTCache`, Preset Factories, `parse_to_asg()` & Gate VIII (Trimmed Post-Remediation Scope)
+### Phase 6 — `asciidoctrine` Hot-Path Optimization (`earley_forest.visit`, `table_cell` Pass-2), `parse_to_asg()` & Gate VIII (-> PAUSE #6)
 
-> **Why Trimmed from Original Phase 3:** Golem's `BuildEngine._asg_cache` (fixed for reverse-include invalidation in Task 3.4) already caches post-plugin-hook resolved trees per document, so enabling a global deepcopying AST cache inside Golem's full-page `_compile_to_asg()` would double-cache and slow cold builds. Instead, `asciidoctrine` provides an explicit, subclassable `ASTCache` + `MemoryASTCache` with tunable policy knobs and preset factories so each consumer (`asciidocstring` read-only snippets, `sphinx-asciidoctrine` per-build `app.env`, live-watch tools, and future `LodumASTCache` persistent backends) owns its exact lifecycle and copy/invalidation policy with **zero** process-global mutable AST state.
+- [ ] **Task 6.1 (`asciidoctrine` — `table_cell` Pass-2 `parse_inlines()` & `parse_to_asg()` — `asciidoctrine#140`):**
+  - Route non-`a`-style single-paragraph table cells in `BlockTransformer.table_cell` directly to Pass-2 `parse_inlines()` instead of recursive `parse_to_ast()` (preserving `a`-style block cells and multi-paragraph cells).
+  - Add top-level `parse_to_asg(source, ..., catalog=None, current_file_id="root", macro_handlers=None, include_locations=True) -> dict[str, Any]` exported in `asciidoctrine.__all__` and replace `use_cache: bool` / `_cached_parse_to_ast` / `clear_ast_cache()` cleanly.
+  - Unit tests, `dev.ps1 verify`, `sphinx -W`, independent reviewer subagent & commit.
+- [ ] **Task 6.2 (`asciidoctrine` — `earley_forest.visit` / SPPF Hot-Path Optimization):**
+  - Profile and optimize the `lark.parsers.earley_forest.visit` SPPF-to-CST bottleneck (`44–46%` of standalone parse time, `48.1s` in Golem) while preserving 100% AST/TCK parity and `ItemsDelta <= +0.0%`.
+  - Unit tests, `dev.ps1 verify`, `bin/bench.py --tier quick --compare tmp/bench_post_phase5_p2.json`, independent reviewer subagent & commit.
+- [ ] **Task 6.3 — Gate VIII Execution (Dependent Updates, Smoke & Benchmarks -> PAUSE #6):**
+  - Adopt `parse_to_asg()` in `asciidoctrine/bin/tck-adapter.py` and `asciidoctype` (`asciidoctype#14`); verify all 7 repos (`pytest`, `ruff`, `mypy`, `sphinx -W`).
+  - Run `asciidoctrine` `bin/bench.py --compare tmp/bench_post_phase5_p2.json --json-out tmp/bench_post_phase6_opt.json`, `golem build --clean` (**Gate VIII Smoke**), and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase5_p2.json --json-out tmp/golem_bench_phase6_opt.json` (**Gate VIII Benchmark**).
+  - **PAUSE #6:** Present Gate VIII results for Owner evaluation before Phase 6B.
 
-- [ ] **Task 6.1 (`loader.py`, `cache.py`, `lark_parser.py`, `__init__.py` — `asciidoctrine#140` Option A Refined):**
-  - Add hermetic `FileProvider.fingerprint(path: str) -> Hashable | None` in `src/asciidoctrine/loader.py` (`(st_mtime_ns, st_size)` on `FsLoader`, content SHA-256 on `MemoryLoader`) so include staleness checks never bypass `FileProvider` with raw `os.stat()`.
-  - Implement `ASTCache` ABC and thread-safe LRU `MemoryASTCache` in `src/asciidoctrine/cache.py`:
-    - Policy knobs on `ASTCache`: `max_source_len: int | None = 262_144`, `copy_mode: Literal["always", "on_put", "none"] = "always"`, `validate_includes: bool = True` (via `loader.fingerprint`), `replay_warnings: bool = True`.
-    - Concrete template-method orchestration (`get_or_parse`, `invalidate_source`, `invalidate_include`, `clear`), bound scripter helpers (`cache.parse_to_ast(source, **kwargs)`, `cache.parse_to_asg(source, **kwargs)`), and narrow storage hooks (`_load(key)`, `_store(key, entry)`) for subclassing (e.g., future `LodumASTCache`).
-    - Preset factory classmethods on `MemoryASTCache`:
-      - `MemoryASTCache.for_snippets(maxsize=512, max_source_len=16_384)` (`copy_mode="none"`, `validate_includes=False`)
-      - `MemoryASTCache.for_batch_build(maxsize=512, max_source_len=262_144)` (`copy_mode="always"`, `validate_includes=False`)
-      - `MemoryASTCache.for_watch_mode(maxsize=256, max_source_len=262_144)` (`copy_mode="always"`, `validate_includes=True`)
-  - Replace `use_cache: bool = False`, `_cached_parse_to_ast`, and top-level `clear_ast_cache()` outright (Zero-Shim Policy) with `cache: ASTCache | None = None` on `parse_to_ast()` and new `parse_to_asg(source, ..., catalog=None, current_file_id="root", macro_handlers=None, include_locations=True, cache=None) -> dict[str, Any]`; export `ASTCache`, `MemoryASTCache`, and `parse_to_asg` in `asciidoctrine.__all__`.
-  - Unit & concurrency tests (`>= 95%` coverage on `cache.py`, testing all 3 `copy_mode`s, `MemoryLoader` + `FsLoader` include invalidation, warning replay, custom `ASTCache` subclassing, and multi-thread stampede safety), `ruff`, `mypy`, `sphinx -W`, subagent review & commit.
-- [ ] **Task 6.2 — Gate VIII Execution (Targeted Ecosystem Wiring, Smoke & Benchmarks -> PAUSE #6; `asciidocstring#19`, `sphinx-asciidoctrine#3`, `golem#45`, `asciidoctype#14`, `asciidoctrine#140`):**
-  1. Wire `MemoryASTCache.for_snippets()` into `asciidocstring` (`asciidocstring#19`, read-only AST traversal -> zero `deepcopy`!) and `golem/src/golem/views.py` (`golem#45`); attach `MemoryASTCache.for_batch_build()` to Sphinx's `app.env` in `sphinx-asciidoctrine` (`sphinx-asciidoctrine#3`, GC'd at build end); adopt `parse_to_asg()` in `asciidoctrine/bin/tck-adapter.py` (`asciidoctrine#140`) and `asciidoctype` gallery/integration callers (`asciidoctype#14`); leave `cache=None` on `Golem`'s full-page `BuildEngine._compile_to_asg()`.
-  2. Benchmark `asciidoctrine`: cold `$PY bin/bench.py --compare tmp/bench_post_phase5_p2.json --json-out tmp/bench_post_phase6_cache.json` (0% cold regression) + `MemoryASTCache` hit/copy-mode/invalidation benchmark across snippet and include workloads.
-  3. Run full `pytest`, `ruff`, and `mypy` across all 7 repos, `sphinx -W` docs builds, `golem build --clean`, and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase5_p2.json --json-out tmp/golem_bench_phase6_cache.json` (measuring docstring/apidoc & multi-view snippet cache speedup with zero stale include leakage).
-  4. **PAUSE #6:** Present Gate VIII results for Owner evaluation before Phase 7.
+---
+
+### Phase 6B — `golem` Performance & Simplification (`apidoc` Griffe Cache & `golem#48` Unified Single Scan) + Gate IX (-> PAUSE #7)
+
+- [ ] **Task 6B.1 (`golem` — `apidoc` Build-Scoped Griffe Module Cache):**
+  - Eliminate redundant `griffe` `visitor.py:get_module` calls (2,739 calls / `24.3s` in cold build) by sharing a build-scoped module/object lookup cache across `apidoc` macro expansions.
+  - Unit tests, `.\bin\verify.ps1`, independent reviewer subagent & commit.
+- [ ] **Task 6B.2 (`golem#48` — Unified Single `(mtime_ns, size)` Scan for `StalenessTracker` & `apidoc`):**
+  - Store `(st_mtime_ns, st_size)` alongside `sha256` in `.golem/cache.json` to skip reading/hashing unchanged files.
+  - Unify `apidoc`'s `.py` scanning with `StalenessTracker` via `golem_external_inputs` / `golem_discover_virtual_pages`, removing `_apidoc_stubs_up_to_date()` and the duplicate pre-build directory walk.
+  - Unit tests, `.\bin\verify.ps1`, independent reviewer subagent & commit.
+- [ ] **Task 6B.3 — Gate IX Execution (Golem Smoke & Cold/Warm/Cold-No-Op Benchmark -> PAUSE #7):**
+  - Run `golem build --clean` (**Gate IX Smoke**), `golem check --strict`, and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase6_opt.json --json-out tmp/golem_bench_phase6b_golem.json` plus cold-process CLI no-op timing (**Gate IX Benchmark**).
+  - **PAUSE #7:** Present Gate IX results for Owner evaluation before Phase 7 final conformance sweep.
 
 ---
 
@@ -438,6 +444,6 @@
 
 ## Out of Scope (Next Wave After This Branch)
 
-- Issue #140 Option B (`LodumASTCache(ASTCache)` persistent sharded on-disk cache subclass) and `preprocessor.py` P2 refactor.
+- Deferred `ASTCache` / `MemoryASTCache` + `FileProvider.fingerprint` (Issue #140 Option A) and `LodumASTCache(ASTCache)` persistent sharded on-disk cache subclass (Option B), plus `preprocessor.py` P2 refactor.
 - ASG 1.0 schema conformance follow-up PR (`#146` block `id` + `metadata`, `#147` `Verse` as `leafBlock`, `#148` `attribution`/`citetitle`/`style` in `metadata.attributes`).
 - Coordinated alpha/beta releases across all 7 packages, Golem UI refresh, deferred AsciiDoc features + TCK expansion, coordinated branding, migrating `asciidoctrine`/`asciidocstring`/`asciidoctest`/`asciidoctype` docs to Golem (`sphinx-asciidoctrine` remaining self-hosted on Sphinx), and onboarding additional projects to Golem.
