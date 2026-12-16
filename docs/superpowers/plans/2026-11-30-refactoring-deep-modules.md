@@ -363,8 +363,13 @@
   - Store `(st_mtime_ns, st_size)` alongside `sha256` in `.golem/cache.json` to skip reading/hashing unchanged files.
   - Unify `apidoc`'s `.py` scanning with `StalenessTracker` via `golem_external_inputs` / `golem_discover_virtual_pages`, removing `_apidoc_stubs_up_to_date()` and the duplicate pre-build directory walk.
   - Unit tests, `.\bin\verify.ps1`, independent reviewer subagent & commit.
-- [ ] **Task 6B.3 — Gate IX Execution (Golem Smoke & Cold/Warm/Cold-No-Op Benchmark -> PAUSE #7):**
-  - Run `golem build --clean` (**Gate IX Smoke**), `golem check --strict`, and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase6_opt.json --json-out tmp/golem_bench_phase6b_golem.json` plus cold-process CLI no-op timing (**Gate IX Benchmark**).
+- [x] **Task 6B.3 — Gate IX Execution (Golem Smoke & Cold/Warm/Cold-No-Op Benchmark -> PAUSE #7):**
+  - Run `golem build --clean` (**Gate IX Smoke**, 69 pages), `golem check --strict` (exit 0), 3x cold-process CLI no-op (`2.124s` median: `2.080s`–`2.158s`), and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase6_opt.json --json-out tmp/golem_bench_phase6b_golem.json` (**Gate IX Benchmark** — `golem d41b22e` + `asciidoctrine 4a6c119`):
+    - **Cold Full-Site (69 pages):** **`37.399s`** (`36.65s`–`44.74s`) vs `83.846s` Gate VIII (**2.24x / `-46.45s`**) and `110.824s` Gate VII (**2.96x**).
+    - **Peak RSS (Cold):** **`151.89 MiB`** vs `587.75 MiB` (**`-435.86 MiB` / 3.87x less RAM**).
+    - **Warm No-Op (0 pages):** **`0.260s`** vs `0.853s` (**3.28x / `-69.5%`**).
+    - **Warm Single-Doc Edit (1 page):** **`0.334s`** vs `0.835s` (**2.50x / `-60.0%`**).
+    - **Warm Template-Only (69 pages):** **`5.350s`** vs `5.797s` (**1.08x**; **2.35x** vs Gate VI `12.551s`).
   - **PAUSE #7:** Present Gate IX results for Owner evaluation before Phase 7 final conformance sweep.
 
 ---
