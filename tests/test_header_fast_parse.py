@@ -83,3 +83,60 @@ def test_parse_header_matches_full_parse_on_level2_heading() -> None:
     info = parse_header(source)
     assert info.title is None
     assert info.has_content_body is True
+
+
+def test_parse_header_continuation_edge_cases() -> None:
+    """Trailing backslash at EOF and hard-wrap `+` continuations are handled."""
+    # Trailing ` \` at EOF
+    info_bs_eof = parse_header("= Doc\n:a: hello \\")
+    assert info_bs_eof.attributes["a"] == "hello"
+    assert info_bs_eof.has_content_body is False
+
+    # Hard-wrap ` +` across multiple lines
+    info_plus = parse_header("= Doc\n:b: first +\nsecond +\nthird\n\nBody.\n")
+    assert info_plus.attributes["b"] == "first\n second\n third"
+    assert info_plus.has_content_body is True
+
+    # Hard-wrap ` +` at EOF
+    info_plus_eof = parse_header("= Doc\n:c: only +")
+    assert info_plus_eof.attributes["c"] == "only\n"
+    assert info_plus_eof.has_content_body is False
+
+
+def test_parse_header_post_header_comments_and_blank_lines() -> None:
+    """Post-header blank lines and comments alone do not count as body content."""
+    # Blank lines + block comment + line comment, no body
+    no_body = "= Doc\n\n\n////\nignored block comment\n////\n// ignored line comment\n"
+    info_empty = parse_header(no_body)
+    assert info_empty.title == "Doc"
+    assert info_empty.has_content_body is False
+
+    # Same comments followed by real body content
+    with_body = no_body + "\nReal body paragraph.\n"
+    info_body = parse_header(with_body)
+    assert info_body.title == "Doc"
+    assert info_body.has_content_body is True
+
+
+def test_parse_header_leading_block_comment_and_pre_title_negation() -> None:
+    """Leading `////` block comments and pre-title negated attributes are processed."""
+    source = (
+        "////\n"
+        "Leading block comment\n"
+        "across multiple lines\n"
+        "////\n"
+        ":foo: bar\n"
+        ":!foo:\n"
+        ":baz: qux\n"
+        ":baz!:\n"
+        "= Title After Block Comment\n"
+        "// line comment inside header\n"
+        ":toc: right\n"
+        "== Immediate Section Without Blank Line\n"
+    )
+    info = parse_header(source)
+    assert info.title == "Title After Block Comment"
+    assert "foo" not in info.attributes
+    assert "baz" not in info.attributes
+    assert info.attributes["toc"] == "right"
+    assert info.has_content_body is True
