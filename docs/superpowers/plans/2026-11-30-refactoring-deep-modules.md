@@ -356,7 +356,7 @@
 
 ### Phase 6B — `golem` Performance & Simplification (`apidoc` Griffe Cache & `golem#48` Unified Single Scan) + Gate IX (-> PAUSE #7)
 
-- [ ] **Task 6B.1 (`golem` — `apidoc` Build-Scoped Griffe Module Cache):**
+- [x] **Task 6B.1 (`golem` — `apidoc` Build-Scoped Griffe Module Cache):**
   - Eliminate redundant `griffe` `visitor.py:get_module` calls (2,739 calls / `24.3s` in cold build) by sharing a build-scoped module/object lookup cache across `apidoc` macro expansions.
   - Unit tests, `.\bin\verify.ps1`, independent reviewer subagent & commit.
 - [ ] **Task 6B.2 (`golem#48` — Unified Single `(mtime_ns, size)` Scan for `StalenessTracker` & `apidoc`):**
