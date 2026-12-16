@@ -347,9 +347,9 @@
 - [x] **Task 6.2 (`asciidoctrine` — `earley_forest.visit` / SPPF Hot-Path Optimization):**
   - Profile and optimize the `lark.parsers.earley_forest.visit` SPPF-to-CST bottleneck (`44–46%` of standalone parse time, `48.1s` in Golem) while preserving 100% AST/TCK parity and `ItemsDelta <= +0.0%`.
   - Unit tests, `dev.ps1 verify`, `bin/bench.py --tier quick --compare tmp/bench_post_phase5_p2.json`, independent reviewer subagent & commit.
-- [ ] **Task 6.3 — Gate VIII Execution (Dependent Updates, Smoke & Benchmarks -> PAUSE #6):**
-  - Adopt `parse_to_asg()` in `asciidoctrine/bin/tck-adapter.py` and `asciidoctype` (`asciidoctype#14`); verify all 7 repos (`pytest`, `ruff`, `mypy`, `sphinx -W`).
-  - Run `asciidoctrine` `bin/bench.py --compare tmp/bench_post_phase5_p2.json --json-out tmp/bench_post_phase6_opt.json`, `golem build --clean` (**Gate VIII Smoke**), and `benchmarks/bench_golem.py --compare tmp/golem_bench_phase5_p2.json --json-out tmp/golem_bench_phase6_opt.json` (**Gate VIII Benchmark**).
+- [x] **Task 6.3 — Gate VIII Execution (Dependent Updates, Smoke & Benchmarks -> PAUSE #6):**
+  - Adopt `parse_to_asg()` in `asciidoctrine/bin/tck-adapter.py` (`f2a4263`, 13/13 upstream Node.js TCK) and `asciidoctype` (`0aaaba8`, `asciidoctype#14`); verified all 7 repos (`pytest`, `ruff`, `mypy`, `sphinx -W` in `asciidoctrine` and `sphinx-asciidoctrine`).
+  - Run `asciidoctrine` `bin/bench.py --compare tmp/bench_post_phase5_p2.json --json-out tmp/bench_post_phase6_opt.json` (**1.90x** parse / **1.87x** end-to-end geometric mean across 9 matched docs, `ItemsDelta = +0.0%`), `golem build --clean` (**Gate VIII Smoke**, 69 pages), and `benchmarks/bench_golem.py --json-out tmp/golem_bench_phase6_opt.json` (**Gate VIII Benchmark**: Cold Full-Site **`80.858s`** vs `110.824s` Gate VII [**1.37x** / `-30.0s`], Warm Template-Only **`5.802s`** vs `11.796s` [**2.03x**], Warm No-Op **`0.768s`**, Warm Single-Doc Edit **`0.892s`**).
   - **PAUSE #6:** Present Gate VIII results for Owner evaluation before Phase 6B.
 
 ---
