@@ -20,13 +20,13 @@ from bench import (  # noqa: E402
 )
 
 from asciidoctrine.lark_parser import (  # noqa: E402
+    AsciiDocTransformer,
     get_document_parser,
     get_inline_parser,
     parse_inlines,
     parse_to_ast,
 )
 from asciidoctrine.preprocessor import Preprocessor  # noqa: E402
-from asciidoctrine.transformers import AsciiDocTransformer  # noqa: E402
 
 
 def _measure_earley_items(source: str) -> tuple[int, int, int]:

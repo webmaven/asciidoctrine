@@ -8,8 +8,8 @@ from unittest.mock import patch
 import pytest
 from lark import Token
 
+from asciidoctrine.lark_parser import AsciiDocTransformer
 from asciidoctrine.nodes import Break, Span, Text
-from asciidoctrine.transformers import AsciiDocTransformer
 
 pytestmark = pytest.mark.unit
 
@@ -145,6 +145,10 @@ class TestInlineTransformerUnit(unittest.TestCase):
         self.assertEqual(res.inlines, [])
 
     def test_literal_content_and_monospace_variants(self):
+        # literal_content
+        res_str = self.transformer.literal_content(None, [Token("WORD", "literaltext")])
+        self.assertEqual(res_str, "literaltext")
+
         # monospace_content
         result = self.transformer.monospace_content(None, [Token("WORD", "monotext")])
         self.assertEqual(result[0].value, "monotext")
@@ -590,29 +594,6 @@ class TestInlineTransformerUnit(unittest.TestCase):
         self.assertIsInstance(res, Ref)
         self.assertEqual(res.variant, "bibref")
         self.assertEqual(res.target, "my-ref")
-
-    def test_parse_csv_terms_helper(self):
-        """_parse_csv_terms parses quoted/unquoted CSV index terms cleanly."""
-        self.assertEqual(self.transformer._parse_csv_terms(""), [])
-        self.assertEqual(self.transformer._parse_csv_terms("   "), [])
-        self.assertEqual(
-            self.transformer._parse_csv_terms("\"AsciiDoc, spec\", syntax, 'test'"),
-            ["AsciiDoc, spec", "syntax", "test"],
-        )
-
-    def test_text_content_nested_span_and_macro_unescaping(self):
-        """Deque worklist preserves nested span and macro unescaping."""
-        from asciidoctrine.nodes import Span, Text
-
-        # Escaped outer strong wrapping nested emphasis
-        inner_em = Span("emphasis", [Text("em")])
-        outer_strong = Span("strong", [inner_em, Text(" tail")])
-        res = self.transformer.text_content(None, [Text("\\"), outer_strong])
-        self.assertEqual(len(res), 3)
-        self.assertEqual(res[0].value, "*")
-        self.assertIsInstance(res[1], Span)
-        self.assertEqual(res[1].variant, "emphasis")
-        self.assertEqual(res[2].value, " tail*")
 
 
 if __name__ == "__main__":

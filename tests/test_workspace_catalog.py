@@ -1,7 +1,7 @@
 import pytest
 
 from asciidoctrine.nodes import Document, Paragraph, Section
-from asciidoctrine.workspace import WorkspaceCatalog
+from asciidoctrine.resolver import WorkspaceCatalog
 
 pytestmark = pytest.mark.unit
 

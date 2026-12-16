@@ -73,7 +73,7 @@ def test_local_tck(adoc_path: str) -> None:
     ast = parse_to_ast(source)
     from asciidoctrine.resolver import ASGResolver
 
-    resolver = ASGResolver()
+    resolver = ASGResolver(ast)
     asg = resolver.resolve(ast)
 
     if parse_type == "inline":

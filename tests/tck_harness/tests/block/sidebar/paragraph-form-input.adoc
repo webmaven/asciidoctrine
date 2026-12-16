@@ -1,2 +1,0 @@
-[sidebar]
-A paragraph-form sidebar.

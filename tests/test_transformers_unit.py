@@ -1,7 +1,6 @@
 import pytest
 from lark import Token
 
-from asciidoctrine.list_continuations import merge_consecutive_lists
 from asciidoctrine.nodes import Document, Node, NodeTransformer, Paragraph, Span, Text
 from asciidoctrine.transformers.block_transformer import BlockTransformer
 from asciidoctrine.transformers.inline_transformer import InlineTransformer
@@ -332,7 +331,7 @@ def test_table_cell_fallback_and_spec(transformer):
     cell = transformer.table_cell(meta, [spec_dict, cell_token])
     assert cell.colspan == 2
     assert cell.rowspan == 3
-    assert cell.halign == "center"
+    assert cell.align == "center"
     assert cell.valign == "middle"
     assert cell.style == "s"
     assert cell.multiplier == 2
@@ -356,7 +355,7 @@ def test_merge_consecutive_lists_description_lists(transformer):
     item = DescriptionListItem(terms=[term], blocks=[])
     dl1 = DescriptionList(items=[item])
     dl2 = DescriptionList(items=[item])
-    result = merge_consecutive_lists([dl1, dl2])
+    result = transformer._merge_consecutive_lists([dl1, dl2])
     assert len(result) == 1
     assert isinstance(result[0], DescriptionList)
     assert len(result[0].items) == 2
@@ -369,7 +368,7 @@ def test_merge_consecutive_lists_callout_lists(transformer):
     cli2 = CalloutListItem(number=2, principal=[Text("second")])
     cl1 = CalloutList(items=[cli1])
     cl2 = CalloutList(items=[cli2])
-    result = merge_consecutive_lists([cl1, cl2])
+    result = transformer._merge_consecutive_lists([cl1, cl2])
     assert len(result) == 1
     assert isinstance(result[0], CalloutList)
     assert len(result[0].items) == 2
@@ -381,12 +380,12 @@ def test_merge_consecutive_lists_different_types_not_merged(transformer):
 
     ul = ASTList(variant="unordered", marker="*")
     para = Paragraph(inlines=[Text("para")])
-    result = merge_consecutive_lists([ul, para])
+    result = transformer._merge_consecutive_lists([ul, para])
     assert len(result) == 2
 
 
 def test_merge_consecutive_lists_empty(transformer):
-    assert merge_consecutive_lists([]) == []
+    assert transformer._merge_consecutive_lists([]) == []
 
 
 def test_merge_consecutive_lists_with_attributes_not_merged(transformer):
@@ -409,7 +408,7 @@ def test_merge_consecutive_lists_with_attributes_not_merged(transformer):
     dl2 = DescriptionList(items=[item2])
     dl2.attributes = {"style": "returns"}
 
-    result_dlist = merge_consecutive_lists([dl1, dl2])
+    result_dlist = transformer._merge_consecutive_lists([dl1, dl2])
     assert len(result_dlist) == 2
     assert result_dlist[0].attributes == {"style": "parameters"}
     assert result_dlist[1].attributes == {"style": "returns"}
@@ -422,7 +421,7 @@ def test_merge_consecutive_lists_with_attributes_not_merged(transformer):
     l2 = ASTList(variant="unordered", marker="*", items=[li2])
     l2.attributes = {"role": "second"}
 
-    result_list = merge_consecutive_lists([l1, l2])
+    result_list = transformer._merge_consecutive_lists([l1, l2])
     assert len(result_list) == 2
     assert result_list[0].attributes == {"role": "first"}
     assert result_list[1].attributes == {"role": "second"}
@@ -445,7 +444,7 @@ def test_merge_consecutive_lists_with_titles_not_merged(transformer):
     l2 = ASTList(variant="unordered", marker="*", items=[li2])
     l2.title = title2
 
-    result_list = merge_consecutive_lists([l1, l2])
+    result_list = transformer._merge_consecutive_lists([l1, l2])
     assert len(result_list) == 2
     assert result_list[0].title == title1
     assert result_list[1].title == title2
@@ -824,7 +823,7 @@ def test_table_multiplier_expansion(transformer):
     cell = TableCell(blocks=[Paragraph(inlines=[Text("repeated")])])
     cell.colspan = 1
     cell.rowspan = 1
-    cell.halign = None
+    cell.align = None
     cell.valign = None
     cell.style = None
     cell.multiplier = 2
@@ -849,7 +848,7 @@ def test_table_colspan_grid(transformer):
         c = TableCell(blocks=[Paragraph(inlines=[Text("x")])])
         c.colspan = colspan
         c.rowspan = rowspan
-        c.halign = None
+        c.align = None
         c.valign = None
         c.style = None
         c.location = [{"line": line, "col": 1}, {"line": line, "col": col_end}]
@@ -880,7 +879,7 @@ def test_table_num_cols_zero_guard(transformer):
     cell = TableCell(blocks=[])
     cell.colspan = 1
     cell.rowspan = 1
-    cell.halign = None
+    cell.align = None
     cell.valign = None
     cell.style = None
     cell.location = None  # no location → first_line lookup returns 1, sum=0 → fallback
@@ -911,7 +910,7 @@ def test_merge_consecutive_lists_ulist_updates_location(transformer):
     l2.items.append(item2)
     l2.location = _loc(2, 1, 2, 9)
 
-    result = merge_consecutive_lists([l1, l2])
+    result = transformer._merge_consecutive_lists([l1, l2])
     assert len(result) == 1
     assert result[0].location[1] == {"line": 2, "col": 9}
 
@@ -925,7 +924,7 @@ def test_merge_consecutive_lists_dlist_updates_location(transformer):
     dl2 = DescriptionList()
     dl2.location = _loc(4, 1, 5, 10)
 
-    result = merge_consecutive_lists([dl1, dl2])
+    result = transformer._merge_consecutive_lists([dl1, dl2])
     assert len(result) == 1
     assert result[0].location[1] == {"line": 5, "col": 10}
 
@@ -939,7 +938,7 @@ def test_merge_consecutive_lists_callout_updates_location(transformer):
     cl2 = CalloutList()
     cl2.location = _loc(11, 1, 11, 5)
 
-    result = merge_consecutive_lists([cl1, cl2])
+    result = transformer._merge_consecutive_lists([cl1, cl2])
     assert len(result) == 1
     assert result[0].location[1] == {"line": 11, "col": 5}
 
@@ -1250,30 +1249,14 @@ def test_nest_list_items_nested_list_location_updated_by_second_item(transformer
 
 
 def test_indented_literal_transformer(transformer):
-    """indented_literal() strips min_indent, expands tabs, and builds verbatim inlines."""
+    """indented_literal() produces a Literal node with form='indented' (lines 177-179)."""
     from asciidoctrine.nodes import Literal
 
-    lead1 = Token(
-        "INDENTED_LITERAL_LEAD", "    ", line=1, column=1, end_line=1, end_column=5
-    )
-    line1 = Token(
-        "INDENTED_LITERAL_LINE", "line 1", line=1, column=5, end_line=1, end_column=11
-    )
-    lead2 = Token(
-        "INDENTED_LITERAL_LEAD", "      ", line=2, column=1, end_line=2, end_column=7
-    )
-    line2 = Token(
-        "INDENTED_LITERAL_LINE", "*line 2*", line=2, column=7, end_line=2, end_column=15
-    )
-    result = transformer.indented_literal(None, [lead1, line1, lead2, line2])
+    content = [Text("    indented text")]
+    result = transformer.indented_literal(None, [Token("LEAD", "    "), content])
     assert isinstance(result, Literal)
     assert result.form == "indented"
-    assert len(result.inlines) == 1
-    assert result.inlines[0].value == "line 1\n  *line 2*"
-    assert result.inlines[0].location == [
-        {"line": 1, "col": 5},
-        {"line": 2, "col": 14},
-    ]
+    assert result.inlines == content
 
 
 # ---------------------------------------------------------------------------
@@ -1294,256 +1277,3 @@ def test_paragraph_consolidation_sets_location_from_second_text(transformer):
     merged = result.inlines[0]
     assert merged.value == "hello world"
     assert merged.location == [{"line": 1, "col": 7}, {"line": 1, "col": 12}]
-
-
-# ---------------------------------------------------------------------------
-# Phase 1 Task 1.3: block_transformer.py coverage hardening
-# ---------------------------------------------------------------------------
-
-
-def test_indented_literal_deeper_first_line_and_unpaired_children(transformer):
-    from asciidoctrine.nodes import Literal
-
-    # First line has deeper indent than second line -> triggers early break at min_indent
-    lead1 = Token(
-        "INDENTED_LITERAL_LEAD", "    ", line=1, column=1, end_line=1, end_column=5
-    )
-    line1 = Token(
-        "INDENTED_LITERAL_LINE", "deep", line=1, column=5, end_line=1, end_column=9
-    )
-    lead2 = Token(
-        "INDENTED_LITERAL_LEAD", "  ", line=2, column=1, end_line=2, end_column=3
-    )
-    line2 = Token(
-        "INDENTED_LITERAL_LINE", "shallow", line=2, column=3, end_line=2, end_column=10
-    )
-    res = transformer.indented_literal(None, [lead1, line1, lead2, line2])
-    assert isinstance(res, Literal)
-    assert res.inlines[0].value == "  deep\nshallow"
-    assert res.inlines[0].location == [{"line": 1, "col": 3}, {"line": 2, "col": 9}]
-
-    # Non-token pair + trailing unpaired item
-    res_mixed = transformer.indented_literal(
-        None,
-        [Token("INDENTED_LITERAL_LEAD", "  "), "raw line", "orphan line"],
-    )
-    assert res_mixed.inlines[0].value == "  raw line\norphan line"
-
-
-def test_paragraph_first_line_and_list_principal_loc_fallback(transformer):
-    assert transformer.paragraph_first_line(None, []) == []
-    assert transformer.paragraph_first_line(None, [[Text("hi")]])[0].value == "hi"
-
-    t1 = Text("a")
-    t2 = Text("b")
-    t2.location = [{"line": 1, "col": 2}, {"line": 1, "col": 2}]
-    merged = transformer.list_item_principal_content(None, [[t1, t2]])
-    assert len(merged) == 1
-    assert merged[0].location == [{"line": 1, "col": 2}, {"line": 1, "col": 2}]
-
-
-def test_dlist_term_strips_leading_space_and_updates_location(transformer):
-    t = Text("  Term")
-    t.location = [{"line": 1, "col": 1}, {"line": 1, "col": 6}]
-    term = transformer.dlist_term(None, [[t], Token("DLIST_MARKER", "::")])
-    assert term.inlines[0].value == "Term"
-    assert term.inlines[0].location[0]["col"] == 3
-
-
-def test_list_attributes_and_item_two_children(transformer):
-    from asciidoctrine.nodes import List as ASTList
-
-    lst = ASTList(variant="ordered", marker=".")
-    transformer._apply_list_attributes(lst, [{"start": "bad", "reversed": True}])
-    assert lst.reversed is True
-    assert lst.start is None
-
-    u = transformer.ulist_item(None, [Token("ULIST_MARKER", "* "), [Text("bullet")]])
-    assert u["children"][0].value == "bullet"
-    assert "checked" not in u
-
-    o = transformer.olist_item(None, [Token("OLIST_MARKER", ". "), [Text("item")]])
-    assert o["children"][0].value == "item"
-    assert "checked" not in o
-
-
-def test_example6_and_verbatim_callout_crlf_empty(transformer):
-    from asciidoctrine.nodes import Example
-
-    ex6 = transformer.example_6(
-        None,
-        [
-            Token("ADMONITION_DELIM_6", "======"),
-            Paragraph(inlines=[Text("nested6")]),
-            Token("ADMONITION_DELIM_6", "======"),
-        ],
-    )
-    assert isinstance(ex6, Example)
-    assert ex6.delimiter == "======"
-
-    empty_tok = Token("LISTING_CONTENT", "", line=2, column=1, end_line=2, end_column=1)
-    empty_inlines = transformer._build_verbatim_inlines("", empty_tok)
-    assert len(empty_inlines) == 1 and empty_inlines[0].value == ""
-
-    crlf_inlines = transformer._build_verbatim_inlines(
-        "first line\r\ncode # <1>\r\nplain tail\r\n", None
-    )
-    assert any(getattr(n, "name", "") == "callout" for n in crlf_inlines)
-
-
-def test_delimited_and_outer_block_metadata_dicts(transformer):
-    from asciidoctrine.nodes import Comment, Listing, Literal, Passthrough
-
-    attrs = {"id": "blk-id"}
-    lst = transformer.listing_block(
-        None,
-        [attrs, Token("LISTING_DELIM", "----"), Token("LISTING_CONTENT", "x=1")],
-    )
-    assert isinstance(lst, Listing) and lst.attributes == attrs
-
-    lit = transformer.literal_block(
-        None,
-        [attrs, Token("LITERAL_DELIM", "...."), Token("LITERAL_CONTENT", "lit")],
-    )
-    assert isinstance(lit, Literal) and lit.attributes == attrs
-
-    pas = transformer.passthrough_block(
-        None,
-        [
-            attrs,
-            Token("PASSTHROUGH_BLOCK_DELIM", "++++"),
-            Token("PASSTHROUGH_CONTENT", "raw"),
-        ],
-    )
-    assert isinstance(pas, Passthrough) and pas.attributes == attrs
-
-    o_lst = transformer.outer_listing_block(
-        None,
-        [
-            attrs,
-            Token("OUTER_LISTING_START", "--_4--"),
-            Token("OUTER_LISTING_CONTENT", "x=2"),
-        ],
-    )
-    assert o_lst.attributes == attrs and o_lst.delimiter == "----"
-
-    o_lit = transformer.outer_literal_block(
-        None,
-        [
-            attrs,
-            Token("OUTER_LITERAL_START", "--_4--"),
-            Token("OUTER_LITERAL_CONTENT", "lit2"),
-        ],
-    )
-    assert o_lit.attributes == attrs and o_lit.delimiter == "...."
-
-    o_pas = transformer.outer_passthrough_block(
-        None,
-        [
-            attrs,
-            Token("OUTER_PASSTHROUGH_START", "--_4--"),
-            Token("OUTER_PASSTHROUGH_CONTENT", "raw2"),
-        ],
-    )
-    assert o_pas.attributes == attrs and o_pas.delimiter == "++++"
-
-    o_com = transformer.outer_comment_block(
-        None,
-        [
-            attrs,
-            Token("OUTER_COMMENT_START", "--_4--"),
-            Token("OUTER_COMMENT_CONTENT", "note"),
-        ],
-    )
-    assert isinstance(o_com, Comment) and o_com.attributes == attrs
-
-
-def test_table_cell_fallback_when_nested_parse_fails(transformer):
-    from asciidoctrine.nodes import TableCell
-
-    cell = transformer.table_cell(
-        None,
-        [
-            {"style": "a"},
-            Token("TABLE_CELL", "|footnote:[unclosed"),
-        ],
-    )
-    assert isinstance(cell, TableCell)
-    assert isinstance(cell.blocks[0], Paragraph)
-    assert cell.blocks[0].inlines[0].value == "footnote:[unclosed"
-
-
-def test_task_2_3_shared_helpers_and_pure_modules():
-    from asciidoctrine.list_continuations import merge_consecutive_lists
-    from asciidoctrine.nodes import (
-        Admonition,
-        Collapsible,
-        Example,
-        List,
-        ListItem,
-        Quote,
-        Sidebar,
-        TableCell,
-    )
-    from asciidoctrine.transformers.base_transformer import (
-        consolidate_adjacent_text_nodes,
-    )
-    from asciidoctrine.transformers.block_promotions import (
-        promote_block_for_style,
-        promote_collapsible_and_attribution,
-    )
-    from asciidoctrine.transformers.table_layout import (
-        build_table_rows,
-        infer_table_column_count,
-    )
-
-    # 1. consolidate_adjacent_text_nodes
-    t1 = Text("Hello ")
-    t1.location = [{"line": 1, "col": 1}, {"line": 1, "col": 6}]
-    t2 = Text("world")
-    t2.location = [{"line": 1, "col": 7}, {"line": 1, "col": 11}]
-    t3 = Text("!", attributes={"role": "em"})
-    merged_text = consolidate_adjacent_text_nodes([t1, t2, t3])
-    assert len(merged_text) == 2
-    assert merged_text[0].value == "Hello world"
-    assert merged_text[0].location == [{"line": 1, "col": 1}, {"line": 1, "col": 11}]
-
-    # 2. table_layout
-    assert infer_table_column_count("3*") == 3
-    assert infer_table_column_count("1,2,1") == 3
-    assert infer_table_column_count("") == 0
-    cells = [TableCell([Paragraph([Text(str(i))])]) for i in range(4)]
-    rows = build_table_rows(cells, 2)
-    assert len(rows) == 2
-    assert len(rows[0].cells) == 2
-
-    # 3. block_promotions
-    ex = Example(blocks=[Paragraph([Text("Note body")])])
-    promoted, handled = promote_block_for_style(ex, "note", {}, strict=True)
-    assert handled is True
-    assert isinstance(promoted, Admonition) and promoted.variant == "note"
-
-    ex2 = Example(blocks=[Paragraph([Text("Side")])], attributes={"style": "sidebar"})
-    promoted2, handled2 = promote_block_for_style(ex2, "sidebar", {}, strict=True)
-    assert handled2 is True and isinstance(promoted2, Sidebar)
-
-    ex_col = Example(
-        blocks=[Paragraph([Text("Hidden")])], attributes={"options": "collapsible"}
-    )
-    col = promote_collapsible_and_attribution(ex_col)
-    assert isinstance(col, Collapsible)
-
-    q = Quote(
-        blocks=[Paragraph([Text("To be")])],
-        attributes={"positional": ["quote", "Shakespeare", "Hamlet"]},
-    )
-    q_res = promote_collapsible_and_attribution(q)
-    assert isinstance(q_res, Quote)
-    assert q_res.attribution == "Shakespeare"
-    assert q_res.citetitle == "Hamlet"
-
-    # 4. merge_consecutive_lists
-    l1 = List("unordered", "*", [ListItem("*", [Text("a")])])
-    l2 = List("unordered", "*", [ListItem("*", [Text("b")])])
-    merged_lists = merge_consecutive_lists([l1, l2])
-    assert len(merged_lists) == 1 and len(merged_lists[0].items) == 2

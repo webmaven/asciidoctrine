@@ -1,8 +1,7 @@
 import pytest
 
 from asciidoctrine.nodes import Document, Paragraph, Ref, Section
-from asciidoctrine.resolver import ASGResolver
-from asciidoctrine.workspace import WorkspaceCatalog
+from asciidoctrine.resolver import ASGResolver, WorkspaceCatalog
 
 pytestmark = pytest.mark.unit
 
@@ -28,7 +27,7 @@ def test_cross_reference_resolution() -> None:
     catalog.index_document("doc_b.adoc", doc_b)
 
     # Resolve Doc B, explicitly passing its current_file_id
-    resolver = ASGResolver(catalog=catalog, current_file_id="doc_b.adoc")
+    resolver = ASGResolver(doc_b, catalog=catalog, current_file_id="doc_b.adoc")
     asg = resolver.resolve(doc_b)
 
     # Check resolved ref properties

@@ -28,10 +28,6 @@ autodoc2_packages = [
     "../src/asciidoctrine",
 ]
 
-autodoc2_skip_module_regexes = [
-    r"^asciidoctrine\.transformers\..*",
-]
-
 autodoc2_docstring_parser_regexes = [
     (r".*", "sphinx_asciidoctrine.parser"),
 ]
