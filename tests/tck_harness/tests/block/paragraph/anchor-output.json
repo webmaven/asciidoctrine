@@ -1,0 +1,50 @@
+{
+  "name": "document",
+  "type": "block",
+  "location": [
+    {
+      "line": 2,
+      "col": 1
+    },
+    {
+      "line": 2,
+      "col": 19
+    }
+  ],
+  "blocks": [
+    {
+      "name": "paragraph",
+      "type": "block",
+      "location": [
+        {
+          "line": 2,
+          "col": 1
+        },
+        {
+          "line": 2,
+          "col": 19
+        }
+      ],
+      "inlines": [
+        {
+          "name": "text",
+          "type": "string",
+          "location": [
+            {
+              "line": 2,
+              "col": 1
+            },
+            {
+              "line": 2,
+              "col": 19
+            }
+          ],
+          "value": "Anchored paragraph."
+        }
+      ],
+      "attributes": {
+        "id": "my-anchor"
+      }
+    }
+  ]
+}

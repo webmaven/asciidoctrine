@@ -1,8 +1,10 @@
+import re
 from collections.abc import Sequence
 from typing import Any, cast
 
-from lark import Discard, Token, v_args
+from lark import Token, v_args
 
+from ..list_continuations import merge_consecutive_lists
 from ..nodes import (
     CALLOUT_RE,
     HTML_BARE_CALLOUT_RE,
@@ -28,13 +30,13 @@ from ..nodes import (
     Sidebar,
     Table,
     TableCell,
-    TableRow,
     Text,
 )
 from ..nodes import (
     List as ASTList,
 )
-from .base_transformer import BaseTransformer
+from .base_transformer import BaseTransformer, consolidate_adjacent_text_nodes
+from .table_layout import build_table_rows
 
 _PLAIN_CELL_MARKUP_CHARS = frozenset("*_`#[]{}<>:+~^")
 
@@ -43,47 +45,6 @@ class BlockTransformer(BaseTransformer):
     """
     Mixin class for block-level AsciiDoc transformations.
     """
-
-    def _merge_consecutive_lists(self, blocks: Sequence[BlockNode]) -> list[Node]:
-        if not blocks:
-            return []
-
-        merged_blocks: list[Node] = [blocks[0]]
-        for current_block in blocks[1:]:
-            prev_block = merged_blocks[-1]
-
-            has_metadata = (
-                current_block.has_metadata
-                if isinstance(current_block, BlockNode)
-                else bool(getattr(current_block, "attributes", {}))
-                or getattr(current_block, "title", None) is not None
-            )
-
-            if not has_metadata and (
-                isinstance(current_block, ASTList)
-                and isinstance(prev_block, ASTList)
-                and current_block.variant == prev_block.variant
-            ):
-                prev_block.items.extend(current_block.items)
-                if prev_block.location and current_block.location:
-                    prev_block.location[1] = current_block.location[1]
-            elif not has_metadata and (
-                isinstance(current_block, DescriptionList)
-                and isinstance(prev_block, DescriptionList)
-            ):
-                prev_block.items.extend(current_block.items)
-                if prev_block.location and current_block.location:
-                    prev_block.location[1] = current_block.location[1]
-            elif not has_metadata and (
-                isinstance(current_block, CalloutList)
-                and isinstance(prev_block, CalloutList)
-            ):
-                prev_block.items.extend(current_block.items)
-                if prev_block.location and current_block.location:
-                    prev_block.location[1] = current_block.location[1]
-            else:
-                merged_blocks.append(current_block)
-        return merged_blocks
 
     def _get_list_level(self, marker_token: Token) -> int:
         raw_marker = marker_token.value
@@ -103,48 +64,6 @@ class BlockTransformer(BaseTransformer):
         # Add 1 level for every 2 spaces of indentation (common convention)
         level += indent // 2
         return level
-
-    def _merge_indented_literals(self, blocks: Sequence[BlockNode]) -> list[BlockNode]:
-        if not blocks:
-            return []
-        merged: list[BlockNode] = []
-        for block in blocks:
-            if (
-                isinstance(block, Literal)
-                and block.form == "indented"
-                and merged
-                and isinstance(merged[-1], Literal)
-                and merged[-1].form == "indented"
-            ):
-                prev_lit = merged[-1]
-                prev_lit.inlines.append(Text("\n"))
-                prev_lit.inlines.extend(block.inlines)
-                # Consolidate adjacent text nodes
-                consolidated: list[Node] = []
-                for node in prev_lit.inlines:
-                    if (
-                        consolidated
-                        and isinstance(consolidated[-1], Text)
-                        and isinstance(node, Text)
-                        and consolidated[-1].attributes == node.attributes
-                    ):
-                        consolidated[-1].value += node.value
-                        if node.location:
-                            if not consolidated[-1].location:
-                                consolidated[-1].location = node.location
-                            else:
-                                consolidated[-1].location[1] = node.location[1]
-                    else:
-                        consolidated.append(node)
-                prev_lit.inlines = consolidated
-                if block.location:
-                    if not prev_lit.location:
-                        prev_lit.location = block.location
-                    else:
-                        prev_lit.location[1] = block.location[1]
-            else:
-                merged.append(block)
-        return merged
 
     def _nest_list_items(self, items: list[dict[str, Any]]) -> list[ListItem]:
         if not items:
@@ -223,15 +142,72 @@ class BlockTransformer(BaseTransformer):
 
     @v_args(meta=True)
     def indented_literal(self, meta: Any, children: list[Any]) -> Literal:
-        # children[0] is INDENTED_LITERAL_LEAD
-        # children[1] is text_content (list of nodes)
-        # Note: TCK might expect lead whitespace stripped or kept depending on
-        # the 'indent' attribute.
-        # By default, we keep the content but strip the leading token itself if it's
-        # just spaces.
-        content = children[1]
-        node = Literal(inlines=content, form="indented")
+        pairs: list[tuple[Token | None, Token | str]] = []
+        i = 0
+        while i < len(children):
+            c = children[i]
+            if (
+                isinstance(c, Token)
+                and i + 1 < len(children)
+                and isinstance(children[i + 1], Token)
+            ):
+                pairs.append((c, children[i + 1]))
+                i += 2
+            elif isinstance(c, Token) and i + 1 < len(children):
+                pairs.append((c, children[i + 1]))
+                i += 2
+            else:
+                pairs.append((None, c))
+                i += 1
+
+        expanded_leads = [
+            (lead.value if lead is not None else "").expandtabs(4) for lead, _ in pairs
+        ]
+        min_indent = min(len(exp) for exp in expanded_leads) if expanded_leads else 0
+
+        stripped_lines: list[str] = []
+        for exp_lead, (_, line_tok) in zip(expanded_leads, pairs, strict=True):
+            line_str = line_tok.value if isinstance(line_tok, Token) else str(line_tok)
+            stripped_lines.append(exp_lead[min_indent:] + line_str)
+
+        content = "\n".join(stripped_lines)
+        inlines = self._build_verbatim_inlines(content, None)
+
+        if len(inlines) == 1 and isinstance(inlines[0], Text) and pairs:
+            first_lead, _ = pairs[0]
+            _, last_line = pairs[-1]
+            if (
+                isinstance(first_lead, Token)
+                and first_lead.line is not None
+                and first_lead.column is not None
+                and isinstance(last_line, Token)
+                and last_line.end_line is not None
+                and last_line.end_column is not None
+            ):
+                exp_col = 0
+                raw_col_off = 0
+                for ch in first_lead.value:
+                    if exp_col >= min_indent:
+                        break
+                    exp_col += (4 - (exp_col % 4)) if ch == "\t" else 1
+                    raw_col_off += 1
+                inlines[0].location = [
+                    {
+                        "line": first_lead.line,
+                        "col": first_lead.column + raw_col_off,
+                    },
+                    {
+                        "line": last_line.end_line,
+                        "col": last_line.end_column - 1,
+                    },
+                ]
+
+        node = Literal(inlines=inlines, form="indented")
         return cast(Literal, self._set_location_from_children(node, children))
+
+    @v_args(meta=True)
+    def paragraph_first_line(self, meta: Any, children: list[Any]) -> Any:
+        return children[0] if children else []
 
     @v_args(meta=True)
     def list_item_principal_content(self, meta: Any, children: list[Any]) -> list[Node]:
@@ -257,24 +233,7 @@ class BlockTransformer(BaseTransformer):
                 first = False
             # Token children (INDENTED_LITERAL_LEAD) are silently dropped
 
-        # Consolidate adjacent plain Text nodes
-        consolidated: list[Node] = []
-        for node in all_inlines:
-            if (
-                consolidated
-                and isinstance(consolidated[-1], Text)
-                and isinstance(node, Text)
-                and consolidated[-1].attributes == node.attributes
-            ):
-                consolidated[-1].value += node.value
-                if node.location:
-                    if not consolidated[-1].location:
-                        consolidated[-1].location = node.location
-                    else:
-                        consolidated[-1].location[1] = node.location[1]
-            else:
-                consolidated.append(node)
-        return consolidated
+        return consolidate_adjacent_text_nodes(all_inlines)
 
     @v_args(meta=True)
     def paragraph(self, meta: Any, children: list[Any]) -> Paragraph:
@@ -285,24 +244,7 @@ class BlockTransformer(BaseTransformer):
                 all_inlines.append(Text("\n"))
             all_inlines.extend(line)
 
-        consolidated: list[Node] = []
-        for node in all_inlines:
-            if (
-                consolidated
-                and isinstance(consolidated[-1], Text)
-                and isinstance(node, Text)
-                and consolidated[-1].attributes == node.attributes
-            ):
-                consolidated[-1].value += node.value
-                if node.location:
-                    if not consolidated[-1].location:
-                        consolidated[-1].location = node.location
-                    else:
-                        consolidated[-1].location[1] = node.location[1]
-            else:
-                consolidated.append(node)
-
-        para = Paragraph(inlines=consolidated)
+        para = Paragraph(inlines=consolidate_adjacent_text_nodes(all_inlines))
         return cast(Paragraph, self._set_location_from_children(para, children))
 
     @v_args(meta=True)
@@ -337,9 +279,12 @@ class BlockTransformer(BaseTransformer):
                 blocks.extend(child)
             elif isinstance(child, BlockNode):
                 blocks.append(child)
-        from ..lark_parser import expand_joint_paragraphs, is_continuation_paragraph
+        from ..list_continuations import (
+            is_continuation_paragraph,
+            split_continuation_paragraphs,
+        )
 
-        expanded_blocks = expand_joint_paragraphs(blocks)
+        expanded_blocks = split_continuation_paragraphs(blocks)
         resolved_blocks: list[Node] = []
         for b in expanded_blocks:
             if is_continuation_paragraph(b):
@@ -509,22 +454,6 @@ class BlockTransformer(BaseTransformer):
         return item_data
 
     @v_args(meta=True)
-    def basic_block(self, meta: Any, children: list[Any]) -> Any:
-        return children[0] if children else Discard
-
-    @v_args(meta=True)
-    def admonition_content(self, meta: Any, children: list[Any]) -> list[Any]:
-        return [c for c in children if c is not Discard]
-
-    @v_args(meta=True)
-    def sidebar_content(self, meta: Any, children: list[Any]) -> list[Any]:
-        return [c for c in children if c is not Discard]
-
-    @v_args(meta=True)
-    def example_content(self, meta: Any, children: list[Any]) -> list[Any]:
-        return [c for c in children if c is not Discard]
-
-    @v_args(meta=True)
     def example_block(self, meta: Any, children: list[Any]) -> Example:
         return cast(Example, children[0])
 
@@ -563,7 +492,7 @@ class BlockTransformer(BaseTransformer):
         ]
 
         blocks = [c for c in children if isinstance(c, BlockNode)]
-        merged_inner = self._merge_consecutive_lists(blocks)
+        merged_inner = merge_consecutive_lists(blocks)
         delimiter = delims[0].value if delims else "===="
         return Example(blocks=merged_inner, delimiter=delimiter)
 
@@ -647,69 +576,65 @@ class BlockTransformer(BaseTransformer):
             else:
                 merged.append(node)
 
+        if merged and content_token:
+            self._set_location_from_children(merged[0], [content_token])
+
         return merged
 
     @v_args(meta=True)
-    def listing_block(self, meta: Any, children: list[Any]) -> Listing:
+    def _extract_delimited_verbatim(
+        self,
+        children: list[Any],
+        delim_type: str,
+        content_type: str,
+        default_delim: str,
+    ) -> tuple[str, dict[str, Any], Token | None, str]:
         content = ""
         attributes: dict[str, Any] = {}
-        content_token = None
-        delims = [
-            c for c in children if isinstance(c, Token) and c.type == "LISTING_DELIM"
-        ]
-
+        content_token: Token | None = None
+        delimiter = default_delim
+        found_delim = False
         for c in children:
             if isinstance(c, dict):
                 attributes = c
-            elif isinstance(c, Token) and c.type == "LISTING_CONTENT":
-                content = c.value
-                content_token = c
+            elif isinstance(c, Token):
+                if c.type == delim_type and not found_delim:
+                    delimiter = c.value
+                    found_delim = True
+                elif c.type == content_type:
+                    content = c.value
+                    content_token = c
+        return content, attributes, content_token, delimiter
 
-        delimiter = delims[0].value if delims else "----"
+    @v_args(meta=True)
+    def listing_block(self, meta: Any, children: list[Any]) -> Listing:
+        content, attributes, content_token, delimiter = (
+            self._extract_delimited_verbatim(
+                children, "LISTING_DELIM", "LISTING_CONTENT", "----"
+            )
+        )
         inlines = self._build_verbatim_inlines(content, content_token)
         listing = Listing(inlines=inlines, attributes=attributes, delimiter=delimiter)
         return cast(Listing, self._set_location_from_children(listing, children))
 
     @v_args(meta=True)
     def literal_block(self, meta: Any, children: list[Any]) -> Literal:
-        content = ""
-        attributes: dict[str, Any] = {}
-        content_token = None
-        delims = [
-            c for c in children if isinstance(c, Token) and c.type == "LITERAL_DELIM"
-        ]
-
-        for c in children:
-            if isinstance(c, dict):
-                attributes = c
-            elif isinstance(c, Token) and c.type == "LITERAL_CONTENT":
-                content = c.value
-                content_token = c
-
-        delimiter = delims[0].value if delims else "...."
+        content, attributes, content_token, delimiter = (
+            self._extract_delimited_verbatim(
+                children, "LITERAL_DELIM", "LITERAL_CONTENT", "...."
+            )
+        )
         inlines = self._build_verbatim_inlines(content, content_token)
         literal = Literal(inlines=inlines, attributes=attributes, delimiter=delimiter)
         return cast(Literal, self._set_location_from_children(literal, children))
 
     @v_args(meta=True)
     def passthrough_block(self, meta: Any, children: list[Any]) -> Passthrough:
-        content = ""
-        attributes: dict[str, Any] = {}
-        content_token = None
-        delims = [
-            c
-            for c in children
-            if isinstance(c, Token) and c.type == "PASSTHROUGH_BLOCK_DELIM"
-        ]
-
-        for c in children:
-            if isinstance(c, dict):
-                attributes = c
-            elif isinstance(c, Token) and c.type == "PASSTHROUGH_CONTENT":
-                content = c.value
-                content_token = c
-
-        delimiter = delims[0].value if delims else "++++"
+        content, attributes, content_token, delimiter = (
+            self._extract_delimited_verbatim(
+                children, "PASSTHROUGH_BLOCK_DELIM", "PASSTHROUGH_CONTENT", "++++"
+            )
+        )
         text_node = Text(content)
         if content_token:
             self._set_location_from_children(text_node, [content_token])
@@ -717,119 +642,110 @@ class BlockTransformer(BaseTransformer):
             inlines=[text_node], attributes=attributes, delimiter=delimiter
         )
         return cast(Passthrough, self._set_location_from_children(pass_node, children))
+
+    def _set_outer_verbatim_location(
+        self, node: Any, children: list[Any], delimiter: str
+    ) -> Any:
+        """Set outer verbatim block location, correcting synthetic END marker width."""
+        self._set_location_from_children(node, children)
+        if not node.location:
+            return node
+        end_token = next(
+            (
+                c
+                for c in children
+                if isinstance(c, Token)
+                and c.type.startswith("OUTER_")
+                and c.type.endswith("_END")
+            ),
+            None,
+        )
+        if (
+            end_token is not None
+            and end_token.line is not None
+            and end_token.column is not None
+            and node.location[1].get("line") == end_token.line
+        ):
+            node.location[1] = {
+                "line": end_token.line,
+                "col": end_token.column + len(delimiter) - 1,
+            }
+        return node
+
+    def _extract_outer_verbatim(
+        self,
+        children: list[Any],
+        start_type: str,
+        content_type: str,
+        delim_char: str,
+    ) -> tuple[str, dict[str, Any], Token | None, str]:
+        content = ""
+        attributes: dict[str, Any] = {}
+        content_token: Token | None = None
+        start_token: Token | None = None
+        for c in children:
+            if isinstance(c, dict):
+                attributes = c
+            elif isinstance(c, Token) and c.type == start_type:
+                start_token = c
+            elif isinstance(c, Token) and c.type == content_type:
+                content = c.value
+                content_token = c
+
+        delimiter = delim_char * 4
+        if start_token:
+            m = re.search(r"_(\d+)--$", start_token.value)
+            if m:
+                delimiter = delim_char * int(m.group(1))
+        return content, attributes, content_token, delimiter
 
     @v_args(meta=True)
     def outer_listing_block(self, meta: Any, children: list[Any]) -> Listing:
-        content = ""
-        attributes: dict[str, Any] = {}
-        content_token = None
-        start_token = None
-
-        for c in children:
-            if isinstance(c, dict):
-                attributes = c
-            elif isinstance(c, Token) and c.type == "OUTER_LISTING_START":
-                start_token = c
-            elif isinstance(c, Token) and c.type == "OUTER_LISTING_CONTENT":
-                content = c.value
-                content_token = c
-
-        delimiter = "----"
-        if start_token:
-            import re
-
-            m = re.search(r"_(\d+)--$", start_token.value)
-            if m:
-                delimiter = "-" * int(m.group(1))
-
+        content, attributes, content_token, delimiter = self._extract_outer_verbatim(
+            children, "OUTER_LISTING_START", "OUTER_LISTING_CONTENT", "-"
+        )
         inlines = self._build_verbatim_inlines(content, content_token)
         listing = Listing(inlines=inlines, attributes=attributes, delimiter=delimiter)
-        return cast(Listing, self._set_location_from_children(listing, children))
+        return cast(
+            Listing, self._set_outer_verbatim_location(listing, children, delimiter)
+        )
 
     @v_args(meta=True)
     def outer_literal_block(self, meta: Any, children: list[Any]) -> Literal:
-        content = ""
-        attributes: dict[str, Any] = {}
-        content_token = None
-        start_token = None
-
-        for c in children:
-            if isinstance(c, dict):
-                attributes = c
-            elif isinstance(c, Token) and c.type == "OUTER_LITERAL_START":
-                start_token = c
-            elif isinstance(c, Token) and c.type == "OUTER_LITERAL_CONTENT":
-                content = c.value
-                content_token = c
-
-        delimiter = "...."
-        if start_token:
-            import re
-
-            m = re.search(r"_(\d+)--$", start_token.value)
-            if m:
-                delimiter = "." * int(m.group(1))
-
+        content, attributes, content_token, delimiter = self._extract_outer_verbatim(
+            children, "OUTER_LITERAL_START", "OUTER_LITERAL_CONTENT", "."
+        )
         inlines = self._build_verbatim_inlines(content, content_token)
         literal = Literal(inlines=inlines, attributes=attributes, delimiter=delimiter)
-        return cast(Literal, self._set_location_from_children(literal, children))
+        return cast(
+            Literal, self._set_outer_verbatim_location(literal, children, delimiter)
+        )
 
     @v_args(meta=True)
     def outer_passthrough_block(self, meta: Any, children: list[Any]) -> Passthrough:
-        content = ""
-        attributes: dict[str, Any] = {}
-        content_token = None
-        start_token = None
-
-        for c in children:
-            if isinstance(c, dict):
-                attributes = c
-            elif isinstance(c, Token) and c.type == "OUTER_PASSTHROUGH_START":
-                start_token = c
-            elif isinstance(c, Token) and c.type == "OUTER_PASSTHROUGH_CONTENT":
-                content = c.value
-                content_token = c
-
-        delimiter = "++++"
-        if start_token:
-            import re
-
-            m = re.search(r"_(\d+)--$", start_token.value)
-            if m:
-                delimiter = "+" * int(m.group(1))
-
+        content, attributes, content_token, delimiter = self._extract_outer_verbatim(
+            children, "OUTER_PASSTHROUGH_START", "OUTER_PASSTHROUGH_CONTENT", "+"
+        )
         text_node = Text(content)
         if content_token:
             self._set_location_from_children(text_node, [content_token])
         pass_node = Passthrough(
             inlines=[text_node], attributes=attributes, delimiter=delimiter
         )
-        return cast(Passthrough, self._set_location_from_children(pass_node, children))
+        return cast(
+            Passthrough,
+            self._set_outer_verbatim_location(pass_node, children, delimiter),
+        )
 
     @v_args(meta=True)
     def outer_comment_block(self, meta: Any, children: list[Any]) -> Comment:
-        content = ""
-        attributes: dict[str, Any] = {}
-        start_token = None
-
-        for c in children:
-            if isinstance(c, dict):
-                attributes = c
-            elif isinstance(c, Token) and c.type == "OUTER_COMMENT_START":
-                start_token = c
-            elif isinstance(c, Token) and c.type == "OUTER_COMMENT_CONTENT":
-                content = c.value
-
-        delimiter = "////"
-        if start_token:
-            import re
-
-            m = re.search(r"_(\d+)--$", start_token.value)
-            if m:
-                delimiter = "/" * int(m.group(1))
-
+        content, attributes, _content_token, delimiter = self._extract_outer_verbatim(
+            children, "OUTER_COMMENT_START", "OUTER_COMMENT_CONTENT", "/"
+        )
         comment = Comment(value=content, attributes=attributes, delimiter=delimiter)
-        return cast(Comment, self._set_location_from_children(comment, children))
+        return cast(
+            Comment, self._set_outer_verbatim_location(comment, children, delimiter)
+        )
 
     @v_args(meta=True)
     def admonition(self, meta: Any, children: list[Any]) -> Admonition:
@@ -887,7 +803,7 @@ class BlockTransformer(BaseTransformer):
 
         blocks = [c for c in children if isinstance(c, BlockNode)]
 
-        merged_inner = self._merge_consecutive_lists(blocks)
+        merged_inner = merge_consecutive_lists(blocks)
         delimiter = delims[0].value if delims else "===="
         return Admonition(variant=variant, blocks=merged_inner, delimiter=delimiter)
 
@@ -980,7 +896,7 @@ class BlockTransformer(BaseTransformer):
             and (c.type == "OPEN_BLOCK_DELIM" or c.type.startswith("OPEN_BLOCK_DELIM_"))
         ]
         blocks = [c for c in children if isinstance(c, BlockNode)]
-        merged_inner = self._merge_consecutive_lists(blocks)
+        merged_inner = merge_consecutive_lists(blocks)
         delimiter = delims[0].value if delims else "--"
         return Open(blocks=merged_inner, delimiter=delimiter)
 
@@ -992,7 +908,7 @@ class BlockTransformer(BaseTransformer):
         ]
 
         blocks = [c for c in children if isinstance(c, BlockNode)]
-        merged_inner = self._merge_consecutive_lists(blocks)
+        merged_inner = merge_consecutive_lists(blocks)
         delimiter = delims[0].value if delims else "****"
         return Sidebar(blocks=merged_inner, delimiter=delimiter)
 
@@ -1035,7 +951,7 @@ class BlockTransformer(BaseTransformer):
         ]
 
         blocks = [c for c in children if isinstance(c, BlockNode)]
-        merged_inner = self._merge_consecutive_lists(blocks)
+        merged_inner = merge_consecutive_lists(blocks)
         delimiter = delims[0].value if delims else "____"
         return Quote(blocks=merged_inner, delimiter=delimiter)
 
@@ -1098,7 +1014,7 @@ class BlockTransformer(BaseTransformer):
                     new_cell = TableCell(blocks=cell.blocks)
                     new_cell.colspan = cell.colspan
                     new_cell.rowspan = cell.rowspan
-                    new_cell.align = cell.align
+                    new_cell.halign = cell.halign
                     new_cell.valign = cell.valign
                     new_cell.style = cell.style
                     cells.append(new_cell)
@@ -1116,59 +1032,9 @@ class BlockTransformer(BaseTransformer):
         else:
             num_cols = 1
 
-        # 3. Perform grid grouping into TableRow objects
         table_node = Table()
-        grid: list[list[Any]] = []
-        cell_idx = 0
-        while cell_idx < len(cells):
-            r = 0
-            c = 0
-            found = False
-            while not found:
-                if r >= len(grid):
-                    grid.append([None] * num_cols)
-                for col in range(num_cols):
-                    if grid[r][col] is None:
-                        c = col
-                        found = True
-                        break
-                if not found:
-                    r += 1
-
-            cell = cells[cell_idx]
-            cell_idx += 1
-
-            colspan = cell.colspan or 1
-            rowspan = cell.rowspan or 1
-
-            for dr in range(rowspan):
-                for dc in range(colspan):
-                    nr = r + dr
-                    nc = c + dc
-                    if nc < num_cols:
-                        while nr >= len(grid):
-                            grid.append([None] * num_cols)
-                        if dr == 0 and dc == 0:
-                            grid[nr][nc] = cell
-                        else:
-                            grid[nr][nc] = "spanned"
-
-        rows = []
-        for r in range(len(grid)):
-            row_cells: list[TableCell] = [
-                cell for cell in grid[r] if isinstance(cell, TableCell)
-            ]
-            if row_cells:
-                rows.append(TableRow(cells=row_cells))
-
-        table_node.rows = rows
+        table_node.rows = build_table_rows(cells, num_cols)
         return cast(Table, self._set_location_from_children(table_node, children))
-
-    @v_args(meta=True)
-    def table_row(self, meta: Any, children: list[Any]) -> TableRow:
-        cells = [c for c in children if isinstance(c, TableCell)]
-        row = TableRow(cells=cells)
-        return cast(TableRow, self._set_location_from_children(row, children))
 
     @v_args(meta=True)
     def table_cell(self, meta: Any, children: list[Any]) -> TableCell:
@@ -1207,7 +1073,7 @@ class BlockTransformer(BaseTransformer):
         cell = TableCell(blocks=blocks)
         cell.colspan = spec.get("colspan", 1)
         cell.rowspan = spec.get("rowspan", 1)
-        cell.align = spec.get("align")
+        cell.halign = spec.get("align")
         cell.valign = spec.get("valign")
         cell.style = spec.get("style")
         if "multiplier" in spec:

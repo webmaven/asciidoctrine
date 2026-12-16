@@ -23,10 +23,26 @@
 
 === Changed
 
+* **Modular `.lark` Grammar Split & Lark `1.3.x` Resilience (Issue pass:[#187]):** Split `src/asciidoctrine/grammar.lark` into modular `src/asciidoctrine/grammars/{blocks.lark,inlines.lark,shared.lark,pass1_bindings.lark}` assembled via clean file concatenation in `grammar.py` (`load_block_grammar`, `load_inline_grammar`), excluding block-only terminals from `get_inline_parser()`. Guarded `lark.parsers.earley_common.Item` with a `RuntimeWarning` fallback to unoptimized Lark and relaxed `lark==1.3.1` to `lark>=1.3.1,<1.4`.
+* **Full Renderer Neutrality (Issue pass:[#186]):** Relocated `docutils_backend.py` (`DocutilsRenderer`, `asciidoc_to_docutils`), `sphinx_ext.py`, and `tests/test_docutils_backend.py` into `sphinx-asciidoctrine`, and removed `docutils`, `types-docutils`, and `sphinx` from `[project.optional-dependencies].test`. `asciidoctrine` now has zero `docutils` or `sphinx` imports in `src/` or `tests/`.
+
 * **Lark Block-Only Pass-1 Parser:** Derived a Pass-1 block grammar (`_build_block_grammar`) from `grammar.lark` in `lark_parser.py` so Lark's block parser emits `RAW_LINE` and `DLIST_TERM_TEXT_2`–`DLIST_TERM_TEXT_5` tokens instead of expanding inline rules during block parsing.
 * **Grammar and Lark Inline/Document Parser Routing:**
   - Streamlined `?block`, `blank_line`, `?block_metadata`, `table_cell`, and `?basic_block` in `grammar.lark`, and consolidated repeated inline span element subsets into `_span_common_inline`.
   * Updated Lark parser caching and routing in `lark_parser.py` by extending `get_inline_parser` with `extra_authority_schemes` and `extra_opaque_schemes` (keying `_INLINE_PARSERS` on scheme tuples) while eagerly validating custom URI schemes in `get_document_parser`.
+* **Deep-Module Refactoring (Phase 2, Tasks 2.0–2.7) & Spec Enhancements (Issues pass:[#174], pass:[#175], pass:[#176], pass:[#180], pass:[#181]):**
+* **P1 Contracts (Issue pass:[#185]):**
+  * Added `Listing.code_line` returning the exact 1-based line number of the first content line in a listing block (including callout-bearing listings).
+  * Added canonical `ExtensionBlock(kind, blocks, inlines, attributes)` (`name == "extension"`, `"kind"` serialized in `to_dict()`) and removed custom `name=` overrides from `Open`, `Listing`, `Sidebar`, `Section`, `Admonition`, and `Example`.
+  * Added `MacroHandler` protocol and `ASGResolver(..., macro_handlers=...)` / `resolve_to_ast(..., macro_handlers=...)` for expanding custom block and inline macros during semantic resolution.
+  * Added fast header-only scanner `parse_header(source) -> DocumentHeaderInfo` (`title`, `attributes`, `has_content_body`) without running two-pass body Earley parsing.
+  * Extended `extract_plain_text()` in `asg_helpers.py` to extract `terms` + `blocks` and `items` from `DescriptionList` / `dlist` ASG dictionaries.
+* **P0 Remediation (Issue pass:[#184]):**
+  * Fixed `bin/tck-adapter.py` to call `ASGResolver()` without passing `Document` as `catalog`, moved `clean_asg_for_tck()` into `asciidoctrine.resolver`, added `ASGResolver.resolve(..., include_locations=True)`, and included `bin/tck-adapter.py` in `mypy` checks.
+  * Added explicit `__all__` in `asciidoctrine.nodes`, raised `requires-python` to `>=3.11` (dropping EOL Python 3.10), and removed unused `asciidoctest`/`asciidocstring` pins from `[project.optional-dependencies].test`.
+  - Standardized AST metadata & alignment (`Node.plain_text`, `Node.title_text`, `Node.roles`/`options`, `Node.markers`/`has_marker()`, `TableCell.halign`/`valign`, Issues pass:[#99], pass:[#136], pass:[#175]), extracted `earley_optimizer.py` (with `threading.local()`), `errors.py`, `grammar.py`, `auditor.py`, `list_continuations.py`, `transformers/document_transformer.py`, `transformers/table_layout.py`, `transformers/block_promotions.py`, `docinfo.py`, `footnotes.py`, `workspace.py`, `serializer_metadata.py`, `sphinx_ext.py`, and `asg_helpers.py`.
+  - Added multiline attribute entry continuations (` \` soft-wrap and `+ \` hard-wrap, Issue pass:[#174]), combined `<style>#<id>.<role>` block attribute shorthand parsing (e.g., `[NOTE.versionadded]`, `[source.test,python]`, Issue pass:[#176]), and top-level headless ASG helpers `extract_plain_text()`, `get_document_title()`, and `partition_table_rows()` (Issues pass:[#180], pass:[#181]).
+  - Removed legacy `loads()`/`dumps()`, `TableCell.align`, `Listing.listing_title`, `Literal.literal_title`, and resolver/serializer/docutils internal shims; propagated table column alignments and unresolved-xref coordinates (`location`, `line`, `column`) in `ASGResolver`; refactored `InlineTransformer.text_content` around a `collections.deque` worklist; wired `FootnoteRegistry`, `resolve_docinfo`, and `_push_parent` in `DocutilsRenderer`.
 
 == link:https://pypi.org/project/asciidoctrine/0.2.0a10/[0.2.0a10] - 2026-11-28
 

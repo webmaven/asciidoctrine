@@ -1,0 +1,68 @@
+{
+  "name": "document",
+  "type": "block",
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 3,
+      "col": 24
+    }
+  ],
+  "blocks": [
+    {
+      "name": "paragraph",
+      "type": "block",
+      "location": [
+        {
+          "line": 1,
+          "col": 1
+        },
+        {
+          "line": 3,
+          "col": 24
+        }
+      ],
+      "inlines": [
+        {
+          "name": "text",
+          "type": "string",
+          "location": [
+            {
+              "line": 3,
+              "col": 1
+            },
+            {
+              "line": 3,
+              "col": 24
+            }
+          ],
+          "value": "Paragraph with metadata."
+        }
+      ],
+      "title": [
+        {
+          "name": "text",
+          "type": "string",
+          "location": [
+            {
+              "line": 1,
+              "col": 2
+            },
+            {
+              "line": 1,
+              "col": 12
+            }
+          ],
+          "value": "Block Title"
+        }
+      ],
+      "attributes": {
+        "id": "my-id",
+        "role": "role-a role-b"
+      }
+    }
+  ]
+}

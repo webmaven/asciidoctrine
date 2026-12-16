@@ -14,7 +14,7 @@ AUTHOR_SPECIAL_CHARS: /[<>;,.@\-_]/
 
 ?block: attributed_block | blank_line | attribute_entry | comment | block_macro | thematic_break | page_break
 
-blank_line: _NEWLINE
+blank_line: [INDENTED_LITERAL_LEAD] _NEWLINE
 
 comment: "//" [COMMENT_CONTENT] _NEWLINE
 COMMENT_CONTENT: /[^\n]+/
@@ -31,10 +31,12 @@ section: section_title
 section_title: SECTION_TITLE_LEAD WHITESPACE text_content _NEWLINE
 
 // Paragraphs
-paragraph: (text_content _NEWLINE)+
+paragraph.-2: paragraph_first_line _NEWLINE (text_content _NEWLINE)*
+paragraph_first_line: PARA_FIRST_RAW_LINE -> text_content
 
-indented_literal: INDENTED_LITERAL_LEAD text_content _NEWLINE
+indented_literal.-1: (INDENTED_LITERAL_LEAD INDENTED_LITERAL_LINE _NEWLINE)+
 INDENTED_LITERAL_LEAD: /[ \t]+/
+INDENTED_LITERAL_LINE.-10: /[^ \t\n][^\n]*/
 
 // Multiline principal text for list items: first text line plus any number of
 // contiguous indented continuation lines (per AsciiDoc spec "Multiline principal text").
@@ -45,10 +47,10 @@ shorthand_admonition: ADMONITION_TYPE COLON [WHITESPACE] text_content _NEWLINE
 ADMONITION_TYPE: "NOTE" | "TIP" | "IMPORTANT" | "WARNING" | "CAUTION"
 
 // Lists
-ulist: ulist_item+
-olist: olist_item+
+ulist.-1: ulist_item+
+olist.-1: olist_item+
 ?dlist: dlist_5 | dlist_4 | dlist_3 | dlist_2
-colist: colist_item+
+colist.-1: colist_item+
 
 ulist_item.5: ULIST_MARKER [CHECKBOX] list_item_principal_content _NEWLINE
 olist_item.5: OLIST_MARKER [CHECKBOX] list_item_principal_content _NEWLINE
@@ -62,37 +64,36 @@ colist_item.5: "<" NUMBER ">" [WHITESPACE] list_item_principal_content _NEWLINE
 
 dlist_2: dlist_item_2+ -> dlist
 dlist_item_2.-5: dlist_term_2+ dlist_description_2? -> dlist_item
-dlist_term_2.12: text_content DLIST_MARKER_2 [WHITESPACE] _NEWLINE? -> dlist_term
+dlist_term_2.12: dlist_text_2 DLIST_MARKER_2 [WHITESPACE] _NEWLINE? -> dlist_term
 dlist_description_2.15: _NEWLINE? [WHITESPACE] (section | ulist | olist | dlist_nested_2 | colist | table | listing_block | literal_block | passthrough_block | outer_listing_block | outer_literal_block | outer_passthrough_block | outer_comment_block | admonition | shorthand_admonition | sidebar | quote_block | open_block | example_block | paragraph)+ _NEWLINE? -> dlist_description
 
 dlist_3: dlist_item_3+ -> dlist
 dlist_item_3.-5: dlist_term_3+ dlist_description_3? -> dlist_item
-dlist_term_3.12: text_content DLIST_MARKER_3 [WHITESPACE] _NEWLINE? -> dlist_term
+dlist_term_3.12: dlist_text_3 DLIST_MARKER_3 [WHITESPACE] _NEWLINE? -> dlist_term
 dlist_description_3.15: _NEWLINE? [WHITESPACE] (section | ulist | olist | dlist_nested_3 | colist | table | listing_block | literal_block | passthrough_block | outer_listing_block | outer_literal_block | outer_passthrough_block | outer_comment_block | admonition | shorthand_admonition | sidebar | quote_block | open_block | example_block | paragraph)+ _NEWLINE? -> dlist_description
 
 dlist_4: dlist_item_4+ -> dlist
 dlist_item_4.-5: dlist_term_4+ dlist_description_4? -> dlist_item
-dlist_term_4.12: text_content DLIST_MARKER_4 [WHITESPACE] _NEWLINE? -> dlist_term
+dlist_term_4.12: dlist_text_4 DLIST_MARKER_4 [WHITESPACE] _NEWLINE? -> dlist_term
 dlist_description_4.15: _NEWLINE? [WHITESPACE] (section | ulist | olist | dlist_nested_4 | colist | table | listing_block | literal_block | passthrough_block | outer_listing_block | outer_literal_block | outer_passthrough_block | outer_comment_block | admonition | shorthand_admonition | sidebar | quote_block | open_block | example_block | paragraph)+ _NEWLINE? -> dlist_description
 
 dlist_5: dlist_item_5+ -> dlist
 dlist_item_5.-5: dlist_term_5+ dlist_description_5? -> dlist_item
-dlist_term_5.12: text_content DLIST_MARKER_5 [WHITESPACE] _NEWLINE? -> dlist_term
+dlist_term_5.12: dlist_text_5 DLIST_MARKER_5 [WHITESPACE] _NEWLINE? -> dlist_term
 dlist_description_5.15: _NEWLINE? [WHITESPACE] (section | ulist | olist | dlist_nested_5 | colist | table | listing_block | literal_block | passthrough_block | outer_listing_block | outer_literal_block | outer_passthrough_block | outer_comment_block | admonition | shorthand_admonition | sidebar | quote_block | open_block | example_block | paragraph)+ _NEWLINE? -> dlist_description
 
 CHECKBOX: /\[[ x*X]\][ \t]+/
 
 // Attributes
-attribute_entry.10: COLON ATTR_NAME [BANG] COLON [WHITESPACE] [text_content] _NEWLINE
+attribute_entry.10: COLON ATTR_NAME [BANG] COLON [WHITESPACE] ATTR_CONT_LINE* [text_content] _NEWLINE
                  | COLON BANG ATTR_NAME COLON [WHITESPACE] _NEWLINE
+ATTR_CONT_LINE.15: /[^\n]*[ \t]\\\n/
 
 BANG: "!"
 
 // Attribute List (e.g., [source,python])
 attribute_list.1: "[" [ATTR_LIST_CONTENT] "]" _NEWLINE
-ATTR_LIST_CONTENT: /[^\]]+/
 
-inline_attribute_list: "[" [ATTR_LIST_CONTENT] "]"
 
 anchor.15: "[[" WORD "]]" _NEWLINE
 
@@ -164,207 +165,23 @@ quote_6.10: QUOTE_DELIM_6 _NEWLINE (example_block | admonition | sidebar | quote
 thematic_break: THEMATIC_BREAK_MARKER _NEWLINE
 page_break.20: PAGE_BREAK_MARKER _NEWLINE
 
-// --- Inline Elements ---
-// Using a recursive definition. Requires the Earley parser.
-text_content: inline_element+
-
-attribute_reference.2: LBRACE ATTR_NAME RBRACE
-
-?base_inline: attribute_reference | inline_attribute_list | double_quoted | single_quoted | inline_image | icon_inline | inline_indexterm_macro | inline_indexterm_flow_triple | inline_indexterm_flow_double | inline_anchor | inline_xref | inline_bibref | inline_link | bare_url_link | bare_email_link | inline_break | inline_kbd | inline_button | inline_menu | inline_callout | inline_stem | inline_asciimath | inline_latexmath | inline_pass_macro | inline_triple_plus | WHITESPACE | COLON | WORD_WITH_UNDERSCORE | WORD | NUMBER | LBRACE | RBRACE | EQUALS | LSQB | BACKTICK | LT | GT | PLUS | LPAR | RPAR
-
-?inline_element: unconstrained_bold | bold | unconstrained_italic | italic | unconstrained_monospace | monospace | unconstrained_marked | marked | superscript | subscript | footnote | footnoteref | base_inline | RSQB | ASTERISK | UNDERSCORE | CIRCUMFLEX | TILDE | HASH
-
-_span_common_inline: unconstrained_monospace | monospace | footnote | footnoteref | base_inline | RSQB
-
-bold_content: bold_inline_element+
-?bold_inline_element: unconstrained_italic | italic | unconstrained_marked | marked | superscript | subscript | _span_common_inline | UNDERSCORE | CIRCUMFLEX | TILDE | HASH
-
-italic_content: italic_inline_element+
-?italic_inline_element: unconstrained_bold | bold | unconstrained_marked | marked | superscript | subscript | _span_common_inline | ASTERISK | CIRCUMFLEX | TILDE | HASH
-
-marked_content: marked_inline_element+
-?marked_inline_element: unconstrained_bold | bold | unconstrained_italic | italic | superscript | subscript | _span_common_inline | ASTERISK | UNDERSCORE | CIRCUMFLEX | TILDE
-
-unconstrained_marked_content: unconstrained_marked_inline_element+
-?unconstrained_marked_inline_element: unconstrained_bold | bold | unconstrained_italic | italic | marked | superscript | subscript | _span_common_inline | ASTERISK | UNDERSCORE | CIRCUMFLEX | TILDE
-
-superscript_content: superscript_inline_element+
-?superscript_inline_element: unconstrained_bold | bold | unconstrained_italic | italic | unconstrained_marked | marked | subscript | _span_common_inline | ASTERISK | UNDERSCORE | TILDE | HASH
-
-subscript_content: subscript_inline_element+
-?subscript_inline_element: unconstrained_bold | bold | unconstrained_italic | italic | unconstrained_marked | marked | superscript | _span_common_inline | ASTERISK | UNDERSCORE | CIRCUMFLEX | HASH
-
-footnote_text_content: footnote_inline_element+
-?footnote_inline_element: unconstrained_bold | bold | unconstrained_italic | italic | unconstrained_monospace | monospace | unconstrained_marked | marked | superscript | subscript | footnote | footnoteref | base_inline | ASTERISK | UNDERSCORE | CIRCUMFLEX | TILDE | HASH
-
-inline_break: INLINE_BREAK
-inline_kbd.10: "kbd:[" ATTR_LIST_CONTENT "]"
-inline_button.10: "btn:[" ATTR_LIST_CONTENT "]"
-inline_menu.10: "menu:" WORD "[" [ATTR_LIST_CONTENT] "]"
-inline_callout: "<" NUMBER ">"
-inline_stem.10: "stem:[" [ATTR_LIST_CONTENT] "]"
-inline_asciimath.10: "asciimath:[" [ATTR_LIST_CONTENT] "]"
-inline_latexmath.10: "latexmath:[" [ATTR_LIST_CONTENT] "]"
-inline_pass_macro.20: "pass:[" [PASS_MACRO_CONTENT] "]"
-inline_triple_plus.20: "+++" [PASS_TRIPLE_CONTENT] "+++"
-
-block_macro.50: WORD "::" MACRO_TARGET [LSQB] [ATTR_LIST_CONTENT] [RSQB] _NEWLINE
-              | WORD "::" LSQB [ATTR_LIST_CONTENT] RSQB _NEWLINE
-
-inline_image.10: IMAGE_PREFIX (TARGET | URI) inline_attribute_list
-icon_inline.10: ICON_PREFIX (TARGET | URI) inline_attribute_list
-
-inline_anchor.10: "[[" text_content "]]" | ANCHOR_PREFIX (TARGET | URI) inline_attribute_list
-inline_xref.10: "<<" text_content ">>" | XREF_PREFIX (TARGET | URI) inline_attribute_list
-inline_bibref.12: "[[[" text_content "]]]"
-inline_link.10: LINK_PREFIX (TARGET | URI) inline_attribute_list | URI inline_attribute_list
-bare_url_link.1: URI
-bare_email_link.1: EMAIL
-
-LINK_PREFIX.5: "link:"
-IMAGE_PREFIX.5: "image:"
-ICON_PREFIX.5: "icon:"
-ANCHOR_PREFIX.5: "anchor:"
-XREF_PREFIX.5: "xref:"
-EMAIL.3: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,5}/
-URI.3: /(https?|ftps?|file|ircs?|wss?|git|ssh):\/\/[^\s\[\]]+(?<![*_\`.,;:!?\)\}>])/ | /(mailto|data|tel|sms):[^\s\[\]]+(?<![*_\`.,;:!?\)\}>])/
-MACRO_TARGET: /[^:\[\n ][^\[\n ]*/
-TARGET: /[^\[\n ]+/
-
-footnote.10: "footnote:" "[" footnote_text_content "]"
-footnoteref.10: "footnoteref:" "[" [FN_ID] ["," [WHITESPACE] footnote_text_content] "]"
-
-inline_indexterm_macro.20: "indexterm:[" [ATTR_LIST_CONTENT] "]"
-inline_indexterm_flow_triple.30: "(((" text_content ")))"
-inline_indexterm_flow_double.20: "((" text_content "))"
-
-// Text that allows substitutions but NOT formatting (for now, simplistic)
-literal_content: /[^\n`]+/ 
-
-bold.2: ASTERISK bold_content ASTERISK
-unconstrained_bold.3: "**" bold_content "**"
-italic.2: OPEN_UNDERSCORE italic_content CLOSE_UNDERSCORE
-unconstrained_italic.3: "__" italic_content "__"
-
-monospace.10: OPEN_BACKTICK monospace_content CLOSE_BACKTICK
-unconstrained_monospace.10: "``" unconstrained_monospace_content "``"
-
-monospace_content: (attribute_reference | MONOSPACE_TEXT)+
-unconstrained_monospace_content: (attribute_reference | UNCONSTRAINED_MONOSPACE_TEXT)+
-
-MONOSPACE_TEXT: /[^`{\n]+/ | "{"
-UNCONSTRAINED_MONOSPACE_TEXT: /([^`{\n]|`[^`])+/ | "{"
-
-marked.2: HASH marked_content HASH
-unconstrained_marked.3: "##" unconstrained_marked_content "##"
-superscript.2: CIRCUMFLEX superscript_content CIRCUMFLEX
-subscript.2: TILDE subscript_content TILDE
-double_quoted: "\"`" text_content "`\""
-single_quoted: "'`" text_content "`'"
-
-// --- Terminals ---
-
-// Block Terminals
-DOC_TITLE_LEAD.3: "="
-SECTION_TITLE_LEAD.2: /=+/
-BLOCK_TITLE_PREFIX.10: /\.[^\s]/
-ULIST_MARKER: /[ \t]*(\*+|[-])[ \t]+/
-OLIST_MARKER: /[ \t]*([0-9]+\.|[\.]+)[ \t]+/
+// --- Block-Only Terminals ---
 DLIST_MARKER_5: /[ \t]*:::::(?!:)(?=[ \t\n]|$)/
 DLIST_MARKER_4: /[ \t]*::::(?!:)(?=[ \t\n]|$)/
 DLIST_MARKER_3: /[ \t]*:::(?!:)(?=[ \t\n]|$)/
 DLIST_MARKER_2: /[ \t]*::(?!:)(?=[ \t\n]|$)/
 LISTING_DELIM.2: /[ \t]*-{4,}/
-LITERAL_DELIM.2: /[ \t]*\.{4,}/
-PASSTHROUGH_BLOCK_DELIM.2: /[ \t]*\+{4,}/
-ADMONITION_START.5: /[ \t]*\[ *(NOTE|TIP|IMPORTANT|WARNING|CAUTION) *\]/
-
-ADMONITION_DELIM_4.2: "===="
-ADMONITION_DELIM_5.2: "====="
-ADMONITION_DELIM_6.2: "======"
-ADMONITION_DELIM_LONG: /={7,}/
-
-SIDEBAR_DELIM_4: "****"
-SIDEBAR_DELIM_5: "*****"
-SIDEBAR_DELIM_6: "******"
-SIDEBAR_DELIM_LONG: /\*{7,}/
-
-OPEN_BLOCK_DELIM.10: /(?<!-)-{2}(?!-)/
-OPEN_BLOCK_DELIM_4.10: "~~~~"
-OPEN_BLOCK_DELIM_5.10: "~~~~~"
-OPEN_BLOCK_DELIM_6.10: "~~~~~~"
-OPEN_BLOCK_DELIM_LONG.10: /~{7,}/
-
-QUOTE_DELIM_4: "____"
-QUOTE_DELIM_5: "_____"
-QUOTE_DELIM_6: "______"
-QUOTE_DELIM_LONG: /_{7,}/
-
-THEMATIC_BREAK_MARKER.5: /'{3,}|\*{3}(?!\*)|\*{5,}|-{3}(?!-)|-{5,}|(_ _ _)+|(\* \* \*)+|(- - -)+/
-PAGE_BREAK_MARKER.20: /<{3,}/
-
-// Non-greedy content matching for listing and literal blocks.
 LISTING_CONTENT: /(.+?)(?=\n-{4,})/s
-LITERAL_CONTENT: /(.+?)(?=\n\.{4,})/s
-PASSTHROUGH_CONTENT: /(.+?)(?=\n\+{4,})/s
-
 OUTER_LISTING_START.50: /--ASCIIDOCTRINE_OUTER_LISTING_START_[0-9]+--/
 OUTER_LISTING_END.50: /--ASCIIDOCTRINE_OUTER_LISTING_END_[0-9]+--/
 OUTER_LISTING_CONTENT.50: /(.+?)(?=\n--ASCIIDOCTRINE_OUTER_LISTING_END_[0-9]+--)/s
-
 OUTER_LITERAL_START.50: /--ASCIIDOCTRINE_OUTER_LITERAL_START_[0-9]+--/
 OUTER_LITERAL_END.50: /--ASCIIDOCTRINE_OUTER_LITERAL_END_[0-9]+--/
 OUTER_LITERAL_CONTENT.50: /(.+?)(?=\n--ASCIIDOCTRINE_OUTER_LITERAL_END_[0-9]+--)/s
-
 OUTER_PASSTHROUGH_START.50: /--ASCIIDOCTRINE_OUTER_PASSTHROUGH_START_[0-9]+--/
 OUTER_PASSTHROUGH_END.50: /--ASCIIDOCTRINE_OUTER_PASSTHROUGH_END_[0-9]+--/
 OUTER_PASSTHROUGH_CONTENT.50: /(.+?)(?=\n--ASCIIDOCTRINE_OUTER_PASSTHROUGH_END_[0-9]+--)/s
-
 OUTER_COMMENT_START.50: /--ASCIIDOCTRINE_OUTER_COMMENT_START_[0-9]+--/
 OUTER_COMMENT_END.50: /--ASCIIDOCTRINE_OUTER_COMMENT_END_[0-9]+--/
 OUTER_COMMENT_CONTENT.50: /(.+?)(?=\n--ASCIIDOCTRINE_OUTER_COMMENT_END_[0-9]+--)/s
-
 TABLE_CELL.20: /\|(.*?)(?=(?:(?<!\\)(?:[0-9.+\*]*[<>^.]*[adehlms]?)\|(?!===))|\|===)/s
-
-PASS_MACRO_CONTENT: /[^\]]+/
-PASS_TRIPLE_CONTENT: /.+?(?=\+\+\+)/s
-
-_NEWLINE: "\n"
-_WS: /[ \t]/
-WHITESPACE: _WS+
-NUMBER: /[0-9]+/
-ATTR_NAME.5: /[a-zA-Z0-9_\-]+/
-FN_ID.5: /[a-zA-Z0-9_\-]+/
-WORD_WITH_UNDERSCORE.3: /[^ \t\n*_`=\[\]{}:<>+()#^~"']+(_[^ \t\n*_`=\[\]{}:<>+()#^~"']+)+/
-OPEN_UNDERSCORE.2: /(?<![a-zA-Z0-9_\-])_(?![ \t\n])/
-CLOSE_UNDERSCORE.2: /(?<![ \t\n])_(?![a-zA-Z0-9_\-])/
-OPEN_BACKTICK.2: /(?<![a-zA-Z0-9_\`])\`(?![ \t\n\`])/
-CLOSE_BACKTICK.2: /(?<![ \t\n\`])\`(?![a-zA-Z0-9_\`])/
-// WORD stops before any inline macro prefix or URI scheme so that constructs
-// like `statement.footnote:[...]` or `word.http://...` tokenise correctly.
-// Prefixes that also appear as block macro names (image, icon, link, anchor,
-// xref, menu) use `:(?!:)` so WORD is only stopped before a single-colon
-// inline invocation, not before a `::` double-colon block macro.
-// Prefixes exclusive to inline use (footnote, footnoteref, indexterm,
-// kbd:[, btn:[, stem:[, asciimath:[, latexmath:[, pass:[) use plain `:`.
-WORD: /(?:(?!(?:footnote:|footnoteref:|indexterm:|image:(?!:)|icon:(?!:)|link:(?!:)|anchor:(?!:)|xref:(?!:)|menu:(?!:)|kbd:\[|btn:\[|stem:\[|asciimath:\[|latexmath:\[|pass:\[|https?:\/\/|ftps?:\/\/|file:\/\/|ircs?:\/\/|wss?:\/\/|git:\/\/|ssh:\/\/|(?<![a-zA-Z0-9])mailto:|(?<![a-zA-Z0-9])data:|(?<![a-zA-Z0-9])tel:|(?<![a-zA-Z0-9])sms:))[^ \t\n*_`=\[\]{}:<>+()#^~])+/
-LBRACE: "{"
-RBRACE: "}"
-LSQB: "["
-RSQB: "]"
-EQUALS: "="
-BACKTICK: "`"
-ASTERISK: "*"
-UNDERSCORE: "_"
-CIRCUMFLEX: "^"
-TILDE: "~"
-HASH: "#"
-COLON: ":"
-LT: "<"
-GT: ">"
-PLUS: "+"
-INLINE_BREAK.15: " +"
-LPAR: "("
-RPAR: ")"
-
-// %ignore WHITESPACE

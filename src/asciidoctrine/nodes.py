@@ -69,14 +69,211 @@ class Node:
     _should_serialize_attributes: bool = True
     _source_text: str | None = None
 
-    def __init__(self, children: Sequence[Node] | None = None):
+    def __init__(
+        self,
+        children: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ) -> None:
         self.children: list[Node] = list(children) if children else []
         self.name: str = "unknown"
         self.type: str = "block"
-        self.attributes: dict[str, Any] = {}
-        self.title: Title | None = None
+        self.attributes: dict[str, Any] = dict(attributes) if attributes else {}
+        self._title: Title | None = None
         self.location: list[dict[str, int]] | None = None
         self._source_text: str | None = None
+
+    def __repr__(self) -> str:
+        """Return a concise, human-readable representation of this node."""
+        cls_name = type(self).__name__
+        details: list[str] = []
+        variant = getattr(self, "variant", None)
+        if variant:
+            details.append(f"variant={variant!r}")
+        level = getattr(self, "level", None)
+        if level is not None:
+            details.append(f"level={level!r}")
+        target = getattr(self, "target", None)
+        if target:
+            details.append(f"target={target!r}")
+        val = getattr(self, "value", None)
+        if val is not None:
+            val_repr = repr(val)
+            if len(val_repr) > 40:
+                val_repr = val_repr[:37] + "..."
+            details.append(f"value={val_repr}")
+        if self.name and self.name != cls_name.lower():
+            details.append(f"name={self.name!r}")
+        if self.attributes:
+            details.append(f"attributes={self.attributes!r}")
+        return f"{cls_name}({', '.join(details)})"
+
+    @property
+    def plain_text(self) -> str:
+        """Return the concatenated plain text content of this node and its children."""
+        collections = self.get_child_collections()
+        if not collections:
+            val = getattr(self, "value", None)
+            if val is None:
+                return ""
+            if isinstance(val, (list, tuple)):
+                return "+".join(str(item) for item in val)
+            return str(val)
+        parts: list[str] = []
+        for key, children in collections.items():
+            if key in ("inlines", "principal", "terms"):
+                text = "".join(child.plain_text for child in children)
+            else:
+                text = "\n".join(t for child in children if (t := child.plain_text))
+            if text:
+                parts.append(text)
+        return "\n".join(parts)
+
+    @property
+    def title_text(self) -> str | None:
+        """Return the plain text of this node's title, falling back to `attributes['title']`."""
+        if self.title is not None:
+            return self.title.plain_text
+        attr_title = self.attributes.get("title")
+        if attr_title is None:
+            return None
+        return (
+            attr_title.plain_text if isinstance(attr_title, Node) else str(attr_title)
+        )
+
+    @property
+    def roles(self) -> tuple[str, ...]:
+        """Return normalized role names from `attributes['role']`."""
+        raw = self.attributes.get("role")
+        if not raw:
+            return ()
+        if isinstance(raw, str):
+            return tuple(r for r in raw.split() if r)
+        if isinstance(raw, (list, tuple, set)):
+            parts: list[str] = []
+            for r in raw:
+                text = (r.plain_text if isinstance(r, Node) else str(r)).strip()
+                parts.extend(part for part in text.split() if part)
+            return tuple(parts)
+        return (str(raw),)
+
+    def has_role(self, role: str, *, include_positional: bool = False) -> bool:
+        """
+        Return `True` if `role` is present in `self.roles` (or `self.markers` when `include_positional=True`).
+
+        *Parameters:*
+
+        `role`:: Role name to check.
+        `include_positional`:: When `True`, also check positional, style, option, and boolean flag markers.
+
+        *Returns:*
+
+        `True` if the role/marker is present on this node.
+        """
+        if role in self.roles:
+            return True
+        if include_positional:
+            return self.has_marker(role, case_sensitive=True)
+        return False
+
+    @property
+    def markers(self) -> tuple[str, ...]:
+        """Return deduplicated semantic markers from roles, options, style, positional args, and bool flags."""
+        seen: dict[str, None] = {}
+        for r in self.roles:
+            seen[r] = None
+        for opt in self.options:
+            seen[opt] = None
+
+        style = self.attributes.get("style")
+        if isinstance(style, str) and style.strip():
+            seen[style.strip()] = None
+
+        positional = self.attributes.get("positional")
+        if isinstance(positional, (list, tuple)):
+            for item in positional:
+                text = (
+                    item.plain_text if isinstance(item, Node) else str(item)
+                ).strip()
+                if text:
+                    seen[text] = None
+
+        numeric_keys = sorted(
+            (k for k in self.attributes if isinstance(k, str) and k.isdigit()),
+            key=int,
+        )
+        for k in numeric_keys:
+            val = self.attributes[k]
+            text = (val.plain_text if isinstance(val, Node) else str(val)).strip()
+            if text:
+                seen[text] = None
+
+        for k, v in self.attributes.items():
+            if v is True and isinstance(k, str) and k.strip():
+                seen[k.strip()] = None
+
+        return tuple(seen.keys())
+
+    def has_marker(self, marker: str, *, case_sensitive: bool = False) -> bool:
+        """
+        Return `True` if `marker` is present in `self.markers`.
+
+        *Parameters:*
+
+        `marker`:: Marker, role, style, option, or positional classifier to check.
+        `case_sensitive`:: Whether comparison is case-sensitive (defaults to `False`).
+
+        *Returns:*
+
+        `True` if the marker is present.
+        """
+        if case_sensitive:
+            return marker in self.markers
+        target = marker.lower()
+        return any(m.lower() == target for m in self.markers)
+
+    @property
+    def options(self) -> tuple[str, ...]:
+        """Return normalized option names from `attributes['options']`."""
+        raw = self.attributes.get("options")
+        if not raw:
+            return ()
+        if isinstance(raw, str):
+            return tuple(o.strip() for o in raw.split(",") if o.strip())
+        if isinstance(raw, (list, tuple, set)):
+            opt_parts: list[str] = []
+            for o in raw:
+                text = (o.plain_text if isinstance(o, Node) else str(o)).strip()
+                opt_parts.extend(
+                    part.strip() for part in text.split(",") if part.strip()
+                )
+            return tuple(opt_parts)
+        return (str(raw).strip(),)
+
+    def has_option(self, option: str) -> bool:
+        """Return `True` if `option` is present in `self.options`."""
+        return option in self.options
+
+    @property
+    def title(self) -> Title | None:
+        """Optional title node, normalized to `Title | None`."""
+        return self._title
+
+    @title.setter
+    def title(self, value: Title | Sequence[Node] | str | None) -> None:
+        if value is None or isinstance(value, Title):
+            self._title = value
+        elif isinstance(value, str):
+            self._title = Title(inlines=[Text(value)])
+        elif (
+            isinstance(value, Sequence)
+            and not isinstance(value, (str, bytes, bytearray))
+            and all(isinstance(n, Node) for n in value)
+        ):
+            self._title = Title(inlines=list(value))
+        else:
+            raise TypeError(
+                f"title must be a Title, str, a sequence of Nodes, or None, got {type(value).__name__}"
+            )
 
     def append(self, child: Node) -> None:
         self.children.append(child)
@@ -96,6 +293,7 @@ class Node:
         # Handle simple attributes
         for attr in [
             "variant",
+            "kind",
             "form",
             "delimiter",
             "level",
@@ -106,7 +304,7 @@ class Node:
             "attribute_name",
             "colspan",
             "rowspan",
-            "align",
+            "halign",
             "valign",
             "style",
             "attribution",
@@ -130,11 +328,8 @@ class Node:
         for key, nodes in self.get_child_collections().items():
             data[key] = [n.to_dict() for n in nodes]
 
-        if hasattr(self, "title") and self.title:
-            if hasattr(self.title, "to_list"):
-                data["title"] = self.title.to_list()
-            elif isinstance(self.title, list):
-                data["title"] = [n.to_dict() for n in self.title]
+        if self.title is not None:
+            data["title"] = self.title.to_list()
 
         if self.attributes and self._should_serialize_attributes:
             data["attributes"] = self.attributes
@@ -193,8 +388,13 @@ class Docinfo(Node):
 
     _should_serialize_attributes = False
 
-    def __init__(self, head_content: str = "", footer_content: str = "") -> None:
-        super().__init__()
+    def __init__(
+        self,
+        head_content: str = "",
+        footer_content: str = "",
+        attributes: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(attributes=attributes)
         self.name = "docinfo"
         self.type = "metadata"
         self.head_content = head_content
@@ -251,9 +451,9 @@ class Document(BlockNode):
         blocks: Sequence[Node] | None = None,
         base_dir: str | None = None,
         safe_mode: int = 0,
+        attributes: dict[str, Any] | None = None,
     ):
-        self._title: Title | None = None
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "document"
         self.type = "block"
         self.blocks: list[Node] = list(blocks) if blocks else []
@@ -267,22 +467,6 @@ class Document(BlockNode):
         self.safe_mode: int = safe_mode
         self.footnotes: list[dict[str, Any]] = []
         self.loader: FileProvider | None = None
-
-    @property
-    def title(self) -> Title | None:
-        """Optional document title."""
-        return self._title
-
-    @title.setter
-    def title(self, value: Title | Sequence[Node] | None) -> None:
-        if value is None or isinstance(value, Title):
-            self._title = value
-        elif isinstance(value, (list, tuple)):
-            self._title = Title(inlines=list(value))
-        else:
-            raise TypeError(
-                f"Document title must be a Title, a sequence of Nodes, or None, got {type(value).__name__}"
-            )
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize document with header and resolved attributes."""
@@ -316,8 +500,12 @@ class Title(InlineNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"inlines": self.inlines}
 
-    def __init__(self, inlines: Sequence[Node] | None = None):
-        super().__init__()
+    def __init__(
+        self,
+        inlines: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "title"
         self.type = "inline"
         self.inlines: list[Node] = list(inlines) if inlines else []
@@ -333,11 +521,59 @@ class Author(InlineNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"inlines": self.inlines}
 
-    def __init__(self, inlines: Sequence[Node] | None = None):
-        super().__init__()
+    def __init__(
+        self,
+        inlines: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "author"
         self.type = "inline"
         self.inlines: list[Node] = list(inlines) if inlines else []
+
+    def to_asg_dict(self) -> dict[str, str]:
+        """Parse author text into ASG `$defs/author` fields."""
+        import re
+
+        raw = "".join(
+            getattr(n, "value", "") for n in self.inlines if hasattr(n, "value")
+        ).strip()
+        m = re.match(r"^(.*?)(?:\s*<([^<>]+)>)?$", raw)
+        name_part = m.group(1).strip() if m else raw
+        address = m.group(2).strip() if (m and m.group(2)) else ""
+
+        words = [w for w in name_part.split() if w]
+        firstname = ""
+        middlename = ""
+        lastname = ""
+        if len(words) == 1:
+            firstname = words[0].replace("_", " ")
+        elif len(words) == 2:
+            firstname = words[0].replace("_", " ")
+            lastname = words[1].replace("_", " ")
+        elif len(words) >= 3:
+            firstname = words[0].replace("_", " ")
+            middlename = words[1].replace("_", " ")
+            lastname = " ".join(w.replace("_", " ") for w in words[2:])
+
+        parts = [p for p in (firstname, middlename, lastname) if p]
+        fullname = " ".join(parts) if parts else name_part
+        initials = "".join(p[0] for p in parts if p)
+
+        result: dict[str, str] = {}
+        if fullname:
+            result["fullname"] = fullname
+        if initials:
+            result["initials"] = initials
+        if firstname:
+            result["firstname"] = firstname
+        if middlename:
+            result["middlename"] = middlename
+        if lastname:
+            result["lastname"] = lastname
+        if address:
+            result["address"] = address
+        return result
 
 
 class Revision(BlockNode):
@@ -346,8 +582,12 @@ class Revision(BlockNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"inlines": self.inlines}
 
-    def __init__(self, inlines: Sequence[Node] | None = None):
-        super().__init__()
+    def __init__(
+        self,
+        inlines: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "revision"
         self.type = "block"
         self.value: str = ""
@@ -355,6 +595,45 @@ class Revision(BlockNode):
 
     def append(self, child: Node) -> None:
         self.inlines.append(child)
+
+    def parse_attributes(self) -> dict[str, str]:
+        """Parse revision line into `revnumber`, `revdate`, and `revremark` attributes."""
+        import re
+
+        raw = "".join(
+            getattr(n, "value", "") for n in self.inlines if hasattr(n, "value")
+        ).strip()
+        if not raw:
+            return {}
+
+        revremark = ""
+        if ":" in raw:
+            left, remark_part = raw.split(":", 1)
+            revremark = remark_part.strip()
+        else:
+            left = raw
+
+        revdate = ""
+        if "," in left:
+            num_part, date_part = left.split(",", 1)
+            revdate = date_part.strip()
+        else:
+            num_part = left
+
+        num_part = num_part.strip()
+        if any(ch.isdigit() for ch in num_part):
+            revnumber = re.sub(r"^[^\d]+", "", num_part)
+        else:
+            revnumber = num_part
+
+        attrs: dict[str, str] = {}
+        if revnumber:
+            attrs["revnumber"] = revnumber
+        if revdate:
+            attrs["revdate"] = revdate
+        if revremark:
+            attrs["revremark"] = revremark
+        return attrs
 
 
 def validate_absolute_level(
@@ -384,7 +663,7 @@ def validate_absolute_level(
         return None
     if not (1 <= value <= 6):
         if strict:
-            from .lark_parser import AsciiDocSyntaxError
+            from .errors import AsciiDocSyntaxError
 
             raise AsciiDocSyntaxError(
                 f"Absolute heading level {value} is out of range [1, 6]."
@@ -434,11 +713,12 @@ class DiscreteHeading(BlockNode):
     def __init__(
         self,
         level: int,
-        title: Title | None = None,
+        title: Title | Sequence[Node] | str | None = None,
         absolute_level: int | None = None,
         strict: bool = False,
+        attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "heading"
         self.type = "block"
         self.level = level
@@ -508,51 +788,54 @@ class Header(Node):
 
     def __init__(
         self,
-        title: Title | None = None,
+        title: Title | Sequence[Node] | str | None = None,
         authors: list[Author] | None = None,
         revision: Revision | None = None,
         attributes: dict[str, Any] | None = None,
         docinfo: Docinfo | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "header"
         self.type = "block"
         self.title = title
         self.authors = authors or []
         self.revision = revision
-        self.attributes = attributes or {}
         self.docinfo = docinfo
 
+    def get_implicit_attributes(self) -> dict[str, str]:
+        """Compute implicit document attributes derived from header authors and revision."""
+        attrs: dict[str, str] = {}
+        if self.authors:
+            fullnames: list[str] = []
+            for idx, author in enumerate(self.authors, start=1):
+                info = author.to_asg_dict()
+                suffix = "" if idx == 1 else f"_{idx}"
+                if "fullname" in info:
+                    attrs[f"author{suffix}"] = info["fullname"]
+                    fullnames.append(info["fullname"])
+                if "firstname" in info:
+                    attrs[f"firstname{suffix}"] = info["firstname"]
+                if "middlename" in info:
+                    attrs[f"middlename{suffix}"] = info["middlename"]
+                if "lastname" in info:
+                    attrs[f"lastname{suffix}"] = info["lastname"]
+                if "initials" in info:
+                    attrs[f"authorinitials{suffix}"] = info["initials"]
+                if "address" in info:
+                    attrs[f"email{suffix}"] = info["address"]
+            if fullnames:
+                attrs["authors"] = ", ".join(fullnames)
+        if self.revision:
+            attrs.update(self.revision.parse_attributes())
+        return attrs
+
     def to_dict(self) -> dict[str, Any]:
-        """Serialize header metadata."""
+        """Serialize header metadata per ASG schema (title, authors, optional docinfo)."""
         header_data: dict[str, Any] = {}
         if self.title:
             header_data["title"] = [n.to_dict() for n in self.title.inlines]
         if self.authors:
-            authors_list = []
-            for author in self.authors:
-                fullname = "".join(
-                    [
-                        getattr(n, "value", "")
-                        for n in author.inlines
-                        if hasattr(n, "value")
-                    ]
-                )
-                authors_list.append({"fullname": fullname})
-            header_data["authors"] = authors_list
-        if self.revision:
-            value = "".join(
-                [
-                    getattr(n, "value", "")
-                    for n in self.revision.inlines
-                    if hasattr(n, "value")
-                ]
-            )
-            header_data["revision"] = {
-                "name": "revision",
-                "type": "block",
-                "value": value,
-            }
+            header_data["authors"] = [author.to_asg_dict() for author in self.authors]
         if hasattr(self, "docinfo") and self.docinfo:
             header_data["docinfo"] = self.docinfo.to_dict()
         return header_data
@@ -592,12 +875,13 @@ class Section(BlockNode):
     def __init__(
         self,
         level: int,
-        title: Title | None = None,
+        title: Title | Sequence[Node] | str | None = None,
         blocks: Sequence[Node] | None = None,
         absolute_level: int | None = None,
         strict: bool = False,
+        attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "section"
         self.type = "block"
         self.level = level
@@ -669,8 +953,12 @@ class Paragraph(BlockNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"inlines": self.inlines}
 
-    def __init__(self, inlines: Sequence[Node] | None = None):
-        super().__init__()
+    def __init__(
+        self,
+        inlines: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "paragraph"
         self.type = "block"
         self.inlines: list[Node] = list(inlines) if inlines else []
@@ -682,8 +970,12 @@ class Paragraph(BlockNode):
 class Text(InlineNode):
     """A leaf node representing a segment of plain text."""
 
-    def __init__(self, value: str):
-        super().__init__()
+    def __init__(
+        self,
+        value: str,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "text"
         self.type = "string"
         self.value = value
@@ -692,10 +984,15 @@ class Text(InlineNode):
 class Break(InlineNode):
     """An inline node representing a hard line break."""
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, attributes: dict[str, Any] | None = None) -> None:
+        super().__init__(attributes=attributes)
         self.name = "break"
         self.type = "inline"
+
+    @property
+    def plain_text(self) -> str:
+        """Return a newline for a hard line break."""
+        return "\n"
 
 
 class InlinePassthrough(InlineNode):
@@ -710,20 +1007,23 @@ class InlinePassthrough(InlineNode):
         inlines: Sequence[Node] | None = None,
         attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "passthrough"
         self.type = "inline"
         self.value = value
         self.inlines: list[Node] = list(inlines) if inlines else []
-        self.attributes = attributes or {}
         self.form: str | None = None
 
 
 class Kbd(InlineNode):
     """An inline node for a keyboard shortcut."""
 
-    def __init__(self, keys: list[str]):
-        super().__init__()
+    def __init__(
+        self,
+        keys: list[str],
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "kbd"
         self.type = "inline"
         self.value = keys
@@ -732,8 +1032,12 @@ class Kbd(InlineNode):
 class Button(InlineNode):
     """An inline node for a UI button."""
 
-    def __init__(self, label: str):
-        super().__init__()
+    def __init__(
+        self,
+        label: str,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "button"
         self.type = "inline"
         self.value = label
@@ -742,12 +1046,24 @@ class Button(InlineNode):
 class Menu(InlineNode):
     """An inline node for a UI menu selection."""
 
-    def __init__(self, menu: str, items: list[str]):
-        super().__init__()
+    def __init__(
+        self,
+        menu: str,
+        items: list[str],
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "menu"
         self.type = "inline"
         self.menu = menu
         self.items = items
+
+    @property
+    def plain_text(self) -> str:
+        """Return the menu path as a plain string."""
+        if self.items:
+            return f"{self.menu} > {' > '.join(self.items)}"
+        return self.menu
 
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
@@ -759,18 +1075,32 @@ class Menu(InlineNode):
 class Callout(InlineNode):
     """An inline node representing a callout (e.g., <1>)."""
 
-    def __init__(self, number: int):
-        super().__init__()
+    def __init__(
+        self,
+        number: int,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "callout"
         self.type = "inline"
         self.value = number
+
+    @property
+    def plain_text(self) -> str:
+        """Return the callout marker text (e.g., `'<1>'`)."""
+        return f"<{self.value}>"
 
 
 class InlineStem(InlineNode):
     """An inline node for mathematical expressions."""
 
-    def __init__(self, variant: str, value: str):
-        super().__init__()
+    def __init__(
+        self,
+        variant: str,
+        value: str,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "stem"
         self.type = "inline"
         self.variant = variant
@@ -783,8 +1113,12 @@ class CalloutList(BlockNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"items": cast(list[Node], self.items)}
 
-    def __init__(self, items: Sequence[CalloutListItem] | None = None):
-        super().__init__()
+    def __init__(
+        self,
+        items: Sequence[CalloutListItem] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "calloutList"
         self.type = "block"
         self.items: list[CalloutListItem] = list(items) if items else []
@@ -807,8 +1141,9 @@ class CalloutListItem(BlockNode):
         number: int,
         principal: Sequence[Node] | None = None,
         blocks: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "calloutListItem"
         self.type = "block"
         self.marker = f"<{number}>"
@@ -850,8 +1185,9 @@ class Span(InlineNode):
         variant: str,
         inlines: Sequence[Node] | None = None,
         form: str = "constrained",
+        attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "span"
         self.type = "inline"
         self.variant = variant
@@ -891,8 +1227,14 @@ class Ref(InlineNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"inlines": self.inlines}
 
-    def __init__(self, variant: str, target: str, inlines: list[Node] | None = None):
-        super().__init__()
+    def __init__(
+        self,
+        variant: str,
+        target: str,
+        inlines: list[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "ref"
         self.type = "inline"
         self.variant = variant
@@ -904,13 +1246,20 @@ class Ref(InlineNode):
         self.target_node_instance: Node | None = None
         self.index: int | None = None
 
+    @property
+    def plain_text(self) -> str:
+        """Return label plain text if present, otherwise the target string."""
+        if self.inlines:
+            return "".join(child.plain_text for child in self.inlines)
+        return self.target
+
 
 class Image(BlockNode):
     """
     A block or inline node representing an image macro.
 
-    Corresponds to the `image::target[attrlist]` block macro or the
-    `image:target[attrlist]` inline macro in AsciiDoc. Encapsulates the image
+    Corresponds to the `pass:[image::target[attrlist]]` block macro or the
+    `pass:[image:target[attrlist]]` inline macro in AsciiDoc. Encapsulates the image
     target URI or relative path, syntactic form, structural categorization
     (`"block"` or `"inline"`), and named attributes (such as `alt`, `width`,
     `height`, and `title`).
@@ -946,11 +1295,10 @@ class Image(BlockNode):
         type: str = "block",
         attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "image"
         self.type = type
         self.target = target
-        self.attributes = dict(attributes) if attributes else {}
         if alt and "alt" not in self.attributes:
             self.attributes["alt"] = alt
 
@@ -993,11 +1341,10 @@ class Audio(BlockNode):
         target: str,
         attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "audio"
         self.type = "block"
         self.target = target
-        self.attributes = dict(attributes) if attributes else {}
 
 
 class Video(BlockNode):
@@ -1038,11 +1385,10 @@ class Video(BlockNode):
         target: str,
         attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "video"
         self.type = "block"
         self.target = target
-        self.attributes = dict(attributes) if attributes else {}
 
 
 class List(BlockNode):
@@ -1099,8 +1445,9 @@ class List(BlockNode):
         numeration: str | None = None,
         start: int | None = None,
         reversed: bool = False,
+        attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "list"
         self.type = "block"
         self.variant = variant
@@ -1176,8 +1523,9 @@ class ListItem(BlockNode):
         principal: Sequence[Node] | None = None,
         blocks: Sequence[Node] | None = None,
         checked: bool | None = None,
+        attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "listItem"
         self.type = "block"
         self.marker = marker
@@ -1195,8 +1543,9 @@ class DescriptionList(BlockNode):
     def __init__(
         self,
         items: Sequence[DescriptionListItem] | None = None,
+        attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "descriptionList"
         self.type = "block"
         self.items: list[DescriptionListItem] = list(items) if items else []
@@ -1221,8 +1570,9 @@ class DescriptionListItem(BlockNode):
         self,
         terms: list[DescriptionListTerm],
         blocks: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "descriptionListItem"
         self.type = "block"
         self.terms = terms
@@ -1235,8 +1585,12 @@ class DescriptionListTerm(InlineNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"inlines": self.inlines}
 
-    def __init__(self, inlines: Sequence[Node] | None = None):
-        super().__init__()
+    def __init__(
+        self,
+        inlines: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "descriptionListTerm"
         self.type = "inline"
         self.inlines: list[Node] = list(inlines) if inlines else []
@@ -1262,28 +1616,17 @@ class VerbatimBlockMixin:
         for child in getattr(self, "inlines", []):
             if isinstance(child, Callout):
                 parts.append(f" <{child.value}>")
-            elif hasattr(child, "value"):
-                parts.append(str(child.value))
-            elif hasattr(child, "text"):
-                parts.append(str(child.text))
             else:
-                for sub in child.walk():
-                    if hasattr(sub, "value") and getattr(sub, "name", "") == "text":
-                        parts.append(str(sub.value))
+                parts.append(child.plain_text)
         return "".join(parts)
 
     @property
     def stripped_code(self) -> str:
         inlines = getattr(self, "inlines", [])
         if any(isinstance(c, Callout) for c in inlines):
-            parts = []
-            for child in inlines:
-                if not isinstance(child, Callout):
-                    if hasattr(child, "value"):
-                        parts.append(str(child.value))
-                    elif hasattr(child, "text"):
-                        parts.append(str(child.text))
-            return "".join(parts)
+            return "".join(
+                child.plain_text for child in inlines if not isinstance(child, Callout)
+            )
 
         lines = self.code.splitlines(keepends=True)
         stripped_lines = []
@@ -1319,8 +1662,7 @@ class VerbatimBlockMixin:
                     if val is not None:
                         callout_map.setdefault(cur_line, []).append(int(val))
                 else:
-                    text_val = str(getattr(child, "value", getattr(child, "text", "")))
-                    cur_line += text_val.count("\n")
+                    cur_line += child.plain_text.count("\n")
             return callout_map
 
         lines = self.code.splitlines()
@@ -1391,13 +1733,28 @@ class Listing(VerbatimBlockMixin, BlockNode):
         attributes: dict[str, Any] | None = None,
         delimiter: str = "----",
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "listing"
         self.type = "block"
         self.form = "delimited"
         self.delimiter = delimiter
         self.inlines: list[Node] = list(inlines) if inlines else []
-        self.attributes = attributes or {}
+
+    @property
+    def code_line(self) -> int:
+        """
+        Return the exact 1-based line number of the first content line in the listing.
+
+        Uses the location of the first inline content node when available, falling back
+        to the listing block's own start line (plus 1 for delimited blocks) or ``1``.
+        """
+        for inline in self.inlines:
+            if inline.location and isinstance(inline.location[0].get("line"), int):
+                return int(inline.location[0]["line"])
+        if self.location and isinstance(self.location[0].get("line"), int):
+            base = int(self.location[0]["line"])
+            return base + 1 if self.form == "delimited" else base
+        return 1
 
     def append(self, child: Node) -> None:
         self.inlines.append(child)
@@ -1435,22 +1792,6 @@ class Listing(VerbatimBlockMixin, BlockNode):
         else:
             self.attributes["style"] = value
 
-    @property
-    def listing_title(self) -> str | None:
-        if self.title:
-            parts = []
-            for child in self.title.inlines:
-                if hasattr(child, "value"):
-                    parts.append(str(child.value))
-                elif hasattr(child, "text"):
-                    parts.append(str(child.text))
-                else:
-                    for sub in child.walk():
-                        if hasattr(sub, "value") and getattr(sub, "name", "") == "text":
-                            parts.append(str(sub.value))
-            return "".join(parts)
-        return self.attributes.get("title")
-
 
 class Literal(VerbatimBlockMixin, BlockNode):
     """A block for literal text, often used for computer output."""
@@ -1465,7 +1806,7 @@ class Literal(VerbatimBlockMixin, BlockNode):
         delimiter: str | None = None,
         form: str = "delimited",
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "literal"
         self.type = "block"
         self.form = form
@@ -1475,7 +1816,6 @@ class Literal(VerbatimBlockMixin, BlockNode):
         elif form == "delimited":
             self.delimiter = "...."
         self.inlines: list[Node] = list(inlines) if inlines else []
-        self.attributes = attributes or {}
 
     def append(self, child: Node) -> None:
         self.inlines.append(child)
@@ -1502,22 +1842,6 @@ class Literal(VerbatimBlockMixin, BlockNode):
         else:
             self.attributes["style"] = value
 
-    @property
-    def literal_title(self) -> str | None:
-        if self.title:
-            parts = []
-            for child in self.title.inlines:
-                if hasattr(child, "value"):
-                    parts.append(str(child.value))
-                elif hasattr(child, "text"):
-                    parts.append(str(child.text))
-                else:
-                    for sub in child.walk():
-                        if hasattr(sub, "value") and getattr(sub, "name", "") == "text":
-                            parts.append(str(sub.value))
-            return "".join(parts)
-        return self.attributes.get("title")
-
 
 class Passthrough(BlockNode):
     """A block for content that should be passed through without processing."""
@@ -1531,13 +1855,12 @@ class Passthrough(BlockNode):
         attributes: dict[str, Any] | None = None,
         delimiter: str = "++++",
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "passthrough"
         self.type = "block"
         self.form = "delimited"
         self.delimiter = delimiter
         self.inlines: list[Node] = list(inlines) if inlines else []
-        self.attributes = attributes or {}
 
 
 class Comment(BlockNode):
@@ -1552,12 +1875,11 @@ class Comment(BlockNode):
         delimiter: str = "////",
         attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "comment"
         self.type = "block"
         self.value = value
         self.delimiter = delimiter
-        self.attributes = attributes or {}
 
 
 class Stem(BlockNode):
@@ -1573,14 +1895,13 @@ class Stem(BlockNode):
         attributes: dict[str, Any] | None = None,
         delimiter: str | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "stem"
         self.type = "block"
         self.variant = variant
         self.form = "delimited" if delimiter else "paragraph"
         self.delimiter = delimiter
         self.inlines: list[Node] = list(inlines) if inlines else []
-        self.attributes = attributes or {}
 
 
 class Example(BlockNode):
@@ -1589,8 +1910,13 @@ class Example(BlockNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"blocks": self.blocks}
 
-    def __init__(self, blocks: Sequence[Node] | None = None, delimiter: str = "===="):
-        super().__init__()
+    def __init__(
+        self,
+        blocks: Sequence[Node] | None = None,
+        delimiter: str = "====",
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "example"
         self.type = "block"
         self.form = "delimited"
@@ -1606,16 +1932,15 @@ class Collapsible(BlockNode):
 
     def __init__(
         self,
-        title: Title | None = None,
+        title: Title | Sequence[Node] | str | None = None,
         blocks: Sequence[Node] | None = None,
         attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "collapsible"
         self.type = "block"
         self.title = title
         self.blocks: list[Node] = list(blocks) if blocks else []
-        self.attributes: dict[str, Any] = attributes or {}
 
 
 class Quote(BlockNode):
@@ -1627,20 +1952,19 @@ class Quote(BlockNode):
     def __init__(
         self,
         blocks: Sequence[Node] | None = None,
-        delimiter: str = "____",
+        delimiter: str | None = "____",
         attribution: str | None = None,
         citetitle: str | None = None,
         attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "quote"
         self.type = "block"
-        self.form = "delimited"
+        self.form = "delimited" if delimiter else "paragraph"
         self.delimiter = delimiter
         self.blocks: list[Node] = list(blocks) if blocks else []
         self.attribution: str | None = attribution
         self.citetitle: str | None = citetitle
-        self.attributes: dict[str, Any] = attributes or {}
 
 
 class Admonition(BlockNode):
@@ -1654,8 +1978,9 @@ class Admonition(BlockNode):
         variant: str,
         blocks: Sequence[Node] | None = None,
         delimiter: str | None = "====",
+        attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "admonition"
         self.type = "block"
         self.variant = variant
@@ -1670,11 +1995,16 @@ class Sidebar(BlockNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"blocks": self.blocks}
 
-    def __init__(self, blocks: Sequence[Node] | None = None, delimiter: str = "****"):
-        super().__init__()
+    def __init__(
+        self,
+        blocks: Sequence[Node] | None = None,
+        delimiter: str | None = "****",
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "sidebar"
         self.type = "block"
-        self.form = "delimited"
+        self.form = "delimited" if delimiter else "paragraph"
         self.delimiter = delimiter
         self.blocks: list[Node] = list(blocks) if blocks else []
 
@@ -1693,7 +2023,7 @@ class Verse(BlockNode):
         citetitle: str | None = None,
         attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "verse"
         self.type = "block"
         self.form = "delimited" if delimiter else "paragraph"
@@ -1701,7 +2031,6 @@ class Verse(BlockNode):
         self.blocks: list[Node] = list(blocks) if blocks else []
         self.attribution: str | None = attribution
         self.citetitle: str | None = citetitle
-        self.attributes: dict[str, Any] = attributes or {}
 
 
 class Open(BlockNode):
@@ -1710,13 +2039,55 @@ class Open(BlockNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"blocks": self.blocks}
 
-    def __init__(self, blocks: Sequence[Node] | None = None, delimiter: str = "--"):
-        super().__init__()
+    def __init__(
+        self,
+        blocks: Sequence[Node] | None = None,
+        delimiter: str = "--",
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "open"
         self.type = "block"
         self.form = "delimited"
         self.delimiter = delimiter
         self.blocks: list[Node] = list(blocks) if blocks else []
+
+
+class ExtensionBlock(BlockNode):
+    """
+    A canonical block node for domain-specific plugin and macro extensions.
+
+    Keeps `node.name == "extension"` while carrying a semantic `kind` identifier
+    (serialized as `"kind"` in `to_dict()`), so `NodeVisitor` dispatch remains intact
+    and downstream renderers can route on `kind`.
+
+    *Attributes:*
+
+    `kind`:: Semantic extension block kind identifier (e.g., `"api_class"`, `"widget"`).
+    `blocks`:: Child block nodes contained inside the extension block.
+    `inlines`:: Child inline nodes associated with the extension block.
+    `attributes`:: Optional metadata attributes mapping.
+    """
+
+    def get_child_collections(self) -> dict[str, list[Node]]:
+        return {"blocks": self.blocks, "inlines": self.inlines}
+
+    def __init__(
+        self,
+        kind: str,
+        blocks: Sequence[Node] | None = None,
+        inlines: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+        title: Title | Sequence[Node] | str | None = None,
+    ):
+        super().__init__(attributes=attributes)
+        self.name = "extension"
+        self.type = "block"
+        self.kind = kind
+        self.blocks: list[Node] = list(blocks) if blocks else []
+        self.inlines: list[Node] = list(inlines) if inlines else []
+        if title is not None:
+            self.title = title
 
 
 class Table(BlockNode):
@@ -1739,7 +2110,10 @@ class Table(BlockNode):
     ----
     from asciidoctrine.lark_parser import parse_to_ast
 
-    doc = parse_to_ast("|===\\n| Header 1 | Header 2\\n| Cell 1 | Cell 2\\n|===")
+    p = "|"
+    doc = parse_to_ast(
+        f"{p}===\\n{p} Header 1 {p} Header 2\\n{p} Cell 1 {p} Cell 2\\n{p}==="
+    )
     table = doc.blocks[0]
     assert table.name == "table"
     assert len(table.rows) == 2
@@ -1753,8 +2127,9 @@ class Table(BlockNode):
         self,
         rows: Sequence[TableRow] | None = None,
         columns: Sequence[dict[str, Any]] | None = None,
+        attributes: dict[str, Any] | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "table"
         self.type = "block"
         self.rows: list[TableRow] = list(rows) if rows else []
@@ -1775,8 +2150,12 @@ class TableRow(Node):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"cells": cast(list[Node], self.cells)}
 
-    def __init__(self, cells: Sequence[TableCell] | None = None) -> None:
-        super().__init__()
+    def __init__(
+        self,
+        cells: Sequence[TableCell] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(attributes=attributes)
         self.name = "row"
         self.type = "block"
         self.cells: list[TableCell] = list(cells) if cells else []
@@ -1794,14 +2173,18 @@ class TableCell(BlockNode):
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"blocks": self.blocks}
 
-    def __init__(self, blocks: Sequence[Node] | None = None):
-        super().__init__()
+    def __init__(
+        self,
+        blocks: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "cell"
         self.type = "block"
         self.blocks: list[Node] = list(blocks) if blocks else []
         self.colspan: int = 1
         self.rowspan: int = 1
-        self.align: str | None = None
+        self.halign: str | None = None
         self.valign: str | None = None
         self.style: str | None = None
         self.multiplier: int | None = None
@@ -1810,8 +2193,8 @@ class TableCell(BlockNode):
 class ThematicBreak(BlockNode):
     """Represents a horizontal rule or thematic break (---, ``***``, ''')."""
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, attributes: dict[str, Any] | None = None) -> None:
+        super().__init__(attributes=attributes)
         self.name = "thematic_break"
         self.type = "block"
 
@@ -1819,8 +2202,8 @@ class ThematicBreak(BlockNode):
 class PageBreak(BlockNode):
     """Represents a page break (<<<)."""
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, attributes: dict[str, Any] | None = None) -> None:
+        super().__init__(attributes=attributes)
         self.name = "page_break"
         self.type = "block"
 
@@ -1828,8 +2211,13 @@ class PageBreak(BlockNode):
 class AttributeEntry(BlockNode):
     """A node representing an attribute declaration in the document header."""
 
-    def __init__(self, name: str, value: str):
-        super().__init__()
+    def __init__(
+        self,
+        name: str,
+        value: str,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "attribute_entry"
         self.type = "block"
         self.attribute_name = name
@@ -1842,17 +2230,20 @@ class Attributes(BlockNode):
     _should_serialize_attributes = True
 
     def __init__(self, attributes: dict[str, Any]):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "attributes"
         self.type = "block"
-        self.attributes = attributes
 
 
 class Include(BlockNode):
     """A node representing an `include::` directive."""
 
-    def __init__(self, filename: str):
-        super().__init__()
+    def __init__(
+        self,
+        filename: str,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
         self.name = "include"
         self.type = "block"
         self.filename = filename
@@ -1896,11 +2287,10 @@ class Toc(BlockNode):
         target: str = "",
         attributes: dict[str, Any] | None = None,
     ):
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "toc"
         self.type = "block"
         self.target = target
-        self.attributes = dict(attributes) if attributes else {}
 
 
 class IndexTerm(InlineNode):
@@ -2034,6 +2424,7 @@ class IndexTerm(InlineNode):
         terms: Sequence[str],
         variant: str = "macro",
         inlines: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
     ) -> None:
         """
         Initializes an `IndexTerm` node.
@@ -2043,8 +2434,9 @@ class IndexTerm(InlineNode):
         `terms`:: Ordered sequence of index term strings (`primary`, optional `secondary`, optional `tertiary`).
         `variant`:: Syntactic variant identifier: `"macro"`, `"flow_double"`, or `"flow_triple"`. Defaults to `"macro"`.
         `inlines`:: Optional sequence of child inline `Node` instances representing visible content for `flow_double`.
+        `attributes`:: Optional dictionary of node attributes.
         """
-        super().__init__()
+        super().__init__(attributes=attributes)
         self.name = "indexterm"
         self.type = "inline"
         self.terms: list[str] = list(terms)
@@ -2082,3 +2474,66 @@ class NodeTransformer(NodeVisitor):
                     new_collection.append(res)
             setattr(node, attr_name, new_collection)
         return node
+
+
+__all__ = [
+    "Admonition",
+    "AttributeEntry",
+    "Attributes",
+    "Audio",
+    "Author",
+    "BlockNode",
+    "Break",
+    "Button",
+    "Callout",
+    "CalloutList",
+    "CalloutListItem",
+    "ChildCollection",
+    "Collapsible",
+    "Comment",
+    "DescriptionList",
+    "DescriptionListItem",
+    "DescriptionListTerm",
+    "DiscreteHeading",
+    "Docinfo",
+    "Document",
+    "Example",
+    "ExtensionBlock",
+    "Header",
+    "Image",
+    "Include",
+    "IndexTerm",
+    "InlineNode",
+    "InlinePassthrough",
+    "InlineStem",
+    "Kbd",
+    "List",
+    "ListItem",
+    "Listing",
+    "Literal",
+    "Menu",
+    "Node",
+    "NodeTransformer",
+    "NodeVisitor",
+    "Open",
+    "PageBreak",
+    "Paragraph",
+    "Passthrough",
+    "Quote",
+    "Ref",
+    "Revision",
+    "Section",
+    "Sidebar",
+    "Span",
+    "Stem",
+    "Table",
+    "TableCell",
+    "TableRow",
+    "Text",
+    "ThematicBreak",
+    "Title",
+    "Toc",
+    "VerbatimBlockMixin",
+    "Verse",
+    "Video",
+]
