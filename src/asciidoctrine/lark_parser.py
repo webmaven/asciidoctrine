@@ -4,12 +4,12 @@ Lark Earley parser orchestration, parser cache management, and public parse entr
 
 from __future__ import annotations
 
-import copy
-import functools
 import os
 import tempfile
 import threading
+from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import platformdirs
 from lark import Lark
@@ -22,12 +22,16 @@ from .nodes import Document, Node, Text
 from .preprocessor import Preprocessor
 from .transformers import document_transformer
 
+if TYPE_CHECKING:
+    from .resolver import MacroHandler
+    from .workspace import WorkspaceCatalog
+
 __all__ = [
-    "clear_ast_cache",
     "clear_parser_cache",
     "get_document_parser",
     "get_inline_parser",
     "parse_inlines",
+    "parse_to_asg",
     "parse_to_ast",
 ]
 
@@ -272,39 +276,6 @@ def _parse_to_ast_impl(
     return ast_root
 
 
-@functools.lru_cache(maxsize=256)
-def _cached_parse_to_ast(
-    source: str,
-    authority_schemes: tuple[str, ...],
-    opaque_schemes: tuple[str, ...],
-) -> Document:
-    return _parse_to_ast_impl(
-        source=source,
-        grammar_file=grammar.DEFAULT_GRAMMAR,
-        base_dir=None,
-        safe_mode=0,
-        preprocess_directives=True,
-        strict=True,
-        extra_authority_schemes=list(authority_schemes) if authority_schemes else None,
-        extra_opaque_schemes=list(opaque_schemes) if opaque_schemes else None,
-        loader=None,
-    )
-
-
-def clear_ast_cache() -> None:
-    """
-    Clear the in-process LRU cache for snippet ASTs.
-
-    Resets the internal `@functools.lru_cache` populated by calls to
-    `parse_to_ast(..., use_cache=True)`.
-
-    *Returns:*
-
-    `None`
-    """
-    _cached_parse_to_ast.cache_clear()
-
-
 def parse_to_ast(
     source: str,
     grammar_file: str = grammar.DEFAULT_GRAMMAR,
@@ -315,7 +286,6 @@ def parse_to_ast(
     extra_authority_schemes: list[str] | None = None,
     extra_opaque_schemes: list[str] | None = None,
     loader: FileProvider | None = None,
-    use_cache: bool = False,
 ) -> Document:
     """
     Parse raw AsciiDoc source text into a structured, spec-aligned AST `Document`.
@@ -340,8 +310,6 @@ def parse_to_ast(
       Additional URI scheme prefixes with opaque syntax (e.g. `["urn"]`).
     `loader`::
       Optional `FileProvider` instance (`FsLoader` or `MemoryLoader`) for resolving and loading included resources.
-    `use_cache`::
-      If True and `len(source) < 4096`, uses an in-process LRU cache keyed by source and URI schemes.
 
     *Returns:*
 
@@ -357,25 +325,6 @@ def parse_to_ast(
     assert len(doc.blocks) == 1
     ----
     """
-    if (
-        use_cache
-        and len(source) < 4096
-        and grammar_file == grammar.DEFAULT_GRAMMAR
-        and base_dir is None
-        and int(safe_mode) == 0
-        and preprocess_directives is True
-        and strict is True
-        and loader is None
-    ):
-        authority_schemes = tuple(extra_authority_schemes or ())
-        opaque_schemes = tuple(extra_opaque_schemes or ())
-        cached_doc = _cached_parse_to_ast(
-            source=source,
-            authority_schemes=authority_schemes,
-            opaque_schemes=opaque_schemes,
-        )
-        return copy.deepcopy(cached_doc)
-
     return _parse_to_ast_impl(
         source=source,
         grammar_file=grammar_file,
@@ -387,6 +336,79 @@ def parse_to_ast(
         extra_opaque_schemes=extra_opaque_schemes,
         loader=loader,
     )
+
+
+def parse_to_asg(
+    source: str,
+    grammar_file: str = grammar.DEFAULT_GRAMMAR,
+    base_dir: str | None = None,
+    safe_mode: int | bool = 0,
+    preprocess_directives: bool = True,
+    strict: bool = True,
+    extra_authority_schemes: list[str] | None = None,
+    extra_opaque_schemes: list[str] | None = None,
+    loader: FileProvider | None = None,
+    catalog: WorkspaceCatalog | None = None,
+    current_file_id: str = "root",
+    macro_handlers: Mapping[str, MacroHandler] | None = None,
+    include_locations: bool = True,
+) -> dict[str, Any]:
+    """
+    Parse raw AsciiDoc source text directly into a resolved ASG dictionary.
+
+    Combines `parse_to_ast()` and `ASGResolver.resolve()` in a single call.
+
+    *Parameters:*
+
+    `source`::
+      The complete raw AsciiDoc input string to parse.
+    `grammar_file`::
+      File path to the Lark EBNF grammar authority. Defaults to package internal `grammar.lark`.
+    `base_dir`::
+      Base directory for resolving relative `include::` paths. Defaults to current working directory.
+    `safe_mode`::
+      Security confinement mode (`0` / `False` = unsafe, `1` / `True` = safe, `2` = server).
+    `preprocess_directives`::
+      If True, expands AsciiDoc preprocessing directives (`include::`, `ifdef`, `ifndef`, `ifeval`).
+    `strict`::
+      If True, raises `AsciiDocSyntaxError` upon syntax or structural anomalies; if False, degrades gracefully.
+    `extra_authority_schemes`::
+      Additional URI scheme prefixes with authority syntax (e.g. `["custom"]`).
+    `extra_opaque_schemes`::
+      Additional URI scheme prefixes with opaque syntax (e.g. `["urn"]`).
+    `loader`::
+      Optional `FileProvider` instance (`FsLoader` or `MemoryLoader`) for resolving and loading included resources.
+    `catalog`::
+      Optional `WorkspaceCatalog` for multi-file workspace cross-reference resolution.
+    `current_file_id`::
+      Relative file ID of the document being resolved (defaults to `"root"`).
+    `macro_handlers`::
+      Optional mapping of macro names to `MacroHandler` callables for expanding custom block and inline macros.
+    `include_locations`::
+      When `True` (default), preserve `location` metadata in the returned ASG dictionary.
+
+    *Returns:*
+
+    A spec-compliant Abstract Semantic Graph (ASG) dictionary.
+    """
+    from .resolver import ASGResolver
+
+    doc = parse_to_ast(
+        source=source,
+        grammar_file=grammar_file,
+        base_dir=base_dir,
+        safe_mode=safe_mode,
+        preprocess_directives=preprocess_directives,
+        strict=strict,
+        extra_authority_schemes=extra_authority_schemes,
+        extra_opaque_schemes=extra_opaque_schemes,
+        loader=loader,
+    )
+    return ASGResolver(
+        catalog=catalog,
+        current_file_id=current_file_id,
+        macro_handlers=macro_handlers,
+    ).resolve(doc, include_locations=include_locations)
 
 
 def parse_inlines(

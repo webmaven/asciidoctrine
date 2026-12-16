@@ -1547,3 +1547,77 @@ def test_task_2_3_shared_helpers_and_pure_modules():
     l2 = List("unordered", "*", [ListItem("*", [Text("b")])])
     merged_lists = merge_consecutive_lists([l1, l2])
     assert len(merged_lists) == 1 and len(merged_lists[0].items) == 2
+
+
+def test_table_cell_non_a_single_paragraph_routes_to_parse_inlines(monkeypatch):
+    """Non-`a` single-paragraph table cells route to Pass-2 parse_inlines(), not parse_to_ast()."""
+    import asciidoctrine.lark_parser as lp
+
+    inlines_calls: list[str] = []
+    ast_calls: list[str] = []
+    orig_parse_inlines = lp.parse_inlines
+    orig_parse_to_ast = lp.parse_to_ast
+
+    def spy_parse_inlines(source: str, *args, **kwargs):
+        inlines_calls.append(source)
+        return orig_parse_inlines(source, *args, **kwargs)
+
+    def spy_parse_to_ast(source: str, *args, **kwargs):
+        ast_calls.append(source)
+        return orig_parse_to_ast(source, *args, **kwargs)
+
+    monkeypatch.setattr(lp, "parse_inlines", spy_parse_inlines)
+    monkeypatch.setattr(lp, "parse_to_ast", spy_parse_to_ast)
+
+    doc = orig_parse_to_ast(
+        "|===\n| *bold* text | link:https://example.com[Ex]\ns| _strong_ | plain\n|===\n"
+    )
+    assert len(doc.blocks) == 1
+    # Top-level parse_to_ast is not counted in spy_parse_to_ast (called via orig_parse_to_ast);
+    # no recursive parse_to_ast calls should occur for non-`a` single-line cells.
+    assert ast_calls == []
+    assert inlines_calls[:2] == [
+        "*bold* text",
+        "link:https://example.com[Ex]",
+    ]
+    assert "_strong_" in inlines_calls
+    rows = doc.blocks[0].rows
+    assert rows[0].cells[0].blocks[0].inlines[0].name == "span"
+    assert rows[0].cells[1].blocks[0].inlines[0].name == "ref"
+    assert rows[1].cells[1].blocks[0].inlines[0].value == "plain"
+
+
+def test_table_cell_a_style_and_multiparagraph_use_parse_to_ast(monkeypatch):
+    """`a`-style block cells and multi-paragraph cells still use parse_to_ast()."""
+    import asciidoctrine.lark_parser as lp
+
+    ast_calls: list[str] = []
+    orig_parse_to_ast = lp.parse_to_ast
+
+    def spy_parse_to_ast(source: str, *args, **kwargs):
+        ast_calls.append(source)
+        return orig_parse_to_ast(source, *args, **kwargs)
+
+    monkeypatch.setattr(lp, "parse_to_ast", spy_parse_to_ast)
+
+    doc = orig_parse_to_ast("|===\na| * item 1\n* item 2\n\n| Para 1\n\nPara 2\n|===\n")
+    assert len(ast_calls) == 2
+    rows = doc.blocks[0].rows
+    assert rows[0].cells[0].blocks[0].name == "list"
+    assert len(rows[1].cells[0].blocks) == 2
+
+
+def test_table_cell_non_a_invalid_inline_falls_back(transformer):
+    """Non-`a` single-line cell with invalid inline syntax degrades gracefully to Text."""
+    from asciidoctrine.nodes import TableCell
+
+    cell = transformer.table_cell(
+        None,
+        [
+            {"style": "s"},
+            Token("TABLE_CELL", "|footnote:[unclosed"),
+        ],
+    )
+    assert isinstance(cell, TableCell)
+    assert isinstance(cell.blocks[0], Paragraph)
+    assert cell.blocks[0].inlines[0].value == "footnote:[unclosed"

@@ -94,6 +94,48 @@ def test_partition_table_rows_on_asg_and_ast() -> None:
     assert h_plain == [] and len(b_plain) == 1
 
 
+def test_parse_to_asg_exported_and_resolves() -> None:
+    """parse_to_asg() is exported in __all__ and resolves attributes, locations, catalog, and macros."""
+    from asciidoctrine import Text, WorkspaceCatalog, parse_to_asg
+
+    assert "parse_to_asg" in asciidoctrine.__all__
+    assert callable(asciidoctrine.parse_to_asg)
+
+    source = "= Doc Title\n:greeting: Hello\n\n{greeting} *world*.\n"
+    asg_with_loc = parse_to_asg(source)
+    assert asg_with_loc["name"] == "document"
+    assert asg_with_loc["attributes"]["greeting"] == "Hello"
+    assert "location" in asg_with_loc
+    assert extract_plain_text(asg_with_loc["blocks"][0]) == "Hello world."
+
+    asg_no_loc = parse_to_asg(source, include_locations=False)
+    assert "location" not in asg_no_loc
+    assert "location" not in asg_no_loc["blocks"][0]
+
+    # Catalog & current_file_id cross-doc xref resolution
+    catalog = WorkspaceCatalog()
+    target_doc = parse_to_ast("[[sec-a]]\n== Target Section\n\nBody.\n")
+    catalog.index_document("other.adoc", target_doc)
+    asg_xref = parse_to_asg(
+        "See <<other.adoc#sec-a,Other>>.\n",
+        catalog=catalog,
+        current_file_id="index.adoc",
+    )
+    ref_node = asg_xref["blocks"][0]["inlines"][1]
+    assert ref_node["name"] == "ref"
+    assert ref_node["resolved_strategy"] == "cross_file"
+
+    # Macro handlers
+    def badge_handler(node, resolver):
+        return Text("[BADGE]")
+
+    asg_macro = parse_to_asg(
+        "Status: badge:ok[]\n",
+        macro_handlers={"badge": badge_handler},
+    )
+    assert "Status: [BADGE]" in extract_plain_text(asg_macro["blocks"][0])
+
+
 def test_extract_plain_text_description_list() -> None:
     """extract_plain_text extracts terms and blocks from dlist AST and ASG dicts (#185)."""
     ast = parse_to_ast("CPU:: Central Processing Unit\nRAM:: Random Access Memory\n")

@@ -2,7 +2,6 @@ import pytest
 
 from asciidoctrine.lark_parser import (
     _get_cache_dir,
-    clear_ast_cache,
     clear_parser_cache,
     get_document_parser,
     get_inline_parser,
@@ -13,10 +12,8 @@ from asciidoctrine.lark_parser import (
 @pytest.fixture(autouse=True)
 def clean_cache():
     clear_parser_cache()
-    clear_ast_cache()
     yield
     clear_parser_cache()
-    clear_ast_cache()
 
 
 def test_get_document_parser_returns_same_instance():
@@ -89,118 +86,17 @@ def test_parse_to_ast_uses_cached_parser(monkeypatch):
     assert len(lp._DOCUMENT_PARSERS) == 1
 
 
-def test_parse_to_ast_use_cache_hit_returns_equivalent_not_identical_ast():
-    """Verify use_cache=True returns equivalent AST (deep copy) avoiding mutation hazard."""
-    sample = "= Snippet Title\n\nSome *bold* content."
-    doc1 = parse_to_ast(sample, use_cache=True)
-    doc2 = parse_to_ast(sample, use_cache=True)
-
-    assert doc1 is not doc2
-    assert doc1.to_dict() == doc2.to_dict()
-
-    # Mutation hazard check: mutate doc1 and ensure cached doc is untouched
-    doc1.blocks.clear()
-    doc3 = parse_to_ast(sample, use_cache=True)
-    assert doc3 is not doc1
-    assert len(doc3.blocks) > 0
-
-
-def test_clear_ast_cache_forces_reparse():
-    """Verify clear_ast_cache clears the LRU AST cache so next call re-parses."""
-    import asciidoctrine.lark_parser as lp
-
-    sample = "= Snippet For Clear\n\nParagraph text."
-    doc1 = parse_to_ast(sample, use_cache=True)
-    assert doc1 is not None
-
-    hits_before = lp._cached_parse_to_ast.cache_info().hits
-
-    # Second call should be a cache hit
-    doc2 = parse_to_ast(sample, use_cache=True)
-    assert doc2 is not None
-    assert lp._cached_parse_to_ast.cache_info().hits == hits_before + 1
-
-    # Clear cache (resets hits and misses to 0)
-    clear_ast_cache()
-    assert lp._cached_parse_to_ast.cache_info().currsize == 0
-
-    # Third call should be a cache miss
-    doc3 = parse_to_ast(sample, use_cache=True)
-    assert doc3 is not None
-    assert lp._cached_parse_to_ast.cache_info().misses == 1
-
-
-def test_no_cross_contamination_between_distinct_sources():
-    """Verify different source snippets do not cross-contaminate in the AST cache."""
-    sample_a = "= Document A\n\nContent for document A."
-    sample_b = "= Document B\n\nContent for document B."
-
-    doc_a = parse_to_ast(sample_a, use_cache=True)
-    doc_b = parse_to_ast(sample_b, use_cache=True)
-
-    assert doc_a.to_dict() != doc_b.to_dict()
-    assert (
-        doc_a.header is not None and doc_a.header.title.inlines[0].value == "Document A"
-    )
-    assert (
-        doc_b.header is not None and doc_b.header.title.inlines[0].value == "Document B"
-    )
-
-    # Repeat call for sample_a returns Document A
-    doc_a2 = parse_to_ast(sample_a, use_cache=True)
-    assert (
-        doc_a2.header is not None
-        and doc_a2.header.title.inlines[0].value == "Document A"
-    )
-    assert doc_a2 is not doc_a
-
-
-def test_ast_cache_bypassed_when_use_cache_false():
-    """Verify use_cache=False bypasses the AST cache completely."""
-    import asciidoctrine.lark_parser as lp
-
-    sample = "= No Cache\n\nThis snippet does not use cache."
-    doc1 = parse_to_ast(sample, use_cache=False)
-    assert doc1 is not None
-    assert lp._cached_parse_to_ast.cache_info().currsize == 0
-
-
-def test_ast_cache_bypassed_for_large_sources():
-    """Verify sources >= 4096 characters bypass the AST cache even if use_cache=True."""
-    import asciidoctrine.lark_parser as lp
-
-    large_sample = "= Large Document\n\n" + ("Paragraph with some text.\n\n" * 200)
-    assert len(large_sample) >= 4096
-
-    doc1 = parse_to_ast(large_sample, use_cache=True)
-    assert doc1 is not None
-    assert lp._cached_parse_to_ast.cache_info().currsize == 0
-
-
-def test_custom_schemes_cache_separately_in_ast_cache():
-    """Verify custom authority and opaque schemes are part of the AST cache key."""
-    import asciidoctrine.lark_parser as lp
-
-    sample = "custom://example.com/path"
-    doc_default = parse_to_ast(sample, use_cache=True)
-    doc_custom = parse_to_ast(
-        sample,
-        extra_authority_schemes=["custom"],
-        use_cache=True,
-    )
-    assert doc_default is not None
-    assert doc_custom is not None
-    # Different cache entries
-    assert lp._cached_parse_to_ast.cache_info().currsize == 2
-
-
-def test_clear_ast_cache_exported_in_init():
-    """Verify clear_ast_cache is exported in asciidoctrine package and __all__."""
+def test_legacy_ast_cache_removed():
+    """Verify legacy clear_ast_cache, _cached_parse_to_ast, and use_cache are removed."""
     import asciidoctrine
+    import asciidoctrine.lark_parser as lp
 
-    assert hasattr(asciidoctrine, "clear_ast_cache")
-    assert "clear_ast_cache" in asciidoctrine.__all__
-    assert callable(asciidoctrine.clear_ast_cache)
+    assert not hasattr(asciidoctrine, "clear_ast_cache")
+    assert "clear_ast_cache" not in asciidoctrine.__all__
+    assert not hasattr(lp, "clear_ast_cache")
+    assert not hasattr(lp, "_cached_parse_to_ast")
+    with pytest.raises(TypeError):
+        parse_to_ast("= Hello", use_cache=True)  # type: ignore[call-arg]
 
 
 def test_get_cache_dir_returns_writable_path():

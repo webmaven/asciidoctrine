@@ -340,7 +340,7 @@
 
 ### Phase 6 — `asciidoctrine` Hot-Path Optimization (`earley_forest.visit`, `table_cell` Pass-2), `parse_to_asg()` & Gate VIII (-> PAUSE #6)
 
-- [ ] **Task 6.1 (`asciidoctrine` — `table_cell` Pass-2 `parse_inlines()` & `parse_to_asg()` — `asciidoctrine#140`):**
+- [x] **Task 6.1 (`asciidoctrine` — `table_cell` Pass-2 `parse_inlines()` & `parse_to_asg()` — `asciidoctrine#140`):**
   - Route non-`a`-style single-paragraph table cells in `BlockTransformer.table_cell` directly to Pass-2 `parse_inlines()` instead of recursive `parse_to_ast()` (preserving `a`-style block cells and multi-paragraph cells).
   - Add top-level `parse_to_asg(source, ..., catalog=None, current_file_id="root", macro_handlers=None, include_locations=True) -> dict[str, Any]` exported in `asciidoctrine.__all__` and replace `use_cache: bool` / `_cached_parse_to_ast` / `clear_ast_cache()` cleanly.
   - Unit tests, `dev.ps1 verify`, `sphinx -W`, independent reviewer subagent & commit.

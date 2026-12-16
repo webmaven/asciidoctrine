@@ -1054,13 +1054,17 @@ class BlockTransformer(BaseTransformer):
         blocks: list[Any] = []
         if content_str:
             style = spec.get("style")
-            is_plain_single_line = (
-                style != "a"
-                and "\n" not in content_str
-                and not any(ch in _PLAIN_CELL_MARKUP_CHARS for ch in content_str)
-            )
-            if is_plain_single_line:
-                blocks = [Paragraph(inlines=[Text(content_str)])]
+            if style != "a" and "\n" not in content_str:
+                if not any(ch in _PLAIN_CELL_MARKUP_CHARS for ch in content_str):
+                    blocks = [Paragraph(inlines=[Text(content_str)])]
+                else:
+                    from asciidoctrine.lark_parser import parse_inlines
+
+                    try:
+                        inlines = parse_inlines(content_str)
+                        blocks = [Paragraph(inlines=inlines)]
+                    except Exception:
+                        blocks = [Paragraph(inlines=[Text(content_str)])]
             else:
                 from asciidoctrine.lark_parser import parse_to_ast
 
