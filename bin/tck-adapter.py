@@ -11,8 +11,8 @@ import os
 import sys
 from typing import Any
 
-from asciidoctrine import parse_to_ast
-from asciidoctrine.resolver import ASGResolver, clean_asg_for_tck
+from asciidoctrine import parse_to_asg
+from asciidoctrine.resolver import clean_asg_for_tck
 
 
 def main() -> None:
@@ -35,12 +35,8 @@ def main() -> None:
         if contents and not contents.endswith("\n"):
             contents += "\n"
 
-        # Invoke the parser
-        ast = parse_to_ast(contents)
-
-        # Transform AST to ASG
-        resolver = ASGResolver()
-        asg = resolver.resolve(ast, include_locations=include_locations)
+        # Parse and resolve directly to ASG
+        asg = parse_to_asg(contents, include_locations=include_locations)
 
         output: Any
         if parse_type == "inline":

@@ -29,6 +29,18 @@ def test_parse_inlines_top_level_execution():
     assert any(getattr(n, "variant", None) == "strong" for n in nodes)
 
 
+def test_parse_to_asg_matches_manual_resolve():
+    """Verify parse_to_asg matches parse_to_ast + ASGResolver().resolve."""
+    from asciidoctrine.resolver import ASGResolver
+
+    source = "= Title\n:k: val\n\n{k} *bold*.\n"
+    expected = ASGResolver().resolve(
+        asciidoctrine.parse_to_ast(source), include_locations=False
+    )
+    actual = asciidoctrine.parse_to_asg(source, include_locations=False)
+    assert actual == expected
+
+
 def test_document_loader_accepts_fileprovider():
     """Verify Document.loader can accept a FileProvider."""
     from asciidoctrine.loader import MemoryLoader
