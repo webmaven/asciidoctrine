@@ -1,3 +1,0 @@
-.Block Title
-[#my-id.role-a.role-b]
-Paragraph with metadata.

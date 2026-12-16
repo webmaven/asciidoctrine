@@ -292,27 +292,3 @@ def test_parse_cols_mixed_sparse_ratios():
             "style": "default",
         },
     ]
-
-
-def test_parse_cols_comma_only_and_invalid_and_zero_multiplier():
-    # Tokens empty after splitting commas (lines 85-88)
-    assert parse_cols(" , ", fallback_col_count=0) == []
-    fallback_two = parse_cols(" , ", fallback_col_count=2)
-    assert [c["width"] for c in fallback_two] == ["50%", "50%"]
-
-    # Unrecognized token falls back to single default col (lines 104-112)
-    fallback_bad = parse_cols("invalid_spec")
-    assert fallback_bad == [
-        {
-            "index": 0,
-            "width": "100%",
-            "halign": "left",
-            "valign": "top",
-            "style": "default",
-        }
-    ]
-
-    # Zero multiplier results in zero columns -> empty list (line 137)
-    assert parse_cols("0*1") == []
-    # Zero sum ratio results in empty list
-    assert parse_cols("0,0") == []

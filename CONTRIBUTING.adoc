@@ -104,69 +104,6 @@ needs Node.js >= 20. Run it from Git Bash:
 * `tests/test_functional.py` requires a `dist/` Pyodide tree plus built wheels,
   and expects the `314.0.2` runtime. These six tests skip without it.
 
-== Adding a TCK Test
-
-`asciidoctrine` validates AsciiDoc conformance against the Technology
-Compatibility Kit (TCK) using Abstract Semantic Graph (ASG) JSON snapshots.
-
-=== Local Harness vs. Upstream TCK
-
-* **Local TCK Harness (`tests/tck_harness/tests/`)**: Run natively in Python via
-  `pytest tests/test_local_tck.py`. Use this directory for new TCK cases
-  covering implemented `asciidoctrine` features and edge cases that have not yet
-  been upstreamed.
-* **Official Upstream TCK (`vendor/asciidoc-tck/tests/`)**: Run via `./run-tck.sh`
-  (or `.\bin\dev.ps1 tck` on Windows). Tests may be contributed upstream only
-  for parts of the AsciiDoc specification that have already been accepted.
-
-=== Fixture Layout & Naming
-
-Each TCK test lives under `tests/tck_harness/tests/<kind>/<element>/` (where
-`<kind>` is `block` or `inline`) and consists of:
-
-* `<case-name>-input.adoc` -- minimal AsciiDoc source snippet using **Unix LF (`\n`)** line endings.
-* `<case-name>-output.json` -- expected resolved ASG JSON (2-space indented, LF line endings).
-* `<case-name>-config.json` -- optional test configuration (e.g. `{"type": "inline"}`);
-  `tests/test_local_tck.py` infers `"inline"` automatically for paths under `inline/`.
-
-=== Workflow
-
-1. **Check the Specification & ASG Schema**: Review the relevant page in
-   `vendor/asciidoc-lang/docs/modules/` and the expected ASG node structure in
-   `vendor/asciidoc-lang/asg/schema.json`.
-2. **Write `<case-name>-input.adoc`**: Keep the input focused on a single
-   element, variant, or edge case.
-3. **Author `<case-name>-output.json`**: You can inspect the current parser +
-   resolver output (`parse_to_ast` followed by `ASGResolver(ast).resolve(ast)`)
-   as a starting point, then verify every field against the ASG schema. Do not
-   codify parser or ASG bugs as expected output -- if the parser diverges from
-   the specification, file an issue rather than baking the divergence into the
-   fixture.
-4. **Run the Local TCK Suite**:
-+
-[source,powershell]
-----
-venv\Scripts\python.exe -m pytest tests/test_local_tck.py -q --tb=short
-----
-+
-(On Linux/macOS, use `venv/bin/pytest tests/test_local_tck.py -q --tb=short`.)
-5. **Verify Line Endings & Full Checks**: Ensure `git ls-files --eol` reports
-   `lf` for all new files and run `.\bin\dev.ps1 verify` (or `pytest -k "not functional"`,
-   `ruff check .`, and `mypy src/asciidoctrine`).
-
-=== Authoritative Documentation
-
-* **AsciiDoc Language Specification**: `vendor/asciidoc-lang/docs/modules/`
-  (upstream repository: https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang;
-  user docs: https://docs.asciidoctor.org/asciidoc/latest/)
-* **ASG JSON Schema**: `vendor/asciidoc-lang/asg/schema.json`
-  (https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/asg/schema.json)
-* **Official AsciiDoc TCK & Process**: `vendor/asciidoc-tck/README.adoc` and
-  `vendor/asciidoc-tck/docs/asciidoc-tck-process.adoc`
-  (https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck)
-* **Syntax Prototyping Lab** (pre-draft spec grammars): `vendor/asciidoc-parsing-lab/`
-* **Local Harness & Adapter**: `tests/test_local_tck.py` and `bin/tck-adapter.py`
-
 == Code Style
 
 * Use type hints where possible.

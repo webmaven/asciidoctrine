@@ -1,27 +1,20 @@
-"""
-Semantic AST/ASG resolver for AsciiDoctrine documents.
-"""
-
-from __future__ import annotations
-
-import copy
 import os
-import re
-from collections.abc import Mapping, Sequence
-from typing import Any, Protocol, cast
+import posixpath
+from collections import defaultdict
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any, cast
 
-from . import workspace
 from .attributes import resolve_attribute_map, substitute_attributes
 from .columns import parse_cols
-from .docinfo import resolve_docinfo
-from .footnotes import FootnoteRegistry
+from .lark_parser import parse_to_ast
+from .loader import FileProvider, FsLoader, MemoryLoader
 from .nodes import (
     AttributeEntry,
     Attributes,
     Docinfo,
     Document,
     IndexTerm,
-    InlineNode,
     Node,
     NodeTransformer,
     Ref,
@@ -29,197 +22,294 @@ from .nodes import (
     Text,
 )
 
-__all__ = ["ASGResolver", "MacroHandler", "clean_asg_for_tck", "resolve_to_ast"]
 
+class WorkspaceCatalog:
+    """The global symbol table managing cross-file anchors and IDs across an AsciiDoc project workspace.
 
-class MacroHandler(Protocol):
+    `WorkspaceCatalog` collects and indexes all target anchors (`[[id]]` or `[#id]`) and document roots
+    across all parsed files in a multi-document workspace, mapping them to live `Node` AST instances.
+
+    *Attributes:*
+
+    `by_fqid`:: Fully-Qualified ID map matching `"file_id#anchor_id"` to the live target `Node` AST instance. Document roots are indexed under `"file_id#"`.
+    `by_local_id`:: Local anchor ID map matching `"anchor_id"` to a list of file IDs containing that anchor.
+
+    *Example:*
+
+    [source,python]
+    ----
+    catalog = WorkspaceCatalog()
+    catalog.index_document("main.adoc", doc)
+    target_node = catalog.by_fqid.get("main.adoc#intro")
+    ----
     """
-    Protocol for custom block and inline macro expansion hooks in `ASGResolver`.
 
-    *Parameters:*
+    def __init__(self) -> None:
+        self.by_fqid: dict[
+            str, Node
+        ] = {}  # Maps "file_id#anchor_id" -> Live Node instance
+        self.by_local_id: dict[str, list[str]] = defaultdict(
+            list
+        )  # Maps "anchor_id" -> List of files
 
-    `node`:: The macro `Node` (`BlockNode` or `InlineNode`) with `name`, `attributes`, and `location`.
-    `resolver`:: The active `ASGResolver` instance providing `attributes`, `catalog`, and `warnings`.
+    def index_document(self, file_id: str, document: Document) -> None:
+        """Recursively parses an un-mutated AST document tree via `get_child_collections()` to index all anchor IDs.
 
-    *Returns:*
+        `file_id`:: The relative, platform-agnostic file path key (e.g., `"subdir/doc.adoc"`).
+        `document`:: The root `Document` AST node instance to index.
+        """
+        # Always index the document root under an empty anchor for file-level links (e.g. xref:doc.adoc[])
+        self.by_fqid[f"{file_id}#"] = document
 
-    A replacement `Node`, a sequence of replacement `Node`s, or `None` to remove the macro.
-    """
+        stack: list[Node] = [document]
+        header = getattr(document, "header", None)
+        if header:
+            stack.append(header)
 
-    def __call__(
-        self,
-        node: Node,
-        resolver: ASGResolver,
-    ) -> Node | Sequence[Node] | None: ...
+        while stack:
+            current_node = stack.pop()
 
+            # Register anchor ID, handling potential duplicates or object wrappers
+            node_id = getattr(current_node, "id", None) or current_node.attributes.get(
+                "id"
+            )
+            if node_id:
+                id_str = (
+                    str(node_id.value) if hasattr(node_id, "value") else str(node_id)
+                )
+                fqid = f"{file_id}#{id_str}"
+                self.by_fqid[fqid] = current_node
+                if file_id not in self.by_local_id[id_str]:
+                    self.by_local_id[id_str].append(file_id)
 
-def _parse_inline_macro_attrs(raw: str) -> dict[str, Any]:
-    """Parse lightweight `key=val` / positional attribute string from an inline macro."""
-    attrs: dict[str, Any] = {}
-    if not raw.strip():
-        return attrs
-    positional = 1
-    for part in raw.split(","):
-        token = part.strip()
-        if not token:
-            continue
-        if "=" in token:
-            k, v = token.split("=", 1)
-            attrs[k.strip()] = v.strip().strip("\"'")
-        else:
-            attrs[str(positional)] = token.strip("\"'")
-            positional += 1
-    return attrs
-
-
-def _strip_locations(obj: Any) -> Any:
-    """Recursively remove ``location`` keys from an ASG structure."""
-    if isinstance(obj, dict):
-        return {k: _strip_locations(v) for k, v in obj.items() if k != "location"}
-    if isinstance(obj, list):
-        return [_strip_locations(item) for item in obj]
-    return obj
-
-
-def clean_asg_for_tck(obj: Any, *, include_locations: bool = False) -> Any:
-    """
-    Canonicalize an ASG dictionary or list for AsciiDoc TCK comparison.
-
-    Strips ``index`` keys, omits ``location`` keys unless ``include_locations``
-    is ``True``, and omits empty child collections (``blocks``, ``inlines``,
-    ``items``).
-
-    *Parameters:*
-
-    `obj`:: ASG dictionary, list, or scalar value to canonicalize.
-    `include_locations`:: When ``True``, preserve ``location`` metadata.
-
-    *Returns:*
-
-    A TCK-canonicalized copy of `obj`.
-    """
-    if isinstance(obj, dict):
-        res: dict[str, Any] = {}
-        for k, v in obj.items():
-            if k == "location" and not include_locations:
-                continue
-            if k == "index":
-                continue
-            res[k] = clean_asg_for_tck(v, include_locations=include_locations)
-
-        for key in ("blocks", "inlines", "items"):
-            if key in res and not res[key]:
-                del res[key]
-        return res
-    if isinstance(obj, list):
-        return [
-            clean_asg_for_tck(item, include_locations=include_locations) for item in obj
-        ]
-    return obj
+            # Traverse child branches
+            for collection in current_node.get_child_collections().values():
+                stack.extend(reversed(collection))
 
 
 class ASGResolver(NodeTransformer):
-    """
-    Resolve semantic elements in an AsciiDoc AST using a `NodeTransformer` pass.
+    """Resolves semantic elements in an AsciiDoc AST using a typed NodeTransformer pattern.
 
-    Evaluates document-level and block-level attribute substitutions, filters out
-    transient syntax-only elements (comments and standalone attribute entries),
-    propagates table column alignments, registers footnotes, and binds
-    interdocument cross-references (`Ref` nodes) via 3-tier resolution.
+    `ASGResolver` evaluates document-level and block-level attribute substitutions, filters out
+    transient syntax-only elements (like comments and standalone attribute entries), and binds
+    interdocument cross-references (`Ref` nodes) via 3-tier target resolution using a `WorkspaceCatalog`.
 
-    *Parameters:*
-
-    `catalog`:: Optional `WorkspaceCatalog` for multi-file workspace resolution. Defaults to a new empty catalog.
-    `current_file_id`:: Relative file ID of the document being resolved (defaults to `"root"`).
-    `macro_handlers`:: Optional mapping of macro names to `MacroHandler` callables for expanding custom block and inline macros.
+    `document`:: The root `Document` AST node instance to resolve.
+    `catalog`:: Optional `WorkspaceCatalog` containing symbol tables for multi-file workspace resolution. Defaults to a new empty catalog if omitted.
+    `current_file_id`:: The relative file ID of the document being resolved (e.g. `"chapter1/intro.adoc"`). Used for resolving relative path targets and local file resolution fallbacks.
     """
 
     def __init__(
         self,
-        catalog: workspace.WorkspaceCatalog | None = None,
-        current_file_id: str = "root",
-        macro_handlers: Mapping[str, MacroHandler] | None = None,
+        document: Document | None = None,
+        catalog: WorkspaceCatalog | None = None,
+        current_file_id: str | None = None,
     ) -> None:
-        self.catalog = catalog if catalog is not None else workspace.WorkspaceCatalog()
-        self.current_file_id: str = current_file_id
-        self.macro_handlers: dict[str, MacroHandler] = (
-            {k.lower(): v for k, v in macro_handlers.items()} if macro_handlers else {}
-        )
-        self._inline_macro_re: re.Pattern[str] | None = (
-            re.compile(
-                r"(?<!\\)\b("
-                + "|".join(re.escape(k) for k in self.macro_handlers)
-                + r"):([^:\[\]\s][^\[\]\s]*)\[([^\]]*)\]"
-            )
-            if self.macro_handlers
-            else None
-        )
-        self.attributes: dict[str, Any] = {}
-        self.resolved_attributes: dict[str, Any] = {}
-        self.footnote_registry = FootnoteRegistry()
-        self.warnings: list[dict[str, Any]] = []
-
-    def visit(self, node: Node, **kwargs: Any) -> Any:
-        """Dispatch to registered `macro_handlers` for macro nodes before standard visiting."""
-        if (
-            self.macro_handlers
-            and getattr(node, "is_macro", False)
-            and node.name.lower() in self.macro_handlers
-        ):
-            handler = self.macro_handlers[node.name.lower()]
-            result = handler(node, self)
-            if result is None:
-                return None
-            if isinstance(result, Node):
-                return result
-            return list(result)
-        return super().visit(node, **kwargs)
-
-    @property
-    def footnotes(self) -> list[dict[str, Any]]:
-        """Return collected footnote dictionaries from the active resolution pass."""
-        return self.footnote_registry.footnotes
-
-    def resolve(self, node: Node, *, include_locations: bool = True) -> dict[str, Any]:
-        """
-        Convert an AST node tree to a resolved ASG dictionary without mutating `node`.
-
-        Performs a deep copy before applying transformations so the syntax-level
-        AST remains unmutated for coordinate tracking and serialization.
+        """Initializes the ASGResolver with an optional Document, catalog, and file ID.
 
         *Parameters:*
 
-        `node`:: Root AST node (typically a `Document`) to resolve.
-        `include_locations`:: When ``False``, recursively strip ``location`` keys
-            from the returned ASG dictionary.
-
-        *Returns:*
-
-        A spec-compliant Abstract Semantic Graph (ASG) dictionary.
+        `document`:: Optional root `Document` AST node instance to resolve.
+        `catalog`:: Optional `WorkspaceCatalog` containing symbol tables for multi-file workspace resolution. Defaults to a new empty catalog if omitted.
+        `current_file_id`:: The relative file ID of the document being resolved (e.g. `"chapter1/intro.adoc"`). Used for resolving relative path targets and local file resolution fallbacks.
         """
-        copied_node = copy.deepcopy(node)
-        if isinstance(copied_node, Document):
-            resolved_doc = self.resolve_to_ast(copied_node)
-            asg = resolved_doc.to_dict()
-            if asg.get("name") == "document" and "attributes" in asg:
-                asg["attributes"] = self.resolved_attributes
+        self.catalog = catalog or WorkspaceCatalog()
+        if document is not None:
+            self.attributes = getattr(document, "attributes", {})
+            self.resolved_attributes = resolve_attribute_map(self.attributes)
+            doc_id = getattr(document, "id", None)
+            self.current_file_id: str = (
+                current_file_id
+                if current_file_id is not None
+                else (str(doc_id) if doc_id is not None else "root")
+            )
         else:
-            self.footnote_registry.reset()
-            self.warnings = []
-            self.visit(copied_node)
-            asg = copied_node.to_dict()
+            self.attributes = {}
+            self.resolved_attributes = {}
+            self.current_file_id = (
+                current_file_id if current_file_id is not None else "root"
+            )
+        self.footnotes: list[dict[str, Any]] = []
+        self.footnote_counter: int = 0
+        self.footnote_by_id: dict[str, dict[str, Any]] = {}
+        self.warnings: list[dict[str, Any]] = []
 
-        if not include_locations:
-            return cast(dict[str, Any], _strip_locations(asg))
+    def _resolve_docinfo_files(self, doc: Document) -> tuple[str, str]:
+        docinfo_attr = str(self.resolved_attributes.get("docinfo", "")).strip()
+        docinfofiles_attr = str(
+            self.resolved_attributes.get("docinfofiles", "")
+        ).strip()
+        if not docinfo_attr and not docinfofiles_attr:
+            return ("", "")
+
+        docinfo_val = [x.strip() for x in docinfo_attr.split(",") if x.strip()]
+
+        is_shared = any(
+            v in ("1", "shared", "shared-head", "shared-footer") for v in docinfo_val
+        )
+        is_private = any(
+            v in ("private", "private-head", "private-footer") for v in docinfo_val
+        )
+
+        docname = self.resolved_attributes.get("docname")
+        if not docname and self.current_file_id and self.current_file_id != "root":
+            docname = Path(self.current_file_id).stem
+        if not docname:
+            docname = "docinfo"
+
+        doc_loader: FileProvider | None = getattr(doc, "loader", None)
+        base_dir_path = (
+            Path(doc.base_dir).resolve() if doc.base_dir else Path.cwd().resolve()
+        )
+
+        docinfodir = str(self.resolved_attributes.get("docinfodir", "")).strip()
+        if doc_loader is not None:
+            base_dir_str = (
+                str(doc.base_dir)
+                if doc.base_dir
+                else getattr(doc_loader, "base_dir", os.getcwd())
+            )
+            target_dir_str = doc_loader.resolve_path(
+                docinfodir or "", base_dir=base_dir_str
+            )
+            target_dir = Path(target_dir_str)
+        else:
+            if docinfodir:
+                target_dir = (base_dir_path / docinfodir).resolve()
+            else:
+                target_dir = base_dir_path
+            target_dir_str = str(target_dir)
+
+        if getattr(doc, "safe_mode", 0) >= 2 and doc_loader is None:
+            try:
+                target_dir.relative_to(base_dir_path)
+            except ValueError:
+                return ("", "")
+
+        head_contents: list[str] = []
+        footer_contents: list[str] = []
+
+        def safe_read(rel_filename: str) -> str:
+            if doc_loader is not None:
+                try:
+                    full_path = doc_loader.resolve_path(
+                        rel_filename, base_dir=target_dir_str
+                    )
+                    if doc_loader.is_file(full_path):
+                        return doc_loader.read_text(full_path)
+                except Exception:
+                    return ""
+                return ""
+            file_path = target_dir / rel_filename
+            if not file_path.is_file():
+                return ""
+            if getattr(doc, "safe_mode", 0) >= 2:
+                try:
+                    file_path.resolve().relative_to(base_dir_path)
+                except ValueError:
+                    return ""
+            try:
+                return file_path.read_text(encoding="utf-8")
+            except Exception:
+                return ""
+
+        if is_shared:
+            for ext in (".html", ".xml"):
+                h = safe_read(f"docinfo{ext}") or safe_read(f"docinfo-head{ext}")
+                if h:
+                    head_contents.append(h)
+                f = safe_read(f"docinfo-footer{ext}")
+                if f:
+                    footer_contents.append(f)
+
+        if is_private and docname:
+            for ext in (".html", ".xml"):
+                h = safe_read(f"{docname}-docinfo{ext}") or safe_read(
+                    f"{docname}-docinfo-head{ext}"
+                )
+                if h:
+                    head_contents.append(h)
+                f = safe_read(f"{docname}-docinfo-footer{ext}")
+                if f:
+                    footer_contents.append(f)
+
+        if docinfofiles_attr:
+            custom_files = [
+                x.strip() for x in docinfofiles_attr.split(",") if x.strip()
+            ]
+            for cf in custom_files:
+                content = safe_read(cf)
+                if content:
+                    if "footer" in cf:
+                        footer_contents.append(content)
+                    else:
+                        head_contents.append(content)
+
+        head_str = "".join(head_contents)
+        footer_str = "".join(footer_contents)
+
+        if head_str:
+            head_str = substitute_attributes(head_str, self.resolved_attributes)
+        if footer_str:
+            footer_str = substitute_attributes(footer_str, self.resolved_attributes)
+
+        return (head_str, footer_str)
+
+    def resolve(self, node: Node) -> dict[str, Any]:
+        """Converts an AST node tree to a fully-resolved ASG dictionary without mutating the original input AST.
+
+        Performs a pure deep copy of the input node tree before applying transformations, ensuring the
+        syntax-level AST remains unmutated for coordinate tracking and serialization tools.
+
+        `node`:: The root AST node (typically a `Document`) to resolve.
+
+        Returns a spec-compliant Abstract Semantic Graph (ASG) dictionary.
+        """
+        import copy
+
+        if isinstance(node, Document):
+            if not self.attributes:
+                self.attributes = getattr(node, "attributes", {})
+                self.resolved_attributes = resolve_attribute_map(self.attributes)
+                doc_id = getattr(node, "id", None)
+                if self.current_file_id == "root" and doc_id is not None:
+                    self.current_file_id = str(doc_id)
+            head_content, footer_content = self._resolve_docinfo_files(node)
+            if head_content or footer_content:
+                node.docinfo = Docinfo(
+                    head_content=head_content, footer_content=footer_content
+                )
+
+        copied_node = copy.deepcopy(node)
+        self.footnotes = []
+        self.footnote_counter = 0
+        self.footnote_by_id = {}
+        self.warnings = []
+
+        self.visit(copied_node)
+
+        if isinstance(copied_node, Document):
+            copied_node.footnotes = self.footnotes
+
+        asg = copied_node.to_dict()
+
+        # Inject resolved document-level attributes
+        if asg.get("name") == "document" and "attributes" in asg:
+            asg["attributes"] = self.resolved_attributes
+
         return asg
 
     def resolve_to_ast(self, doc: Document) -> Document:
-        """
-        Resolve semantic elements, attributes, and cross-references in-place on `doc`.
+        """Resolves semantic elements, attributes, and cross-references in-place on a typed Document AST.
+
+        Performs full attribute substitution, footnote numbering, and reference indexing directly on
+        the provided `Document` tree. Standalone comment and attribute entry blocks are filtered/consumed
+        as during ASG resolution, while structural blocks remain typed AST `Node` instances.
 
         *Parameters:*
 
-        `doc`:: Root `Document` AST node instance to resolve in-place.
+        `doc`::
+          The root `Document` AST node instance to resolve in-place.
 
         *Returns:*
 
@@ -234,38 +324,40 @@ class ASGResolver(NodeTransformer):
         if f"{self.current_file_id}#" not in self.catalog.by_fqid:
             self.catalog.index_document(self.current_file_id, doc)
 
-        head_content, footer_content = resolve_docinfo(
-            doc,
-            resolved_attributes=self.resolved_attributes,
-            current_file_id=self.current_file_id,
-        )
+        head_content, footer_content = self._resolve_docinfo_files(doc)
         if head_content or footer_content:
             doc.docinfo = Docinfo(
                 head_content=head_content, footer_content=footer_content
             )
 
-        self.footnote_registry.reset()
+        self.footnotes = []
+        self.footnote_counter = 0
+        self.footnote_by_id = {}
         self.warnings = []
 
         self.visit(doc)
 
-        doc.footnotes = self.footnote_registry.footnotes
+        doc.footnotes = self.footnotes
         doc.attributes = cast(dict[str, Any], self.resolved_attributes)
 
         return doc
 
     def generic_visit(self, node: Node, **kwargs: Any) -> Node:
-        """
-        Recursively visit AST nodes, resolving attributes, target substitutions, and child collections.
+        """Recursively visits AST nodes, resolving block attributes, target substitutions, and child collections.
 
-        *Parameters:*
+        *Target Attribute Substitution:*
+
+        Any node with a string `target` attribute (such as `Image`, `Audio`,
+        `Video`, or `Include` macros) receives document attribute substitution
+        via `substitute_attributes` (e.g. `image::{imagesdir}/photo.jpg[]`
+        expands `{imagesdir}` to its resolved document attribute value).
 
         `node`:: The AST node being traversed and transformed.
+        `kwargs`:: Optional context passed during AST traversal.
 
-        *Returns:*
-
-        The visited AST node.
+        Returns the visited (and potentially mutated in-place) AST node.
         """
+        # First, clean block-level attributes in-place for any node that is not a document or attributes node
         if node.name not in ("document", "attributes") and node.attributes:
             cleaned_attrs = {}
             for k, v in node.attributes.items():
@@ -277,11 +369,15 @@ class ASGResolver(NodeTransformer):
                     )
                 else:
                     cleaned_attrs[k] = v
-            node.attributes = cleaned_attrs
+            if cleaned_attrs:
+                node.attributes = cleaned_attrs
+            else:
+                node.attributes = {}
 
         if hasattr(node, "target") and isinstance(getattr(node, "target", None), str):
             node.target = substitute_attributes(node.target, self.resolved_attributes)
 
+        # Process child collections
         def flush_group(
             curr: list[AttributeEntry],
             dest: list[Node],
@@ -299,7 +395,9 @@ class ASGResolver(NodeTransformer):
                     if first_loc is None:
                         first_loc = loc[0]
                     last_loc = loc[1]
-                group_attrs[name] = {"value": val}
+                group_attrs[name] = {
+                    "value": val,
+                }
                 if loc:
                     group_attrs[name]["location"] = loc
 
@@ -310,6 +408,7 @@ class ASGResolver(NodeTransformer):
             curr.clear()
 
         for attr_name, collection in list(node.get_child_collections().items()):
+            # 1. Group contiguous AttributeEntry nodes into Attributes nodes
             grouped_children: list[Node] = []
             current_group: list[AttributeEntry] = []
 
@@ -321,6 +420,7 @@ class ASGResolver(NodeTransformer):
                     grouped_children.append(child)
             flush_group(current_group, grouped_children)
 
+            # 2. Visit each child and update the collection
             new_collection = []
             for child in grouped_children:
                 res = self.visit(child, **kwargs)
@@ -335,39 +435,9 @@ class ASGResolver(NodeTransformer):
 
         return node
 
-    def visit_text(self, node: Text, **kwargs: Any) -> Node | list[Node]:
+    def visit_text(self, node: Text, **kwargs: Any) -> Node:
         node.value = substitute_attributes(node.value, self.resolved_attributes)
-        if self._inline_macro_re is None or ":" not in node.value:
-            return node
-
-        matches = list(self._inline_macro_re.finditer(node.value))
-        if not matches:
-            return node
-
-        out: list[Node] = []
-        pos = 0
-        for m in matches:
-            if m.start() > pos:
-                out.append(Text(node.value[pos : m.start()]))
-            macro_name = m.group(1).lower()
-            target = m.group(2)
-            attrs = _parse_inline_macro_attrs(m.group(3))
-            attrs["target"] = target
-            macro_node = InlineNode(attributes=attrs)
-            macro_node.name = macro_name
-            macro_node.type = "inline"
-            macro_node.location = node.location
-            macro_node.is_macro = True  # type: ignore[attr-defined]
-            res = self.macro_handlers[macro_name](macro_node, self)
-            if isinstance(res, Node):
-                out.append(res)
-            elif res is not None:
-                out.extend(res)
-            pos = m.end()
-
-        if pos < len(node.value):
-            out.append(Text(node.value[pos:]))
-        return out
+        return node
 
     def visit_attributes(self, node: Attributes, **kwargs: Any) -> Node:
         for attr_info in node.attributes.values():
@@ -378,10 +448,25 @@ class ASGResolver(NodeTransformer):
         return node
 
     def visit_comment(self, node: Node, **kwargs: Any) -> Node | None:
+        # Filter out comments from parent lists
         return None
 
     def visit_indexterm(self, node: IndexTerm, **kwargs: Any) -> Node:
-        """Resolve attributes inside `IndexTerm` terms and child inlines."""
+        """
+        Visits an `IndexTerm` AST node during resolution.
+
+        Ensures the index term node is preserved across AST and ASG resolution passes,
+        applies document-level and block-level attribute substitutions to its terms,
+        and traverses any nested child inline nodes.
+
+        *Parameters:*
+
+        `node`:: The `IndexTerm` AST node to resolve.
+
+        *Returns:*
+
+        The resolved `IndexTerm` AST node.
+        """
         self.generic_visit(node, **kwargs)
         node.terms = [
             substitute_attributes(t, self.resolved_attributes) for t in node.terms
@@ -389,7 +474,6 @@ class ASGResolver(NodeTransformer):
         return node
 
     def visit_table(self, node: Table, **kwargs: Any) -> Node:
-        """Resolve table `columns` specs and propagate alignments onto `TableCell` nodes."""
         self.generic_visit(node, **kwargs)
         raw_cols = node.attributes.get("cols")
         cols_str = (
@@ -410,24 +494,69 @@ class ASGResolver(NodeTransformer):
             )
 
         node.columns = parse_cols(cols_str, fallback_col_count=fallback_count)
-        if node.columns and getattr(node, "rows", None):
-            for row in node.rows:
-                col_idx = 0
-                for cell in row.cells:
-                    if col_idx < len(node.columns):
-                        col_spec = node.columns[col_idx]
-                        if cell.halign is None:
-                            cell.halign = col_spec.get("halign")
-                        if cell.valign is None:
-                            cell.valign = col_spec.get("valign")
-                    col_idx += getattr(cell, "colspan", 1) or 1
         return node
 
+    def _extract_inline_text(self, nodes: Sequence[Node]) -> str:
+        parts: list[str] = []
+        for n in nodes:
+            if hasattr(n, "value") and n.value is not None:
+                parts.append(str(n.value))
+            for coll in n.get_child_collections().values():
+                parts.append(self._extract_inline_text(coll))
+        return "".join(parts)
+
     def visit_ref(self, node: Ref, **kwargs: Any) -> Node:
-        """Resolve interdocument cross-references and register footnotes."""
+        """Resolves interdocument cross-references and footnotes natively."""
         if node.variant == "footnote":
             self.generic_visit(node, **kwargs)
-            self.footnote_registry.register(node)
+            custom_id = node.target if node.target else None
+            if custom_id:
+                if node.inlines:
+                    # Defining footnoteref:[custom_id, text]
+                    if custom_id in self.footnote_by_id:
+                        fn_entry = self.footnote_by_id[custom_id]
+                        node.index = fn_entry["index"]
+                        if not fn_entry.get("inlines"):
+                            fn_entry["text"] = self._extract_inline_text(node.inlines)
+                            fn_entry["inlines"] = [n.to_dict() for n in node.inlines]
+                    else:
+                        self.footnote_counter += 1
+                        node.index = self.footnote_counter
+                        fn_entry = {
+                            "id": custom_id,
+                            "index": self.footnote_counter,
+                            "text": self._extract_inline_text(node.inlines),
+                            "inlines": [n.to_dict() for n in node.inlines],
+                        }
+                        self.footnote_by_id[custom_id] = fn_entry
+                        self.footnotes.append(fn_entry)
+                else:
+                    # Referencing footnoteref:[custom_id]
+                    if custom_id in self.footnote_by_id:
+                        fn_entry = self.footnote_by_id[custom_id]
+                        node.index = fn_entry["index"]
+                    else:
+                        self.footnote_counter += 1
+                        node.index = self.footnote_counter
+                        fn_entry = {
+                            "id": custom_id,
+                            "index": self.footnote_counter,
+                            "text": "",
+                            "inlines": [],
+                        }
+                        self.footnote_by_id[custom_id] = fn_entry
+                        self.footnotes.append(fn_entry)
+            else:
+                # Auto-numbered footnote:[text]
+                self.footnote_counter += 1
+                node.index = self.footnote_counter
+                fn_entry = {
+                    "id": None,
+                    "index": self.footnote_counter,
+                    "text": self._extract_inline_text(node.inlines),
+                    "inlines": [n.to_dict() for n in node.inlines],
+                }
+                self.footnotes.append(fn_entry)
             return node
 
         if node.variant != "xref":
@@ -435,6 +564,7 @@ class ASGResolver(NodeTransformer):
 
         target_str = str(node.target)
 
+        # Robust parsing of file vs anchor links
         target_file: str | None = None
         target_anchor: str = ""
         if "#" in target_str:
@@ -446,12 +576,17 @@ class ASGResolver(NodeTransformer):
         else:
             target_anchor = target_str
 
+        # Helper to resolve relative path references
         resolved_file = target_file
         if target_file:
+            import os
+
             cur_dir = os.path.dirname(self.current_file_id)
             raw_path = os.path.join(cur_dir, target_file) if cur_dir else target_file
             resolved_file = os.path.normpath(raw_path).replace("\\", "/")
 
+        # --- 3-TIER RESOLUTION FALLBACK ---
+        # 1. Explicit file target
         if resolved_file and f"{resolved_file}#{target_anchor}" in self.catalog.by_fqid:
             node.target_node_instance = self.catalog.by_fqid[
                 f"{resolved_file}#{target_anchor}"
@@ -460,12 +595,16 @@ class ASGResolver(NodeTransformer):
             node.resolved_strategy = (
                 "same_file" if resolved_file == self.current_file_id else "cross_file"
             )
+
+        # 2. Local file implicit match
         elif f"{self.current_file_id}#{target_anchor}" in self.catalog.by_fqid:
             node.target_node_instance = self.catalog.by_fqid[
                 f"{self.current_file_id}#{target_anchor}"
             ]
             node.resolved_file_target = self.current_file_id
             node.resolved_strategy = "same_file"
+
+        # 3. Global lookup
         elif (
             target_anchor in self.catalog.by_local_id
             and len(self.catalog.by_local_id[target_anchor]) == 1
@@ -479,15 +618,11 @@ class ASGResolver(NodeTransformer):
                 "same_file" if matching_file == self.current_file_id else "cross_file"
             )
         else:
-            loc = node.location[0] if node.location else {}
             self.warnings.append(
                 {
                     "type": "unresolved_xref",
                     "target": target_str,
                     "message": f"Unresolved cross-reference: {target_str}",
-                    "location": node.location,
-                    "line": loc.get("line"),
-                    "column": loc.get("col"),
                 }
             )
             node.resolved_strategy = "unresolved"
@@ -498,20 +633,155 @@ class ASGResolver(NodeTransformer):
         return self.generic_visit(node, **kwargs)
 
 
-def resolve_to_ast(
-    doc: Document,
-    macro_handlers: Mapping[str, MacroHandler] | None = None,
-) -> Document:
-    """
-    Resolve semantic elements and attributes in-place on a `Document` AST.
+class WorkspaceBuilder:
+    """Orchestrates multi-pass parsing and semantic resolution for an entire folder or virtual workspace of AsciiDoc files.
+
+    `WorkspaceBuilder` coordinates directory discovery, raw un-mutated AST parsing, global symbol table indexing
+    via `WorkspaceCatalog`, and interdocument reference resolution via `ASGResolver`.
 
     *Parameters:*
 
-    `doc`:: Root `Document` AST node instance to resolve in-place.
-    `macro_handlers`:: Optional mapping of custom macro names to `MacroHandler` callables.
+    `workspace_root`::
+      Canonical path or prefix to the root directory of the AsciiDoc project (e.g. `"/docs"` or `"/workspace"`).
+    `lark_parser_instance`::
+      Optional custom parser engine instance overriding default `parse_to_ast`.
+    `loader`::
+      Optional `FileProvider` (`FsLoader` or `MemoryLoader`) supplying files. Defaults to `FsLoader(workspace_root)`.
+
+    *Attributes:*
+
+    `workspace_root`:: Absolute canonical `Path` or root string identifier.
+    `loader`:: `FileProvider` resource loader.
+    `parser`:: Optional custom parser engine instance.
+    `catalog`:: Central global symbol table mapping all anchor IDs across the workspace.
+    `raw_documents`:: Map of platform-agnostic file IDs to raw, un-mutated `Document` AST instances.
+    `resolved_asg_graphs`:: Map of file IDs to fully-resolved ASG dictionaries.
+
+    *Example:*
+
+    [source,python]
+    ----
+    from asciidoctrine.loader import MemoryLoader
+    from asciidoctrine.resolver import WorkspaceBuilder
+
+    loader = MemoryLoader({
+        "intro.adoc": "= Intro\\n\\nSee xref:guide.adoc#setup[Setup].",
+        "guide.adoc": "= Guide\\n\\n[#setup]\\n== Setup\\n\\nSteps."
+    })
+    builder = WorkspaceBuilder("/workspace", loader=loader)
+    graphs = builder.build()
+    intro_asg = graphs["intro.adoc"]
+    ----
+    """
+
+    def __init__(
+        self,
+        workspace_root: str | Path = "/workspace",
+        lark_parser_instance: Any | None = None,
+        loader: FileProvider | None = None,
+    ) -> None:
+        if loader is not None:
+            self.loader: FileProvider = loader
+            self.workspace_root_str = loader.resolve_path(workspace_root)
+            self.workspace_root = Path(self.workspace_root_str)
+        else:
+            self.workspace_root = Path(workspace_root).resolve()
+            self.workspace_root_str = str(self.workspace_root)
+            self.loader = FsLoader(base_dir=self.workspace_root, safe_mode=False)
+
+        self.parser = lark_parser_instance
+        self.catalog = WorkspaceCatalog()
+        self.raw_documents: dict[str, Document] = {}
+        self.resolved_asg_graphs: dict[str, dict[str, Any]] = {}
+        self.warnings: list[dict[str, Any]] = []
+
+    def _get_file_id(self, path_str: str | Path) -> str:
+        """Generates a stable, platform-agnostic string file ID relative to the workspace root.
+
+        `path_str`:: File system or virtual path to a document.
+
+        Returns a Posix-style relative path string (e.g. `"subfolder/doc.adoc"`).
+        """
+        path_str_converted = str(path_str).replace("\\", "/")
+        norm_root = self.workspace_root_str.replace("\\", "/")
+        if not norm_root.endswith("/"):
+            norm_root += "/"
+
+        if path_str_converted.startswith(norm_root):
+            return path_str_converted[len(norm_root) :]
+        if path_str_converted == self.workspace_root_str.replace("\\", "/"):
+            return posixpath.basename(path_str_converted)
+        try:
+            return str(Path(path_str).relative_to(self.workspace_root).as_posix())
+        except ValueError:
+            return path_str_converted.lstrip("/")
+
+    def discover_and_parse_project(self) -> None:
+        """Pass 1: Discovers `.adoc` files via `FileProvider`, runs Lark parsing loops, and stores raw ASTs.
+
+        Passes `loader` context to `parse_to_ast()` so nested include directives resolve correctly.
+        """
+        discovered_files = self.loader.find_files(
+            "*.adoc", base_dir=self.workspace_root_str
+        )
+
+        for file_path in sorted(discovered_files):
+            file_id = self._get_file_id(file_path)
+            raw_content = self.loader.read_text(file_path)
+
+            if isinstance(self.loader, MemoryLoader):
+                parent_dir = posixpath.dirname(file_path.replace("\\", "/"))
+            else:
+                parent_dir = str(Path(file_path).parent)
+
+            if self.parser and hasattr(self.parser, "parse"):
+                ast_root = self.parser.parse(raw_content)
+            else:
+                ast_root = parse_to_ast(
+                    raw_content,
+                    base_dir=parent_dir,
+                    loader=self.loader,
+                    strict=False,
+                )
+
+            self.raw_documents[file_id] = ast_root
+
+    def index_workspace_symbols(self) -> None:
+        """Pass 2: Walks saved un-mutated AST trees to populate the central `WorkspaceCatalog` symbol table."""
+        for file_id, ast_tree in self.raw_documents.items():
+            self.catalog.index_document(file_id, ast_tree)
+
+    def resolve_workspace_semantics(self) -> None:
+        """Pass 3: Resolves attributes, deep-copies AST trees, and binds cross-file references via `ASGResolver`."""
+        for file_id, ast_tree in self.raw_documents.items():
+            resolver = ASGResolver(
+                ast_tree, catalog=self.catalog, current_file_id=file_id
+            )
+            self.resolved_asg_graphs[file_id] = resolver.resolve(ast_tree)
+            self.warnings.extend(resolver.warnings)
+
+    def build(self) -> dict[str, dict[str, Any]]:
+        """Runs the complete multi-pass orchestration sequence sequentially (Pass 1 -> Pass 2 -> Pass 3).
+
+        Returns a dictionary mapping relative file IDs (e.g., `"doc.adoc"`) to their fully-resolved, spec-compliant ASG dictionaries.
+        """
+        self.warnings = []
+        self.discover_and_parse_project()
+        self.index_workspace_symbols()
+        self.resolve_workspace_semantics()
+        return self.resolved_asg_graphs
+
+
+def resolve_to_ast(doc: Document) -> Document:
+    """Convenience function resolving semantic elements and attributes in-place on a Document AST.
+
+    *Parameters:*
+
+    `doc`::
+      The root `Document` AST node instance to resolve in-place.
 
     *Returns:*
 
     The resolved `Document` AST instance.
     """
-    return ASGResolver(macro_handlers=macro_handlers).resolve_to_ast(doc)
+    return ASGResolver().resolve_to_ast(doc)

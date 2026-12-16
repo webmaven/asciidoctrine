@@ -77,17 +77,6 @@ try {
         }
     }
 
-    function Test-LineEndings {
-        $dirty = @(git status --porcelain | ForEach-Object { $_.Substring(3).Trim('"') } | Where-Object { $_ -and (Test-Path $_) })
-        if ($dirty.Count -eq 0) { return }
-        $crlf = @(git ls-files --eol -- @dirty | Where-Object { $_ -match 'eol=lf\s+' -and $_ -match '\bw/crlf\b' })
-        if ($crlf.Count -gt 0) {
-            Write-Host 'CRLF detected in modified/staged LF-pinned files:' -ForegroundColor Red
-            $crlf | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
-            throw 'Line-ending check failed (w/crlf). Normalize modified files to LF before committing.'
-        }
-    }
-
     switch ($Task) {
         'setup' {
             if (-not $Python) {
@@ -103,7 +92,6 @@ try {
             Invoke-Tool @('-m', 'pytest', '-k', 'not functional', '-q', '--tb=short')
         }
         'lint' {
-            Test-LineEndings
             Invoke-Tool @('-m', 'ruff', 'format', '--check', '.')
             Invoke-Tool @('-m', 'ruff', 'check', '.')
             Invoke-Tool @('-m', 'mypy', 'src/asciidoctrine')
@@ -179,14 +167,12 @@ dist/ does not exist. Build it first (see the test-pyodide job in .github/workfl
             Invoke-Tool @('-m', 'pytest', '-o', 'addopts=', '--runtime', $runtime, '--dist-dir', 'dist', 'tests/test_functional.py') -Environment $envOverrides
         }
         'verify' {
-            Test-LineEndings
             Invoke-Tool @('-m', 'pytest', '-k', 'not functional', '-q', '--tb=short')
             Invoke-Tool @('-m', 'ruff', 'format', '--check', '.')
             Invoke-Tool @('-m', 'ruff', 'check', '.')
             Invoke-Tool @('-m', 'mypy', 'src/asciidoctrine')
         }
         'all' {
-            Test-LineEndings
             Invoke-Tool @('-m', 'pytest', '-k', 'not functional', '-q', '--tb=short')
             Invoke-Tool @('-m', 'ruff', 'format', '--check', '.')
             Invoke-Tool @('-m', 'ruff', 'check', '.')

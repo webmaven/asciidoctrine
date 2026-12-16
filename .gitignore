@@ -77,7 +77,6 @@ dmypy.json
 
 # Sphinx documentation
 docs/_build/
-docs/apidocs/
 *.log
 debug_*.py
 
@@ -87,7 +86,6 @@ debug_*.py
 
 # Local Agent Configurations
 .agents/
-.trail/
 
 # Test temporary fixtures
 temp_fixtures*

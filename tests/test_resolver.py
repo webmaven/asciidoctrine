@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from asciidoctrine.docinfo import resolve_docinfo
 from asciidoctrine.nodes import (
     AttributeEntry,
     Attributes,
@@ -23,8 +22,7 @@ from asciidoctrine.nodes import (
     Text,
     Title,
 )
-from asciidoctrine.resolver import ASGResolver
-from asciidoctrine.workspace import WorkspaceBuilder, WorkspaceCatalog
+from asciidoctrine.resolver import ASGResolver, WorkspaceBuilder, WorkspaceCatalog
 
 pytestmark = pytest.mark.unit
 
@@ -36,7 +34,7 @@ def test_resolver():
     p = Paragraph(inlines=[Text("Hello {name}!")])
     doc.blocks.append(p)
 
-    resolver = ASGResolver()
+    resolver = ASGResolver(doc)
     resolved = resolver.resolve(doc)
 
     expected_text = "Hello World!"
@@ -77,7 +75,7 @@ def test_resolver_block_attribute_cleaning_and_comment_removal():
 
     doc.blocks.extend([p_with_attrs, p_with_only_positional, comment_node])
 
-    resolver = ASGResolver()
+    resolver = ASGResolver(doc)
     asg = resolver.resolve(doc)
 
     # 1. Verify comment block is removed
@@ -245,57 +243,50 @@ class TestResolveDocinfoFiles:
         return doc
 
     def test_no_docinfo_attr_returns_empty(self) -> None:
-        from asciidoctrine.docinfo import resolve_docinfo
-
         doc = self._make_doc({})
-        head, foot = resolve_docinfo(doc)
+        resolver = ASGResolver(doc)
+        head, foot = resolver._resolve_docinfo_files(doc)
         assert head == ""
         assert foot == ""
 
     def test_shared_docinfo_reads_html(self) -> None:
-        from asciidoctrine.docinfo import resolve_docinfo
-
         with tempfile.TemporaryDirectory() as tmpdir:
             (Path(tmpdir) / "docinfo.html").write_text("<meta/>", encoding="utf-8")
             doc = self._make_doc({"docinfo": "shared"}, base_dir=tmpdir)
-            head, foot = resolve_docinfo(doc)
+            resolver = ASGResolver(doc)
+            head, foot = resolver._resolve_docinfo_files(doc)
             assert "<meta/>" in head
             assert foot == ""
 
     def test_shared_docinfo_footer(self) -> None:
-        from asciidoctrine.docinfo import resolve_docinfo
-
         with tempfile.TemporaryDirectory() as tmpdir:
             (Path(tmpdir) / "docinfo-footer.html").write_text(
                 "<footer/>", encoding="utf-8"
             )
             doc = self._make_doc({"docinfo": "shared"}, base_dir=tmpdir)
-            head, foot = resolve_docinfo(doc)
+            resolver = ASGResolver(doc)
+            head, foot = resolver._resolve_docinfo_files(doc)
             assert "<footer/>" in foot
 
     def test_private_docinfo_reads_docname(self) -> None:
-        from asciidoctrine.docinfo import resolve_docinfo
-
         with tempfile.TemporaryDirectory() as tmpdir:
             (Path(tmpdir) / "mydoc-docinfo.html").write_text(
                 "<priv/>", encoding="utf-8"
             )
             doc = self._make_doc({"docinfo": "private"}, base_dir=tmpdir)
-            head, foot = resolve_docinfo(doc, current_file_id="mydoc.adoc")
+            resolver = ASGResolver(doc, current_file_id="mydoc.adoc")
+            head, foot = resolver._resolve_docinfo_files(doc)
             assert "<priv/>" in head
 
     def test_docinfofiles_custom_file(self) -> None:
-        from asciidoctrine.docinfo import resolve_docinfo
-
         with tempfile.TemporaryDirectory() as tmpdir:
             (Path(tmpdir) / "extra.html").write_text("<extra/>", encoding="utf-8")
             doc = self._make_doc({"docinfofiles": "extra.html"}, base_dir=tmpdir)
-            head, foot = resolve_docinfo(doc)
+            resolver = ASGResolver(doc)
+            head, foot = resolver._resolve_docinfo_files(doc)
             assert "<extra/>" in head
 
     def test_docinfofiles_footer_detection(self) -> None:
-        from asciidoctrine.docinfo import resolve_docinfo
-
         with tempfile.TemporaryDirectory() as tmpdir:
             (Path(tmpdir) / "docinfo-footer-extra.html").write_text(
                 "<fn/>", encoding="utf-8"
@@ -303,12 +294,11 @@ class TestResolveDocinfoFiles:
             doc = self._make_doc(
                 {"docinfofiles": "docinfo-footer-extra.html"}, base_dir=tmpdir
             )
-            head, foot = resolve_docinfo(doc)
+            resolver = ASGResolver(doc)
+            head, foot = resolver._resolve_docinfo_files(doc)
             assert "<fn/>" in foot
 
     def test_attribute_substitution_in_docinfo(self) -> None:
-        from asciidoctrine.docinfo import resolve_docinfo
-
         with tempfile.TemporaryDirectory() as tmpdir:
             (Path(tmpdir) / "docinfo.html").write_text(
                 "Version: {version}", encoding="utf-8"
@@ -316,13 +306,12 @@ class TestResolveDocinfoFiles:
             doc = self._make_doc(
                 {"docinfo": "shared", "version": "2.0"}, base_dir=tmpdir
             )
-            head, _ = resolve_docinfo(doc)
+            resolver = ASGResolver(doc)
+            head, _ = resolver._resolve_docinfo_files(doc)
             assert "Version: 2.0" in head
 
     def test_safe_mode_blocks_escape(self) -> None:
         """safe_mode >= 2 should block escape from base_dir."""
-        from asciidoctrine.docinfo import resolve_docinfo
-
         with tempfile.TemporaryDirectory() as tmpdir:
             outside = tempfile.mkdtemp()
             (Path(outside) / "docinfo.html").write_text("<outside/>", encoding="utf-8")
@@ -330,7 +319,8 @@ class TestResolveDocinfoFiles:
                 {"docinfo": "shared", "docinfodir": outside}, base_dir=tmpdir
             )
             doc.safe_mode = 2
-            head, _ = resolve_docinfo(doc)
+            resolver = ASGResolver(doc)
+            head, _ = resolver._resolve_docinfo_files(doc)
             assert head == ""
 
 
@@ -341,7 +331,7 @@ class TestResolveDocinfoFiles:
 
 class TestFootnoteResolution:
     def _resolve_doc(self, doc: Document) -> dict[str, Any]:
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         return resolver.resolve(doc)
 
     def test_auto_numbered_footnote(self) -> None:
@@ -350,7 +340,7 @@ class TestFootnoteResolution:
         footnote_ref.inlines.append(Text("First footnote"))
         doc.blocks.append(Paragraph(inlines=[footnote_ref]))
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         assert len(resolver.footnotes) == 1
@@ -366,11 +356,11 @@ class TestFootnoteResolution:
         footnote_ref.inlines.append(Text("Named fn"))
         doc.blocks.append(Paragraph(inlines=[footnote_ref]))
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         resolver.resolve(doc)
 
-        assert "fn-a" in resolver.footnote_registry.by_id
-        fn = resolver.footnote_registry.by_id["fn-a"]
+        assert "fn-a" in resolver.footnote_by_id
+        fn = resolver.footnote_by_id["fn-a"]
         assert fn["id"] == "fn-a"
         assert fn["index"] == 1
 
@@ -384,11 +374,11 @@ class TestFootnoteResolution:
         back_ref = Ref(variant="footnote", target="fn-b")
         doc.blocks.append(Paragraph(inlines=[first_ref, back_ref]))
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         resolver.resolve(doc)
 
         # Both should share the same index
-        assert resolver.footnote_registry.by_id["fn-b"]["index"] == 1
+        assert resolver.footnote_by_id["fn-b"]["index"] == 1
 
     def test_dangling_footnote_ref_creates_placeholder(self) -> None:
         """footnoteref:[id] with no prior definition creates a placeholder entry."""
@@ -396,11 +386,11 @@ class TestFootnoteResolution:
         back_ref = Ref(variant="footnote", target="fn-missing")
         doc.blocks.append(Paragraph(inlines=[back_ref]))
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         resolver.resolve(doc)
 
-        assert "fn-missing" in resolver.footnote_registry.by_id
-        fn = resolver.footnote_registry.by_id["fn-missing"]
+        assert "fn-missing" in resolver.footnote_by_id
+        fn = resolver.footnote_by_id["fn-missing"]
         assert fn["text"] == ""
         assert fn["inlines"] == []
 
@@ -411,7 +401,7 @@ class TestFootnoteResolution:
             fn_ref.inlines.append(Text(f"fn {i}"))
             doc.blocks.append(Paragraph(inlines=[fn_ref]))
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         resolver.resolve(doc)
 
         assert len(resolver.footnotes) == 3
@@ -443,7 +433,7 @@ class TestXrefResolution:
         xref = Ref(variant="xref", target="guide.adoc#intro")
         doc2.blocks.append(Paragraph(inlines=[xref]))
 
-        resolver = ASGResolver(catalog=catalog, current_file_id="other.adoc")
+        resolver = ASGResolver(doc2, catalog=catalog, current_file_id="other.adoc")
         resolver.resolve(doc2)
 
         # Resolve succeeded if no exception
@@ -464,7 +454,7 @@ class TestXrefResolution:
         # Don't add doc2 to catalog, but current_file_id points to doc which has the anchor
         catalog.index_document("curr.adoc", doc)
 
-        resolver = ASGResolver(catalog=catalog, current_file_id="curr.adoc")
+        resolver = ASGResolver(doc, catalog=catalog, current_file_id="curr.adoc")
         asg = resolver.resolve(doc)
         assert asg["name"] == "document"
 
@@ -481,7 +471,7 @@ class TestXrefResolution:
         doc_b.blocks.append(Paragraph(inlines=[xref]))
         catalog.index_document("b.adoc", doc_b)
 
-        resolver = ASGResolver(catalog=catalog, current_file_id="b.adoc")
+        resolver = ASGResolver(doc_b, catalog=catalog, current_file_id="b.adoc")
         asg = resolver.resolve(doc_b)
         assert asg["name"] == "document"
 
@@ -495,7 +485,7 @@ class TestXrefResolution:
         doc2 = Document()
         doc2.blocks.append(Paragraph(inlines=[xref]))
 
-        resolver = ASGResolver(catalog=catalog, current_file_id="only.adoc")
+        resolver = ASGResolver(doc2, catalog=catalog, current_file_id="only.adoc")
         asg = resolver.resolve(doc2)
         assert len(resolver.warnings) == 1
         assert resolver.warnings[0]["type"] == "unresolved_xref"
@@ -513,7 +503,7 @@ class TestXrefResolution:
         doc_src.blocks.append(Paragraph(inlines=[xref]))
         catalog.index_document("src.adoc", doc_src)
 
-        resolver = ASGResolver(catalog=catalog, current_file_id="src.adoc")
+        resolver = ASGResolver(doc_src, catalog=catalog, current_file_id="src.adoc")
         asg = resolver.resolve(doc_src)
         assert asg["name"] == "document"
 
@@ -531,7 +521,7 @@ class TestResolverVisitorMethods:
         doc.blocks.append(Paragraph(inlines=[Text("keep me")]))
         doc.blocks.append(Comment(value="this is a comment"))
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         names = [b["name"] for b in asg["blocks"]]
@@ -544,7 +534,7 @@ class TestResolverVisitorMethods:
         p = Paragraph(inlines=[Text("Language: {lang}")])
         doc.blocks.append(p)
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         assert asg["blocks"][0]["inlines"][0]["value"] == "Language: Python"
@@ -557,7 +547,7 @@ class TestResolverVisitorMethods:
         attrs_node = Attributes({"myattr": {"value": "Version {ver}"}})
         doc.blocks.append(attrs_node)
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         resolver.resolve(doc)
         # The resolver should substitute without error
 
@@ -575,7 +565,7 @@ class TestAttributeEntryGrouping:
         doc.blocks.append(AttributeEntry("key2", "val2"))
         doc.blocks.append(Paragraph(inlines=[Text("text")]))
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         names = [b["name"] for b in asg["blocks"]]
@@ -589,7 +579,7 @@ class TestAttributeEntryGrouping:
         doc.blocks.append(Paragraph(inlines=[Text("between")]))
         doc.blocks.append(AttributeEntry("b", "2"))
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         blocks = asg["blocks"]
@@ -605,18 +595,19 @@ class TestAttributeEntryGrouping:
 
 class TestResolverCurrentFileId:
     def test_default_file_id_is_root(self) -> None:
-        resolver = ASGResolver()
+        doc = Document()
+        resolver = ASGResolver(doc)
         assert resolver.current_file_id == "root"
 
     def test_file_id_from_doc_id(self) -> None:
         doc = Document()
         doc.id = "my-doc"
-        resolver = ASGResolver()
-        resolver.resolve(doc)
+        resolver = ASGResolver(doc)
         assert resolver.current_file_id == "my-doc"
 
     def test_explicit_file_id_overrides(self) -> None:
-        resolver = ASGResolver(current_file_id="explicit.adoc")
+        doc = Document()
+        resolver = ASGResolver(doc, current_file_id="explicit.adoc")
         assert resolver.current_file_id == "explicit.adoc"
 
     def test_empty_string_file_id_preserved(self) -> None:
@@ -625,7 +616,7 @@ class TestResolverCurrentFileId:
 
         doc = Document()
         doc.id = "my-doc"
-        resolver_with_doc = ASGResolver(current_file_id="")
+        resolver_with_doc = ASGResolver(doc, current_file_id="")
         assert resolver_with_doc.current_file_id == ""
 
 
@@ -650,7 +641,7 @@ class TestResolverIntegration(unittest.TestCase):
         ast_block_names = [b["name"] for b in ast.to_dict().get("blocks", [])]
         self.assertIn("attribute_entry", ast_block_names)
 
-        asg = ASGResolver().resolve(ast)
+        asg = ASGResolver(ast).resolve(ast)
         asg_block_names = [b["name"] for b in asg.get("blocks", [])]
         self.assertNotIn("attribute_entry", asg_block_names)
         self.assertIn("attributes", asg_block_names)
@@ -707,7 +698,7 @@ class TestResolverGenericVisitBranches:
         # Mix of digit and "positional" keys — both are stripped
         p.attributes = {"1": "python", "positional": "source"}
         doc.blocks.append(p)
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
         # After resolving, the paragraph's attributes should be empty
         para = asg["blocks"][0]
@@ -719,7 +710,7 @@ class TestResolverGenericVisitBranches:
         p = Paragraph(inlines=[Text("text")])
         p.attributes = {"id": "my-id", "positional": "source", "1": "python"}
         doc.blocks.append(p)
-        asg = ASGResolver().resolve(doc)
+        asg = ASGResolver(doc).resolve(doc)
         para = asg["blocks"][0]
         # 'id' survives; positional and '1' do not
         assert "id" in para.get("attributes", {})
@@ -731,7 +722,7 @@ class TestResolverFootnotePaths:
     """Covers footnote handling branches in visit_ref."""
 
     def _make_resolver(self) -> ASGResolver:
-        return ASGResolver()
+        return ASGResolver(Document())
 
     def test_auto_numbered_footnote_no_target(self):
         """footnote:[text] — auto-numbered, no custom id."""
@@ -751,36 +742,34 @@ class TestResolverFootnotePaths:
         ref.inlines = [Text("footnote body")]
         result = resolver.visit_ref(ref)
         assert result.index == 1
-        assert "fn1" in resolver.footnote_registry.by_id
-        assert resolver.footnote_registry.by_id["fn1"]["text"] == "footnote body"
+        assert "fn1" in resolver.footnote_by_id
+        assert resolver.footnote_by_id["fn1"]["text"] == "footnote body"
 
     def test_footnoteref_second_definition_updates_inlines(self):
         """footnoteref:[id,text] called twice — second call updates text if first had no inlines."""
         resolver = self._make_resolver()
         # First: define a placeholder with empty inlines
-        resolver.footnote_registry.counter = 1
-        resolver.footnote_registry.by_id["fn2"] = {
+        resolver.footnote_counter = 1
+        resolver.footnote_by_id["fn2"] = {
             "id": "fn2",
             "index": 1,
             "text": "",
             "inlines": [],
         }
-        resolver.footnote_registry.footnotes.append(
-            resolver.footnote_registry.by_id["fn2"]
-        )
+        resolver.footnotes.append(resolver.footnote_by_id["fn2"])
 
         # Second: call with inlines — should update the existing entry (lines 354-358)
         ref2 = Ref(variant="footnote", target="fn2")
         ref2.inlines = [Text("filled in later")]
         result = resolver.visit_ref(ref2)
         assert result.index == 1  # reuses existing index
-        assert resolver.footnote_registry.by_id["fn2"]["text"] == "filled in later"
+        assert resolver.footnote_by_id["fn2"]["text"] == "filled in later"
 
     def test_footnoteref_back_reference_existing_id(self):
         """footnoteref:[id] with no inlines, id already registered — back-reference."""
         resolver = self._make_resolver()
-        resolver.footnote_registry.counter = 1
-        resolver.footnote_registry.by_id["fn3"] = {
+        resolver.footnote_counter = 1
+        resolver.footnote_by_id["fn3"] = {
             "id": "fn3",
             "index": 1,
             "text": "original",
@@ -798,8 +787,8 @@ class TestResolverFootnotePaths:
         ref.inlines = []
         result = resolver.visit_ref(ref)
         assert result.index == 1
-        assert "new-fn" in resolver.footnote_registry.by_id
-        assert resolver.footnote_registry.by_id["new-fn"]["text"] == ""
+        assert "new-fn" in resolver.footnote_by_id
+        assert resolver.footnote_by_id["new-fn"]["text"] == ""
 
     def test_link_variant_passes_through_generic_visit(self):
         """A Ref with variant='link' (not footnote/xref) hits the generic_visit fallback."""
@@ -808,7 +797,7 @@ class TestResolverFootnotePaths:
         ref.inlines = [Text("click here")]
         p = Paragraph(inlines=[ref])
         doc.blocks.append(p)
-        asg = ASGResolver().resolve(doc)
+        asg = ASGResolver(doc).resolve(doc)
         # Should survive resolution without error
         inline = asg["blocks"][0]["inlines"][0]
         assert inline["name"] == "ref"
@@ -840,7 +829,7 @@ class TestResolverXrefTiers:
         p = Paragraph(inlines=[ref])
         doc.blocks.append(p)
 
-        resolver = ASGResolver(catalog=catalog, current_file_id="doc.adoc")
+        resolver = ASGResolver(doc, catalog=catalog, current_file_id="doc.adoc")
         result = resolver.visit_ref(ref)
         assert result.resolved_strategy == "same_file"
         assert result.resolved_file_target == "doc.adoc"
@@ -860,7 +849,7 @@ class TestResolverXrefTiers:
         p = Paragraph(inlines=[ref])
         doc.blocks.append(p)
 
-        resolver = ASGResolver(catalog=catalog, current_file_id="main.adoc")
+        resolver = ASGResolver(doc, catalog=catalog, current_file_id="main.adoc")
         result = resolver.visit_ref(ref)
         assert result.resolved_strategy == "cross_file"
         assert result.resolved_file_target == "other.adoc"
@@ -920,7 +909,7 @@ class TestTableResolution:
         doc = Document()
         doc.blocks.append(table)
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         table_asg = asg["blocks"][0]
@@ -976,7 +965,7 @@ class TestTableResolution:
         doc = Document()
         doc.blocks.append(table)
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         table_asg = asg["blocks"][0]
@@ -1020,7 +1009,7 @@ class TestTableResolution:
         doc = Document()
         doc.blocks.append(table)
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         table_asg = asg["blocks"][0]
@@ -1035,7 +1024,7 @@ class TestTableResolution:
         doc = Document()
         doc.blocks.append(table)
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         table_asg = asg["blocks"][0]
@@ -1060,7 +1049,7 @@ class TestTableResolution:
         doc.attributes = {"custom_cols": "2,1"}
         doc.blocks.append(table)
 
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         table_asg = asg["blocks"][0]
@@ -1092,7 +1081,7 @@ class TestTableResolution:
 |===
 """
         doc = parse_to_ast(content)
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         asg = resolver.resolve(doc)
 
         table_asg = asg["blocks"][0]
@@ -1134,7 +1123,7 @@ def test_resolver_escaped_xref_macro_does_not_fail_resolution():
         "And in monospace: `\\xref:another-missing.adoc[Another]`\n"
     )
     doc = parse_to_ast(source)
-    resolver = ASGResolver()
+    resolver = ASGResolver(doc)
     asg = resolver.resolve(doc)
     assert asg is not None
     p1 = asg["blocks"][0]
@@ -1303,7 +1292,7 @@ class TestResolveToAst:
             "((visible term)) flow double, and (((tri1, tri2))) flow triple.\n"
         )
         doc = parse_to_ast(source)
-        resolver = ASGResolver()
+        resolver = ASGResolver(doc)
         resolved = resolver.resolve(doc)
 
         inlines = resolved["blocks"][0]["inlines"]
@@ -1369,204 +1358,8 @@ class TestResolveToAst:
 
         # ASG resolution pass
         doc2 = parse_to_ast(source)
-        asg = ASGResolver().resolve(doc2)
+        asg = ASGResolver(doc2).resolve(doc2)
         p_asg = next(b for b in asg["blocks"] if b.get("name") == "paragraph")
         idx_asg = next(i for i in p_asg["inlines"] if i.get("name") == "indexterm")
         assert idx_asg["primary"] == "SuperFeature"
         assert idx_asg["secondary"] == "DeepDive"
-
-
-# ---------------------------------------------------------------------------
-# Phase 1 Task 1.4: resolver.py >= 96% coverage hardening
-# ---------------------------------------------------------------------------
-
-
-def test_resolver_docinfo_loader_error_safe_mode_and_private_footer(tmp_path) -> None:
-    from asciidoctrine.loader import MemoryLoader
-    from asciidoctrine.nodes import Docinfo, Paragraph, Text
-    from asciidoctrine.resolver import ASGResolver
-
-    # 1. Loader raising exception in safe_read -> returns empty safely
-    class FailingLoader(MemoryLoader):
-        def is_file(self, path: str) -> bool:
-            raise OSError("broken loader")
-
-    doc_err = Document(base_dir="/workspace")
-    doc_err.loader = FailingLoader(base_dir="/workspace")
-    doc_err.attributes = {"docinfo": "shared"}
-    assert resolve_docinfo(doc_err) == ("", "")
-
-    # 2. Private docinfo-footer file + non-UTF-8 unreadable docinfo.html on disk
-    (tmp_path / "docinfo.html").write_bytes(b"\xff\xfe\x00bad")
-    (tmp_path / "mydoc-docinfo-footer.html").write_text(
-        "<footer>priv</footer>", encoding="utf-8"
-    )
-    doc_priv = Document(base_dir=str(tmp_path))
-    doc_priv.id = "mydoc-custom"
-    doc_priv.attributes = {"docinfo": "shared,private"}
-    head, foot = resolve_docinfo(doc_priv, current_file_id="mydoc.adoc")
-    assert head == ""
-    assert foot == "<footer>priv</footer>"
-
-    # 3. resolve_ast updates current_file_id from doc.id, attaches docinfo, and keeps non-str attrs
-    doc_dir = tmp_path / "sub"
-    doc_dir.mkdir()
-    (doc_dir / "docinfo.html").write_text("<head/>", encoding="utf-8")
-    para = Paragraph(inlines=[Text("Hi")])
-    para.attributes = {"non_str": 42}
-    doc_ast = Document(base_dir=str(doc_dir), blocks=[para])
-    doc_ast.id = "root-override"
-    doc_ast.attributes = {"docinfo": "shared"}
-    r = ASGResolver()
-    resolved_doc = r.resolve_to_ast(doc_ast)
-    assert r.current_file_id == "root-override"
-    assert isinstance(resolved_doc.docinfo, Docinfo)
-    assert resolved_doc.blocks[0].attributes["non_str"] == 42
-
-
-def test_resolver_resolve_uses_doc_id_and_safe_mode_escape(tmp_path) -> None:
-    from asciidoctrine.resolver import ASGResolver
-
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "docinfo.html").write_text("<escape/>", encoding="utf-8")
-    inside = tmp_path / "inside"
-    inside.mkdir()
-
-    doc = Document(base_dir=str(inside))
-    doc.id = "asg-doc-id"
-    doc.safe_mode = 2
-    doc.attributes = {"docinfo": "shared", "docinfodir": str(outside)}
-    r = ASGResolver()
-    r.resolve(doc)
-    assert r.current_file_id == "asg-doc-id"
-    assert doc.docinfo is None
-
-
-def test_workspace_builder_get_file_id_variants(tmp_path) -> None:
-    from asciidoctrine.workspace import WorkspaceBuilder
-
-    root = tmp_path / "workspace"
-    root.mkdir()
-    wb = WorkspaceBuilder(str(root))
-    assert wb._get_file_id(wb.workspace_root_str) == "workspace"
-    assert wb._get_file_id("/other/place/doc.adoc") == "other/place/doc.adoc"
-
-
-def test_task_2_5_extracted_modules_warnings_and_table_alignment(tmp_path) -> None:
-    import asciidoctrine
-    from asciidoctrine import FootnoteRegistry, parse_cols, resolve_docinfo
-    from asciidoctrine import resolver as resolver_mod
-    from asciidoctrine.lark_parser import parse_to_ast
-    from asciidoctrine.workspace import WorkspaceBuilder, WorkspaceCatalog
-
-    assert "parse_cols" in asciidoctrine.__all__
-    assert "resolve_docinfo" in asciidoctrine.__all__
-    assert "FootnoteRegistry" in asciidoctrine.__all__
-    assert callable(parse_cols) and callable(resolve_docinfo)
-    assert FootnoteRegistry is not None
-    assert WorkspaceBuilder is not None and WorkspaceCatalog is not None
-    assert not hasattr(resolver_mod, "WorkspaceCatalog")
-    assert not hasattr(resolver_mod, "WorkspaceBuilder")
-
-    # 1. ASGResolver(catalog, current_file_id) positional signature & warning coords (D4, D6)
-    cat = WorkspaceCatalog()
-    doc = parse_to_ast("See <<missing-sec>>.\n")
-    res = ASGResolver(cat, "chapter.adoc")
-    res.resolve(doc)
-    assert len(res.warnings) == 1
-    w = res.warnings[0]
-    assert w["type"] == "unresolved_xref"
-    assert w["line"] == 1
-    assert isinstance(w["column"], int) and w["column"] >= 1
-    assert w["location"] is not None
-
-    # 2. Table column alignment propagation onto TableCell.halign / valign (D7)
-    tbl_doc = parse_to_ast('[cols=">.^,<.>"]\n|===\n| A | B\n|===\n')
-    resolved_tbl = ASGResolver().resolve_to_ast(tbl_doc)
-    tbl = resolved_tbl.blocks[0]
-    assert isinstance(tbl, Table)
-    c0, c1 = tbl.rows[0].cells[0], tbl.rows[0].cells[1]
-    assert c0.halign == "right" and c0.valign == "middle"
-    assert c1.halign == "left" and c1.valign == "bottom"
-
-    # 3. resolve(doc) does not mutate doc.docinfo on original doc
-    (tmp_path / "docinfo.html").write_text("<meta/>", encoding="utf-8")
-    d_doc = Document(base_dir=str(tmp_path))
-    d_doc.attributes = {"docinfo": "shared"}
-    asg = ASGResolver().resolve(d_doc)
-    assert d_doc.docinfo is None
-    assert asg["docinfo"]["head_content"] == "<meta/>"
-
-
-def test_resolve_include_locations_false_and_tck_adapter():
-    """Verify ASGResolver.resolve(..., include_locations=False) and bin/tck-adapter.py."""
-    import json
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    from asciidoctrine import parse_to_ast
-    from asciidoctrine.resolver import clean_asg_for_tck
-
-    doc = parse_to_ast("Hello *world*.\n")
-    asg_no_loc = ASGResolver().resolve(doc, include_locations=False)
-    assert "location" not in asg_no_loc
-    assert "location" not in asg_no_loc["blocks"][0]
-
-    cleaned = clean_asg_for_tck(asg_no_loc, include_locations=False)
-    assert cleaned["name"] == "document"
-    assert "location" not in cleaned
-
-    adapter = Path(__file__).resolve().parent.parent / "bin" / "tck-adapter.py"
-    proc = subprocess.run(
-        [sys.executable, str(adapter)],
-        input=json.dumps({"contents": "Hello *world*.", "type": "block"}),
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    assert proc.returncode == 0, f"tck-adapter.py failed: {proc.stderr}"
-    parsed = json.loads(proc.stdout)
-    assert parsed["name"] == "document"
-    assert "location" not in parsed
-
-
-def test_task_4_1_macro_handlers_block_and_inline() -> None:
-    """ASGResolver(macro_handlers=...) expands custom block and inline macros (#185)."""
-    import asciidoctrine
-    from asciidoctrine import (
-        ExtensionBlock,
-        MacroHandler,
-        Node,
-        Paragraph,
-        Text,
-        parse_to_ast,
-    )
-
-    assert "MacroHandler" in asciidoctrine.__all__
-    assert MacroHandler is not None
-
-    def handle_widget(node: Node, resolver: ASGResolver) -> ExtensionBlock:
-        return ExtensionBlock(
-            kind="widget",
-            attributes={"target": node.attributes.get("target", "")},
-            blocks=[Paragraph([Text(f"Widget: {node.attributes.get('target')}")])],
-        )
-
-    def handle_badge(node: Node, resolver: ASGResolver) -> list[Node]:
-        return [Text(f"[{node.attributes.get('target')}]")]
-
-    doc = parse_to_ast("widget::hero[size=lg]\n\nStatus: badge:v2.0[color=green] ok.\n")
-    resolver = ASGResolver(
-        macro_handlers={"widget": handle_widget, "badge": handle_badge}
-    )
-    resolved = resolver.resolve_to_ast(doc)
-
-    assert isinstance(resolved.blocks[0], ExtensionBlock)
-    assert resolved.blocks[0].kind == "widget"
-    assert resolved.blocks[0].attributes["target"] == "hero"
-
-    para = resolved.blocks[1]
-    assert isinstance(para, Paragraph)
-    assert para.plain_text == "Status: [v2.0] ok."
