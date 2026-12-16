@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import pytest
+
 from asciidoctrine.columns import parse_cols
+
+pytestmark = pytest.mark.unit
 
 
 def test_parse_cols_simple_ratios():

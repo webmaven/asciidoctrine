@@ -8,6 +8,8 @@ from asciidoctrine.lark_parser import (
     parse_to_ast,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def clean_cache():

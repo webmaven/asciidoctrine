@@ -15,6 +15,8 @@ from asciidoctrine.grammar import (
 )
 from asciidoctrine.lark_parser import get_inline_parser
 
+pytestmark = pytest.mark.unit
+
 
 def test_inline_parser_excludes_block_only_terminals() -> None:
     inline_parser = get_inline_parser()

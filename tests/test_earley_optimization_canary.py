@@ -18,6 +18,8 @@ from asciidoctrine.lark_parser import (
     parse_to_ast,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def test_earley_optimization_tripwire_active_and_no_fallback_warnings() -> None:
     """Tripwire: fail CI if Lark/Python changes silently disable Earley optimization or FIRST1."""

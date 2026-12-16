@@ -18,6 +18,8 @@ from asciidoctrine.lark_parser import (
     parse_to_ast,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _cst_with_meta(node: object) -> object:
     """Serialize a Lark Tree/Token including Meta positions for strict parity checks."""

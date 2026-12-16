@@ -1,4 +1,8 @@
+import pytest
+
 import asciidoctrine
+
+pytestmark = pytest.mark.unit
 
 
 def test_top_level_exports_include_parse_inlines():

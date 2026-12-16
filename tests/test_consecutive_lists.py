@@ -4,10 +4,14 @@ Tests for consecutive list parsing with distinct attributes, titles, and styles 
 
 import unittest
 
+import pytest
+
 from asciidoctrine.lark_parser import parse_to_ast
 from asciidoctrine.nodes import DescriptionList, List, Sidebar
 from asciidoctrine.resolver import ASGResolver
 from asciidoctrine.serializer import serialize_to_asciidoc
+
+pytestmark = pytest.mark.integration
 
 
 class TestConsecutiveLists(unittest.TestCase):

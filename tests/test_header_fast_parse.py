@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import pytest
+
 import asciidoctrine
 from asciidoctrine import DocumentHeaderInfo, parse_header, parse_to_ast
+
+pytestmark = pytest.mark.unit
 
 
 def test_parse_header_exported_in_all() -> None:

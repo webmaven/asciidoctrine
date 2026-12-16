@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import asciidoctrine
 from asciidoctrine import (
     ASGResolver,
@@ -10,6 +12,8 @@ from asciidoctrine import (
     parse_to_ast,
     partition_table_rows,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def test_asg_helpers_exported_in_all() -> None:

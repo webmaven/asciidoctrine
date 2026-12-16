@@ -18,6 +18,8 @@ from asciidoctrine.nodes import Document, Paragraph, Ref
 from asciidoctrine.resolver import ASGResolver
 from asciidoctrine.workspace import WorkspaceBuilder, WorkspaceCatalog
 
+pytestmark = pytest.mark.unit
+
 
 def test_terminal_names_mapping() -> None:
     """Verify _TERMINAL_NAMES contains user-friendly descriptions for key grammar terminals."""
