@@ -19,6 +19,7 @@
 * **Lark Earley Parser Optimizations (`_optimize_earley_parser`):**
   - Modified Lark's Earley parser in `lark_parser.py` by adding `_EarleyState` and `_FastItem` with precomputed state metadata (`is_nt`, `origin`, integer symbol IDs), integer bit-packed keys/hashes, and cached `next_state` transitions, paired with `pred_cache` and per-column `waiting_cache` in `fast_predict_and_complete`.
   - Added conservative static 1-character `FIRST₁` pre-indexing (`_regex_first_chars` and character-indexed `pred_cache` tables) in `_optimize_earley_parser` with lookahead gating in `fast_predict_and_complete`, pruning impossible Earley predictions in O(1) while preserving 100% AST parity.
+  - Added iterative SPPF-to-CST hot-path optimization (`_fast_compute_priorities` and `_fast_forest_to_parse_tree` in `earley_optimizer.py`) replacing `ForestVisitor.visit` generator/iterator/sort overhead, guarded by `_check_sppf_capabilities` and `ASCIIDOCTRINE_NO_EARLEY_OPT=1` (improving `bin/bench.py` quick-tier parse speedup from `1.70x` to `2.36x` at `+0.0%` `ItemsDelta`).
 * **Benchmarking and Build Config:**
   * Added the `bench` optional dependency group, `--benchmark-skip` default pytest option, `benchmark` marker, and hatch build target ordering in `pyproject.toml`.
 

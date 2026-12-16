@@ -2,7 +2,9 @@
 Lossless Earley parser optimization for Lark's Earley engine.
 
 Provides prediction memoization, originator indexing, precomputed Earley states,
-static FIRST1 lookahead pruning, and thread-local per-parse state isolation.
+static FIRST1 lookahead pruning, thread-local per-parse state isolation, and
+iterative SPPF-to-CST priority/tree transformation (``_fast_compute_priorities``
+and ``_fast_forest_to_parse_tree``).
 """
 
 from __future__ import annotations
@@ -16,6 +18,10 @@ from collections import defaultdict, deque
 from typing import TYPE_CHECKING, Any
 
 from lark import Lark
+from lark.exceptions import UnexpectedEOF
+from lark.grammar import NonTerminal
+from lark.utils import dedup_list
+from lark.visitors import Discard
 
 if TYPE_CHECKING:
     from lark.parsers.earley_common import Item as _ItemBase
@@ -29,6 +35,21 @@ else:
     except ImportError:  # pragma: no cover - Lark internal fallback
         Item = None
         _ItemBase = object
+
+try:
+    from lark.parsers.earley_forest import (
+        ForestSumVisitor,
+        ForestToParseTree,
+        PackedNode,
+        SymbolNode,
+        TokenNode,
+    )
+except ImportError:  # pragma: no cover - Lark internal fallback
+    ForestSumVisitor = None  # type: ignore[assignment, misc]
+    ForestToParseTree = None  # type: ignore[assignment, misc]
+    PackedNode = None  # type: ignore[assignment, misc]
+    SymbolNode = None  # type: ignore[assignment, misc]
+    TokenNode = None  # type: ignore[assignment, misc]
 
 
 class _EarleyState:
@@ -282,6 +303,345 @@ def _check_earley_capabilities(parser_impl: Any) -> str | None:
     sym_node = parser_impl.SymbolNode
     if not hasattr(sym_node, "add_family") or not hasattr(sym_node, "add_path"):
         return "SymbolNode missing add_family or add_path"
+    return None
+
+
+_NO_DATA = object()
+
+
+def _packed_sort_key(pn: Any) -> tuple[bool, float, int]:
+    """Sort key matching Lark's ``PackedNode.sort_key`` without property overhead."""
+    return (pn.left is None and pn.right is None, -pn.priority, pn.rule.order)
+
+
+def _check_sppf_capabilities(parser_impl: Any) -> str | None:
+    """Verify private Lark SPPF internals match expected contracts."""
+    if (
+        ForestToParseTree is None
+        or ForestSumVisitor is None
+        or PackedNode is None
+        or SymbolNode is None
+        or TokenNode is None
+    ):
+        return "lark.parsers.earley_forest internals unavailable"
+    for attr in (
+        "parse",
+        "Set",
+        "Tree",
+        "callbacks",
+        "resolve_ambiguity",
+        "forest_sum_visitor",
+        "debug",
+    ):
+        if not hasattr(parser_impl, attr):
+            return f"missing {attr!r} on Earley parser"
+    for attr in (
+        "_children",
+        "paths_loaded",
+        "load_paths",
+        "is_intermediate",
+        "priority",
+    ):
+        if not hasattr(SymbolNode, attr):
+            return f"SymbolNode missing {attr!r}"
+    for attr in ("left", "right", "parent", "rule", "priority"):
+        if not hasattr(PackedNode, attr):
+            return f"PackedNode missing {attr!r}"
+    for attr in ("token", "priority"):
+        if not hasattr(TokenNode, attr):
+            return f"TokenNode missing {attr!r}"
+    return None
+
+
+def _fast_compute_priorities(root: Any) -> None:
+    """Iterative equivalent of ``ForestSumVisitor().visit(root)`` without generator/sort overhead."""
+    visiting: set[int] = set()
+    visited: set[int] = set()
+    stack: list[tuple[Any, bool]] = [(root, False)]
+    stack_append = stack.append
+    stack_pop = stack.pop
+    visiting_add = visiting.add
+    visiting_remove = visiting.remove
+    visited_add = visited.add
+    token_node_cls = TokenNode
+    packed_node_cls = PackedNode
+
+    while stack:
+        node, is_exit = stack_pop()
+        nid = id(node)
+        if is_exit:
+            visiting_remove(nid)
+            visited_add(nid)
+            if type(node) is packed_node_cls:
+                rule_opts = node.rule.options
+                p = (
+                    rule_opts.priority
+                    if (not node.parent.is_intermediate and rule_opts.priority)
+                    else 0
+                )
+                right = node.right
+                if right is not None:
+                    p += right.priority
+                left = node.left
+                if left is not None:
+                    p += left.priority
+                node.priority = p
+            else:
+                children = node._children
+                if len(children) == 1:
+                    node.priority = next(iter(children)).priority
+                else:
+                    best = float("-inf")
+                    for c in children:
+                        cp = c.priority
+                        if cp > best:
+                            best = cp
+                    node.priority = best
+            continue
+
+        if nid in visited or nid in visiting:
+            continue
+        visiting_add(nid)
+        stack_append((node, True))
+        if type(node) is packed_node_cls:
+            right = node.right
+            if right is not None and type(right) is not token_node_cls:
+                rid = id(right)
+                if rid not in visited and rid not in visiting:
+                    stack_append((right, False))
+            left = node.left
+            if left is not None and type(left) is not token_node_cls:
+                lid = id(left)
+                if lid not in visited and lid not in visiting:
+                    stack_append((left, False))
+        else:
+            if not node.paths_loaded:
+                node.load_paths()
+            for child in node._children:
+                cid = id(child)
+                if cid not in visited and cid not in visiting:
+                    stack_append((child, False))
+
+
+def _fast_forest_to_parse_tree(
+    root: Any,
+    tree_class: Any,
+    callbacks: dict[Any, Any],
+    resolve_ambiguity: bool,
+) -> Any:
+    """Iterative SPPF-to-CST transformer equivalent to ``ForestToParseTree.transform``."""
+    use_cache = not resolve_ambiguity
+    cache: dict[int, Any] = {}
+    visiting: set[int] = set()
+    successful_visits: set[int] = set()
+    sym_results: list[list[Any]] = []
+    packed_results: list[list[Any]] = []
+    on_cycle_retreat = False
+    cycle_node: Any = None
+
+    # Stack ops:
+    #   0: enter SymbolNode
+    #   1: step SymbolNode children (node, children, idx)
+    #   2: exit PackedNode
+    #   3: append TokenNode.token
+    SYM_ENTER = 0
+    SYM_STEP = 1
+    PACKED_EXIT = 2
+    TOKEN_APPEND = 3
+
+    stack: list[Any] = [(SYM_ENTER, root)]
+    stack_append = stack.append
+    stack_pop = stack.pop
+    visiting_add = visiting.add
+    visiting_remove = visiting.remove
+    token_node_cls = TokenNode
+    no_data = _NO_DATA
+
+    while stack:
+        frame = stack_pop()
+        op = frame[0]
+
+        if op == TOKEN_APPEND:
+            packed_results[-1].append(frame[1])
+            continue
+
+        if op == SYM_ENTER:
+            sn = frame[1]
+            visiting_add(id(sn))
+            sym_results.append([])
+            if on_cycle_retreat:
+                stack_append((SYM_STEP, sn, (), 0))
+            else:
+                if not sn.paths_loaded:
+                    sn.load_paths()
+                raw = sn._children
+                if len(raw) == 1:
+                    children: Any = list(raw)
+                else:
+                    children = sorted(raw, key=_packed_sort_key)
+                stack_append((SYM_STEP, sn, children, 0))
+            continue
+
+        if op == SYM_STEP:
+            _, sn, children, idx = frame
+            sn_id = id(sn)
+            if (resolve_ambiguity and sn_id in successful_visits) or idx >= len(
+                children
+            ):
+                visiting_remove(sn_id)
+                data = sym_results.pop()
+                if sn_id not in successful_visits:
+                    val: Any = Discard
+                elif on_cycle_retreat:
+                    if sn is cycle_node or sn_id in successful_visits:
+                        cycle_node = None
+                        on_cycle_retreat = False
+                        successful_visits.remove(sn_id)
+                        if sn.is_intermediate:
+                            if len(data) > 1:
+                                val = tree_class(
+                                    "_iambig",
+                                    [tree_class("_inter", c) for c in data],
+                                )
+                            else:
+                                val = data[0]
+                        else:
+                            if len(data) > 1 or (
+                                data and getattr(data[0], "data", None) == "_ambig"
+                            ):
+                                collapsed: list[Any] = []
+                                for ch in data:
+                                    if getattr(ch, "data", None) == "_ambig":
+                                        collapsed += ch.children
+                                    else:
+                                        collapsed.append(ch)
+                                data = collapsed
+                            if len(data) > 1:
+                                val = tree_class("_ambig", data)
+                            elif data:
+                                val = data[0]
+                            else:
+                                val = Discard
+                    else:
+                        val = Discard
+                else:
+                    successful_visits.remove(sn_id)
+                    if sn.is_intermediate:
+                        if len(data) > 1:
+                            val = tree_class(
+                                "_iambig",
+                                [tree_class("_inter", c) for c in data],
+                            )
+                        else:
+                            val = data[0]
+                    else:
+                        if len(data) > 1 or (
+                            data and getattr(data[0], "data", None) == "_ambig"
+                        ):
+                            collapsed = []
+                            for ch in data:
+                                if getattr(ch, "data", None) == "_ambig":
+                                    collapsed += ch.children
+                                else:
+                                    collapsed.append(ch)
+                            data = collapsed
+                        if len(data) > 1:
+                            val = tree_class("_ambig", data)
+                        elif data:
+                            val = data[0]
+                        else:
+                            val = Discard
+
+                if not stack:
+                    return None if val is Discard else val
+                if val is not Discard:
+                    packed_results[-1].append(val)
+                continue
+
+            pn = children[idx]
+            stack_append((SYM_STEP, sn, children, idx + 1))
+            on_cycle_retreat = False
+            pn_id = id(pn)
+            if use_cache and pn_id in cache:
+                successful_visits.add(sn_id)
+                sym_results[-1].append(cache[pn_id])
+                continue
+
+            visiting_add(pn_id)
+            stack_append((PACKED_EXIT, pn))
+            packed_results.append([])
+
+            right = pn.right
+            if right is not None:
+                if type(right) is token_node_cls:
+                    stack_append((TOKEN_APPEND, right.token))
+                elif id(right) in visiting:
+                    cycle_node = right
+                    on_cycle_retreat = True
+                else:
+                    stack_append((SYM_ENTER, right))
+
+            left = pn.left
+            if left is not None:
+                if type(left) is token_node_cls:
+                    stack_append((TOKEN_APPEND, left.token))
+                elif id(left) in visiting:
+                    cycle_node = left
+                    on_cycle_retreat = True
+                else:
+                    stack_append((SYM_ENTER, left))
+            continue
+
+        # op == PACKED_EXIT
+        pn = frame[1]
+        pn_id = id(pn)
+        visiting_remove(pn_id)
+        data = packed_results.pop()
+        if on_cycle_retreat:
+            if pn is cycle_node or pn_id in successful_visits:
+                cycle_node = None
+                on_cycle_retreat = False
+            else:
+                continue
+
+        parent = pn.parent
+        parent_id = id(parent)
+        already_ok = parent_id in successful_visits
+        successful_visits.add(parent_id)
+        if resolve_ambiguity and already_ok:
+            continue
+        if use_cache and pn_id in cache:
+            sym_results[-1].append(cache[pn_id])
+            continue
+
+        left = pn.left
+        if data:
+            if left is not None:
+                lval = data[0]
+                rval = data[1] if len(data) > 1 else no_data
+            else:
+                lval = no_data
+                rval = data[0]
+        else:
+            lval = no_data
+            rval = no_data
+
+        p_children: list[Any] = []
+        if lval is not no_data:
+            if left.is_intermediate and isinstance(lval, list):
+                p_children += lval
+            else:
+                p_children.append(lval)
+        if rval is not no_data:
+            p_children.append(rval)
+
+        transformed = (
+            p_children if parent.is_intermediate else callbacks[pn.rule](p_children)
+        )
+        if use_cache:
+            cache[pn_id] = transformed
+        sym_results[-1].append(transformed)
+
     return None
 
 
@@ -808,3 +1168,62 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
     parser_impl.predict_and_complete = fast_predict_and_complete
     parser_impl._asciidoctrine_optimized = True
     parser_impl._asciidoctrine_lookahead_hits = 0
+
+    sppf_incompat = _check_sppf_capabilities(parser_impl)
+    if sppf_incompat is not None:
+        warnings.warn(
+            f"Disabling AsciiDoctrine SPPF optimization due to Lark incompatibility: {sppf_incompat}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        parser_impl._asciidoctrine_sppf_optimized = False
+        return
+
+    orig_parse_method = parser_impl.parse
+
+    def fast_parse(lexer: Any, start: str) -> Any:
+        if parser_impl.debug or parser_impl.Tree is None:
+            return orig_parse_method(lexer, start)
+        assert start, start
+        start_symbol = NonTerminal(start)
+        columns = [parser_impl.Set()]
+        to_scan = parser_impl.Set()
+        for rule in predictions[start_symbol]:
+            item = Item(rule, 0, 0)
+            if item.expect in terminals:
+                to_scan.add(item)
+            else:
+                columns[0].add(item)
+        to_scan = parser_impl._parse(lexer, columns, to_scan, start_symbol)
+        solutions = dedup_list(
+            n.node
+            for n in columns[-1]
+            if n.is_complete
+            and n.node is not None
+            and n.s == start_symbol
+            and n.start == 0
+        )
+        if not solutions:
+            expected_terminals = [t.expect.name for t in to_scan]
+            raise UnexpectedEOF(  # type: ignore[no-untyped-call]
+                expected_terminals, state=frozenset(i.s for i in to_scan)
+            )
+        if len(solutions) > 1:
+            raise RuntimeError(
+                "Earley should not generate multiple start symbol items! Please report this bug."
+            )
+        (solution,) = solutions
+        fsv = parser_impl.forest_sum_visitor
+        if fsv is ForestSumVisitor:
+            _fast_compute_priorities(solution)
+        elif fsv is not None:
+            fsv().visit(solution)
+        return _fast_forest_to_parse_tree(
+            solution,
+            parser_impl.Tree,
+            parser_impl.callbacks,
+            parser_impl.resolve_ambiguity,
+        )
+
+    parser_impl.parse = fast_parse
+    parser_impl._asciidoctrine_sppf_optimized = True

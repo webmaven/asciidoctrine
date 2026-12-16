@@ -344,7 +344,7 @@
   - Route non-`a`-style single-paragraph table cells in `BlockTransformer.table_cell` directly to Pass-2 `parse_inlines()` instead of recursive `parse_to_ast()` (preserving `a`-style block cells and multi-paragraph cells).
   - Add top-level `parse_to_asg(source, ..., catalog=None, current_file_id="root", macro_handlers=None, include_locations=True) -> dict[str, Any]` exported in `asciidoctrine.__all__` and replace `use_cache: bool` / `_cached_parse_to_ast` / `clear_ast_cache()` cleanly.
   - Unit tests, `dev.ps1 verify`, `sphinx -W`, independent reviewer subagent & commit.
-- [ ] **Task 6.2 (`asciidoctrine` — `earley_forest.visit` / SPPF Hot-Path Optimization):**
+- [x] **Task 6.2 (`asciidoctrine` — `earley_forest.visit` / SPPF Hot-Path Optimization):**
   - Profile and optimize the `lark.parsers.earley_forest.visit` SPPF-to-CST bottleneck (`44–46%` of standalone parse time, `48.1s` in Golem) while preserving 100% AST/TCK parity and `ItemsDelta <= +0.0%`.
   - Unit tests, `dev.ps1 verify`, `bin/bench.py --tier quick --compare tmp/bench_post_phase5_p2.json`, independent reviewer subagent & commit.
 - [ ] **Task 6.3 — Gate VIII Execution (Dependent Updates, Smoke & Benchmarks -> PAUSE #6):**
