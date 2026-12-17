@@ -376,13 +376,13 @@
 
 ### Phase 7 — Final 7-Repo Conformance Gate Before Merge
 
-- [ ] **Step 1:** Verify zero CRLF (`w/crlf`) files across `asciidoctrine` and all 6 sibling `refactor/asciidoctrine-next` branches.
-- [ ] **Step 2:** Core unit + local TCK + coverage (`>= 95%` overall and on every refactored/relocated module across `asciidoctrine` and siblings).
-- [ ] **Step 3:** 244 real-world doctests (`.\bin\dev.ps1 doctest`).
-- [ ] **Step 4:** Official upstream Node.js TCK (`.\bin\dev.ps1 tck` — 100% conformance).
-- [ ] **Step 5:** Static linters & unmasked strict `mypy` across all 7 repos (`.\bin\dev.ps1 lint` + sibling suites — 0 errors).
-- [ ] **Step 6:** Strict Sphinx docs builds in `asciidoctrine` and `sphinx-asciidoctrine` (`$PY -m sphinx -W -b html docs/ docs/_build/html` — 0 warnings) + clean self-hosted `golem build --clean` in `golem`.
-- [ ] **Step 7:** Final benchmark summary (`$PY bin/bench.py --compare tmp/bench_be1163f_baseline.json --json-out tmp/bench_post_phase7_final.json` and `benchmarks/bench_golem.py --compare tmp/golem_bench_0_2_0a8_full.json --json-out tmp/golem_bench_phase7_final.json`).
+- [x] **Step 1:** Verify zero CRLF (`w/crlf`) files across `asciidoctrine` and all 6 sibling `refactor/asciidoctrine-next` branches.
+- [x] **Step 2:** Core unit + local TCK + coverage (`>= 95%` overall and on every refactored/relocated module across `asciidoctrine` and siblings).
+- [x] **Step 3:** 244 real-world doctests (`.\bin\dev.ps1 doctest`).
+- [x] **Step 4:** Official upstream Node.js TCK (`.\bin\dev.ps1 tck` — 100% conformance).
+- [x] **Step 5:** Static linters & unmasked strict `mypy` across all 7 repos (`.\bin\dev.ps1 lint` + sibling suites — 0 errors).
+- [x] **Step 6:** Strict Sphinx docs builds in `asciidoctrine` and `sphinx-asciidoctrine` (`$PY -m sphinx -W -b html docs/ docs/_build/html` — 0 warnings) + clean self-hosted `golem build --clean` in `golem`.
+- [x] **Step 7:** Final benchmark summary (`$PY bin/bench.py --compare tmp/bench_be1163f_baseline.json --json-out tmp/bench_post_phase7_final.json` and `benchmarks/bench_golem.py --compare tmp/golem_bench_0_2_0a8_full.json --json-out tmp/golem_bench_phase7_final.json`).
 
 #### Phase 7 Addendum — Complete Ecosystem Hook Architecture & Plugin Proposals
 
