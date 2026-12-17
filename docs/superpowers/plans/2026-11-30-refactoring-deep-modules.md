@@ -452,3 +452,39 @@
 - Deferred `ASTCache` / `MemoryASTCache` + `FileProvider.fingerprint` (Issue #140 Option A) and `LodumASTCache(ASTCache)` persistent sharded on-disk cache subclass (Option B), plus `preprocessor.py` P2 refactor.
 - ASG 1.0 schema conformance follow-up PR (`#146` block `id` + `metadata`, `#147` `Verse` as `leafBlock`, `#148` `attribution`/`citetitle`/`style` in `metadata.attributes`).
 - Coordinated alpha/beta releases across all 7 packages, Golem UI refresh, deferred AsciiDoc features + TCK expansion, coordinated branding, migrating `asciidoctrine`/`asciidocstring`/`asciidoctest`/`asciidoctype` docs to Golem (`sphinx-asciidoctrine` remaining self-hosted on Sphinx), and onboarding additional projects to Golem.
+
+---
+
+## Post-Gate-IX Profiling Notes: Further Optimization & Lark Upstreaming Proposals
+
+Post-Phase-6B `cProfile` analysis (`golem d41b22e` + `asciidoctrine 4a6c119`, cold 69-page build `37.4s` unprofiled / `100.6s` profiled, down from `903.0s` / `693.9 MiB` on `0.2.0a8` — **24.15x faster, 4.57x less RAM**) shows that `golem` (`0.9%`), `griffe` (`0.5%`, down from `24.3s`), and `asciidoctype`/Chameleon + Pygments (`4.8%`) are now negligible. **~76% of a Golem cold build and ~94% of standalone `asciidoctrine`** is pure Earley parsing (`fast_parse`: `70.5s` / `2,237` `lark.parse` calls in Golem; `26.8s` / `735` calls across 5 standalone docs).
+
+### A. Next-Wave `asciidoctrine` & Ecosystem Optimization Proposals
+
+1. **Pass-2 Inline Fast-Path / Linear-Time Inline Scanner (~63% of standalone `asciidoctrine` time; 1,915 of 2,237 Golem parses):**
+   - Any line containing a single non-plain trigger character (`:`, `'`, `"`, `/`, `...`, or simple `` `code` `` / `*bold*`) currently bypasses the plain-text fast-path and invokes the full Earley inline parser (~20–30ms per formatted line).
+   - Expand the plain-text guard (skip Earley when punctuation like `:`, `'`, `"`, `/` cannot form a macro/URI/quote) and/or replace or front-end Pass-2 inline parsing with a linear-time AsciiDoc inline scanner (falling back to Earley only on complex/ambiguous constructs).
+2. **Lazy / Ambiguity-Gated `_fast_compute_priorities` (~17% of `fast_parse`):**
+   - `_fast_compute_priorities` (`11.7s` cumtime / `6.6s` self in Golem; `4.37s` / `2.44s` in standalone) currently walks the entire SPPF bottom-up on every parse even when zero `SymbolNode`s are ambiguous (`len(_children) <= 1`).
+   - Track whether any ambiguous `SymbolNode` exists and compute priorities lazily only on subtrees rooted at ambiguous nodes (~10–15% parse-time reduction for a small, surgical change).
+3. **`OrderedSet` & `SymbolNode` Allocation Overhead + `xearley.scan` (~20% of `fast_parse`):**
+   - `lark.utils.OrderedSet` (`__init__` 2.72M calls / `7.11s`, `add` 3.06M / `3.03s`, `__iter__` 2.38M / `2.00s` -> `~12.1s` total) and `SymbolNode.__init__` (`735K` calls / `7.29s`) allocate two `OrderedSet`s per SPPF node (`_children` and unused `paths`).
+   - `xearley.py:scan` (`416K` calls / `14.7s` cumtime) still runs unoptimized inside Lark.
+4. **Remaining Quadratic Block Grammar Rules (`blocks.lark`):**
+   - Eliminate remaining super-linear scaling on `long_ulist` (`1.91`), `long_dlist` (`2.25`), `large_table` (`1.58`), and `single_paragraph`.
+5. **Single-Line Summary Fast-Path in `asciidocstring` (`27.7s` / 28% of Golem cold build across 220 docstrings):**
+   - Short-circuit plain single-line summary docstrings (no blank lines, block markers, or inline triggers) directly to `Document` without invoking Lark.
+
+### B. Upstream Lark PR Roadmap (Reducing Long-Term `earley_optimizer.py` Maintenance)
+
+Verified directly in `lark 1.3.1`: Joop Leo transitive-item creation (`# def create_leo_transitives` / `# create_leo_transitives(...)` in `lark/parsers/earley.py`) is **commented out upstream**, leaving `transitives` permanently empty and `SymbolNode.paths` 100% dead overhead on every SPPF node. Four self-contained, general-purpose PRs cover ~80–85% of `earley_optimizer.py` plus the newly profiled bottlenecks while preserving `ordered_sets=True` determinism:
+
+- **Tier 1 (High Acceptance Odds — Pure Python, Grammar-Agnostic, Zero Private-Stdlib Coupling):**
+  1. **PR 1 — `OrderedSet` & Lazy `SymbolNode.paths` (~25–40 lines):** Add `__slots__ = ('d',)` and empty-init fast-path (`{}` instead of `dict.fromkeys(())`) to `lark.utils.OrderedSet`; lazily initialize `SymbolNode.paths = None` (allocate only in `add_path()`); consider plain Python 3.7+ insertion-ordered `dict` backing inside `StableSymbolNode._children`.
+  2. **PR 2 — Ambiguity-Gated `ForestSumVisitor` (~15–20 lines):** Skip priority traversal entirely on unambiguous SPPFs and score only subtrees under ambiguous `SymbolNode`s.
+  3. **PR 3 — Direct Iterative Built-In `ForestSumVisitor` & `ForestToParseTree` (~150 lines):** Replace dynamic `getattr` / `visit_*_in` / `visit_*_out` dispatch in Lark's default SPPF visitors with direct iterative post-order passes while preserving `ForestVisitor` as the public extensible base class (delivered ~2.3x parse speedup in Task 6.2).
+  4. **PR 4 — Originator Indexing (`waiting[expect]`), Per-Column Prediction Memoization & Precomputed Earley States (~200 lines):** Textbook Earley chart optimizations in `earley.py` / `xearley.py`, preserving the `transitives` parameter with a zero-cost `if transitives[it_start]:` guard.
+- **Tier 2 (Needs RFC / Maintainer Buy-In):**
+  5. **Static `FIRST1` Character Lookahead (`regex_first_chars`):** Conservative opt-in/guarded pruning; requires maintainer sign-off on CPython `re._parser` coupling and fallback behavior for `regex=True`, `bytes`, and custom lexers.
+  6. **`xearley.py:scan` Hot-Loop Optimization:** Keep targeted around `OrderedSet` elimination unless paired with comprehensive `UnexpectedCharacters` / `complete_lex` regression coverage.
+- **Keep in `asciidoctrine` (Domain-Specific):** Pass-2 inline fast-path/scanner, `table_cell` Pass-2 routing, AsciiDoc `blocks.lark` quadratic rule cleanup, `asciidocstring` summary fast-path, and `sid << 30 | start` bit-packing.
