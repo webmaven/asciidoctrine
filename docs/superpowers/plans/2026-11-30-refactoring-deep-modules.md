@@ -7,7 +7,7 @@
 **Architecture (Target Post-Remediation Pipeline):**
 `raw source` -> `Preprocessor` (`preprocessor.py`: includes, conditionals, outer verbatim shielding, `line_map`) -> Pass-1 Block Earley Parser (`grammars/{blocks,shared,pass1_bindings}.lark` + `earley_optimizer.py`) -> `AsciiDocTransformer` + Pass-2 Inline Earley Parser (`grammars/{inlines,shared}.lark` + `transformers/`) -> post-parse list-continuation resolution + strict/permissive syntax auditors (`auditor.py`) -> format-neutral syntax AST (`nodes.py`, optionally cached via explicit `ASTCache`) -> `ASGResolver` / `WorkspaceCatalog` / `WorkspaceBuilder` (`resolver.py`, `workspace.py`, `docinfo.py`, `footnotes.py`) -> `AsciiDocSerializerVisitor` (`serializer.py` + `serializer_metadata.py`) | downstream renderers (`asciidoctype` for HTML5/XHTML + MathML; `sphinx-asciidoctrine` owning `DocutilsRenderer`, `sphinx_ext`, and `ReSTSerializerVisitor`).
 
-**Tech Stack:** Python 3.11+ (CI matrix 3.11–3.14 across the ecosystem, dropping EOL Python 3.10; `golem` >=3.12), Lark `>=1.3.1,<1.4` (Earley), platformdirs, pytest, pytest-cov, mypy (`--strict`, zero `ignore_missing_imports` on siblings), ruff (`target-version = "py311"`), docutils/sphinx (`sphinx-autodoc2` + `sphinx-asciidoctrine`).
+**Tech Stack:** Python 3.11+ (CI matrix 3.11–3.14 across all 7 repos, dropping EOL Python 3.10), Lark `>=1.3.1,<1.4` (Earley), platformdirs, pytest, pytest-cov, mypy (`--strict`, zero `ignore_missing_imports` on siblings), ruff (`target-version = "py311"`), docutils/sphinx (`sphinx-autodoc2` + `sphinx-asciidoctrine`).
 
 ---
 
@@ -16,7 +16,7 @@
 1. **Line Endings (Critical Correctness Constraint):**
    - `.gitattributes` pins all text files to Unix LF (`\n`), and CI (`test-windows`) fails immediately if any tracked text file has CRLF (`w/crlf`). Every edited or created file **must** use `\n` line endings.
 2. **Cross-Platform Tooling & Python `>=3.11` Ecosystem Floor:**
-   - **Python Floor:** Python 3.10 has reached End-of-Life. Standardize `requires-python = ">=3.11"`, `ruff` `target-version = "py311"`, PyPI classifiers, and CI test matrices (`3.11`–`3.14`) across all six library/extension repos (`asciidoctrine`, `asciimath2mathml`, `asciidocstring`, `asciidoctest`, `asciidoctype`, `sphinx-asciidoctrine`), while `golem` retains `requires-python = ">=3.12"`. Stdlib `tomllib`, `typing.Self`, `StrEnum`, and `ExceptionGroup` are unconditionally available ecosystem-wide.
+   - **Python Floor:** Python 3.10 has reached End-of-Life. Standardize `requires-python = ">=3.11"`, `ruff` `target-version = "py311"`, PyPI classifiers, and CI test matrices (`3.11`–`3.14`) across all seven ecosystem repos (`asciidoctrine`, `asciimath2mathml`, `asciidocstring`, `asciidoctest`, `asciidoctype`, `sphinx-asciidoctrine`, `golem`; Phase 8 Task 8.7 aligns `golem` to `>=3.11`). Stdlib `tomllib`, `typing.Self`, `StrEnum`, and `ExceptionGroup` are unconditionally available ecosystem-wide.
    - POSIX venv interpreter: `venv/bin/python3`.
    - Windows venv interpreter: `venv\Scripts\python.exe` (or `.\bin\dev.ps1 test|lint|verify|doctest|tck`). Commands below use `$PY -m ...` shorthand.
 3. **Zero-Shim Alpha API Policy (Resolved 2026-12-08, Extended 2026-12-13):**
@@ -384,9 +384,60 @@
 - [x] **Step 6:** Strict Sphinx docs builds in `asciidoctrine` and `sphinx-asciidoctrine` (`$PY -m sphinx -W -b html docs/ docs/_build/html` — 0 warnings) + clean self-hosted `golem build --clean` in `golem`.
 - [x] **Step 7:** Final benchmark summary (`$PY bin/bench.py --compare tmp/bench_be1163f_baseline.json --json-out tmp/bench_post_phase7_final.json` and `benchmarks/bench_golem.py --compare tmp/golem_bench_0_2_0a8_full.json --json-out tmp/golem_bench_phase7_final.json`).
 
-#### Phase 7 Addendum — Complete Ecosystem Hook Architecture & Plugin Proposals
+---
 
-##### A. Post-Remediation `GolemSpecs` Hook Inventory (`golem/src/golem/plugins/__init__.py`)
+### Phase 8 — Pre-Release Public API Stabilization, Ecosystem Coherence & Gate X (-> PAUSE #8)
+
+Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` / `asciidoctest` / `asciidoctype` -> `golem` / `sphinx-asciidoctrine`) to lock public APIs, semantic contracts, and `ASTCache` forward-compatibility before cutting releases and migrating ecosystem docs to Golem. **Branch workflow (Owner decision):** Merge Phases 0–7 into `main` across all 7 repositories first to bank a clean checkpoint, then execute Phase 8 on fresh branches.
+
+#### Tier 1 — `asciidoctrine` Public API & Core Semantic Contracts (Lock Before `asciidoctrine` Release)
+
+- [ ] **Task 8.1 (`asciidoctrine` — Parse/Resolve Signature Cleanup & Secure-by-Construction `Loader.confined`):**
+  - Make optional arguments keyword-only after `source` on `parse_to_ast(source, *, ...)`, `parse_to_asg(source, *, ...)`, and `parse_inlines(source, *, ...)` (`src/asciidoctrine/lark_parser.py`), moving `grammar_file: str = grammar.DEFAULT_GRAMMAR` out of positional slot #2 so a future `cache: ASTCache | None = None` keyword parameter is 100% additive and non-breaking.
+  - **Secure-by-construction `Loader`-only confinement:** Remove `safe_mode` completely from `parse_to_ast()`, `parse_to_asg()`, and `Preprocessor`, and rename `safe_mode` -> `confined: bool = True` (`self.confined: bool`) on `FsLoader` and `MemoryLoader` (`src/asciidoctrine/loader.py`). Default `parse_to_ast(source, *, base_dir=...)` constructs `FsLoader(base_dir=..., confined=True)` automatically; when `loader` is passed without `base_dir`, `Preprocessor` defaults `base_dir` from `loader.base_dir` so callers wanting unconfined host access only write `loader=FsLoader(d, confined=False)` without repeating `d`. Update callers in `golem` (`loader=FsLoader(base_dir=self.content_dir, confined=True)` with `base_dir=str(doc_path.parent)`, and drop `safe_mode=20` in `golem/views.py`) and `sphinx-asciidoctrine` (`loader=FsLoader(base_dir=base_dir, confined=False)`).
+  - Add `catalog: WorkspaceCatalog | None = None` and `current_file_id: str = "root"` to `resolve_to_ast()` (`src/asciidoctrine/resolver.py`) for symmetry with `parse_to_asg()`, and update its docstring/contract so it does **not** promise `result is doc` object identity (preserving copy-on-get / copy-on-write freedom for future `ASTCache`).
+  - Unit tests, `.\bin\dev.ps1 verify`, `sphinx -W`, independent reviewer subagent & commit.
+
+- [ ] **Task 8.2 (`asciidoctrine` — Typed `AsciiDocDiagnostic` for `ASGResolver.warnings`):**
+  - Introduce a minimal `@dataclass(frozen=True, slots=True) class AsciiDocDiagnostic` in `src/asciidoctrine/errors.py` (exported in `asciidoctrine.__all__`) with pure-data primitive fields (`severity`, `code`, `message`, `file`, `line`, `column`, `target` — **no** live `Exception` or frame references, keeping `deepcopy`/serialization safe for future `ASTCache`).
+  - Migrate `ASGResolver.warnings` (`src/asciidoctrine/resolver.py`) from untyped `list[dict[str, Any]]` to `list[AsciiDocDiagnostic]`, remove the unused `import warnings` in `src/asciidoctrine/auditor.py`, keep `parse_to_asg()`'s signature minimal (no out-list parameter), and leave legacy `--` open-block `DeprecationWarning` single-channel via `warnings.warn()`.
+  - Unit tests, `.\bin\dev.ps1 verify`, `sphinx -W`, independent reviewer subagent & commit.
+
+- [ ] **Task 8.3 (`asciidoctrine` — Implicit Table Header Row Promotion):**
+  - Update `BlockTransformer.table` (`src/asciidoctrine/transformers/block_transformer.py`) to follow the AsciiDoc implicit header rule: when the first row begins on the line immediately after the opening `|===` delimiter and is followed by a blank line (and neither `%noheader` nor `options="noheader"` is set), promote `"header"` into the table's options so `partition_table_rows()` (`src/asciidoctrine/asg_helpers.py`) emits `<thead><tr><th>` across both `asciidoctype`/`golem` and `sphinx-asciidoctrine` without altering the ASG 1.0 schema.
+  - Unit + TCK-style regression tests, `.\bin\dev.ps1 verify`, upstream Node.js TCK (13/13), independent reviewer subagent & commit.
+
+#### Tier 2 — Downstream Public APIs, Renderer Entry Point & Hook Alignment (Before Dependent Releases)
+
+- [ ] **Task 8.4 (`asciidoctype` — Entry-Boundary `Node | dict[str, Any]` Normalization):**
+  - Update `AsciiDoctypeRenderer.render()` and `asciidoctype.render()` (`src/asciidoctype/renderer.py` — which already depends on `asciidoctrine` at runtime) to normalize `if isinstance(node, Node): node = node.to_dict()` strictly at the top-level entry boundary while keeping all internal Chameleon templates and `ViewProvider` contracts purely `dict`-based.
+  - Unit tests, `.\bin\verify.ps1`, independent reviewer subagent & commit.
+
+- [ ] **Task 8.5 (`asciidocstring` & `asciidoctest` — Pre-Release Public API & Naming Cleanup):**
+  - **`asciidocstring`**: Keep idiomatic Python `warnings.warn()` (for `pytest -W error` / Sphinx / Griffe compatibility), make `AsciiDocSyntaxWarning` subclass `AsciiDocStringWarning` so callers have one base warning category, and rename `asciidocstring.parse(..., safe_mode=...)` (`src/asciidocstring/document.py`) to `strict: bool` (resolving the semantic collision where `asciidocstring` used `safe_mode` to mean permissive syntax fallback).
+  - **`asciidoctest`**: Export `__version__` in `src/asciidoctest/__init__.py` and remove the duplicate pre-1.0 alias `test_docstrings = extract_and_run_docstring_tests` (updating any internal/sibling callers to `extract_and_run_docstring_tests`).
+  - Unit tests and `.\bin\verify.ps1` in both repos, independent reviewer subagent & commits.
+
+- [ ] **Task 8.6 (`golem` & `sphinx-asciidoctrine` — Adopt Upstream Helpers, Align `GolemSpecs` & Wire Template Linting):**
+  - Adopt typed `AsciiDocDiagnostic` in `golem/src/golem/diagnostics.py` (`Diagnostic.from_resolver_warning`, deleting defensive dict-probing) and `resolve_to_ast(..., catalog=..., current_file_id=...)` in `golem` (`renderer.py` passing `Node` directly to `asciidoctype.render`) and `sphinx-asciidoctrine`.
+  - Declare `cache: BuildCache | None = None` explicitly on `GolemSpecs.on_asg_created` (`golem/src/golem/plugins/__init__.py`) so the `@hookspec` matches what `engine.py` passes, **while preserving `_invoke_doc_hook`** so lightweight plugins can still omit unused hook parameters per Pluggy convention.
+  - Wire `asciidoctype.audit_search_paths()` into `golem` (`BuildEngine.build_site()` and `BuildEngine.check()`) so ZPT syntax flaws and unsafe `tal:content="structure ..."` expressions in workspace `templates/` or `themes/` emit structured `Diagnostic(code="template-security" | "template-syntax")` entries.
+  - Unit tests, `.\bin\verify.ps1`, `golem doctest`, `golem check --strict`, `golem build --strict`, and `sphinx -W` in `sphinx-asciidoctrine`, independent reviewer subagent & commits.
+
+#### Tier 3 — Packaging Parity & Gate X Final Release-Train Conformance (-> PAUSE #8)
+
+- [ ] **Task 8.7 (All 7 Repos — `pyproject.toml`, Version Single-Sourcing, `mypy` & Coverage Gate Alignment):**
+  - Standardize `requires-python = ">=3.11"` across **all 7 repos** (lowering `golem` from `>=3.12` to `>=3.11` if no 3.12-only features are required), align static `version` + `__version__` single-sourcing (fixing missing static `version` in `asciidocstring/pyproject.toml`), set `coverage` `fail_under` thresholds (`90`–`95%` across all 7 repos, fixing `asciidocstring`'s `fail_under = 100`), and enable strict `mypy` in `asciimath2mathml/pyproject.toml`.
+  - Verify `.\bin\dev.ps1 verify` (`asciidoctrine`) and `.\bin\verify.ps1` (all 6 siblings) exit `0` with zero `w/crlf` files.
+
+- [ ] **Task 8.8 — Gate X Execution (7-Repo Conformance & Benchmark Sanity Check -> PAUSE #8):**
+  - Re-run the full 7-repo conformance sweep (LF audit, `coverage run -m pytest -n0`, 244 `asciidoctrine` doctests + `golem doctest`, upstream Node.js TCK 13/13, strict `mypy` + `ruff`, `sphinx -W`, `golem build --clean` + `golem check --strict`, and `bin/bench.py --tier quick` + `bench_golem.py` sanity check) and pause for Owner approval to merge and cut releases.
+
+---
+
+## Ecosystem Hook Architecture & Plugin Proposals
+
+### A. Post-Remediation `GolemSpecs` Hook Inventory (`golem/src/golem/plugins/__init__.py`)
 
 | Hook (`GolemSpecs`) | Plan Task / Status | Built-In Callers | Architectural Role |
 | :--- | :--- | :--- | :--- |
@@ -409,14 +460,14 @@
 | `on_post_render(html_content, doc_path, out_path, config)` | **Re-parameterized in Task 4.5** | — | Path-aware whole-HTML byte/string pass (minification, relative asset rewriting, SRI/CSP hashing). |
 | `on_build_finish(config, result)` | Retained | — | Post-build incremental (`result.compiled_files`) or whole-site (`result.output_dir`) artifact generation. |
 
-##### B. Sibling Repository Extension Seams Delivered in Phases 4–5
+### B. Sibling Repository Extension Seams Delivered in Phases 4–5
 
 - **`asciidoctrine` (`Task 4.1`):** `MacroHandler` protocol & `ASGResolver(..., macro_handlers=...)` + `ExtensionBlock(kind=...)` for host-neutral block/inline macros and custom container nodes.
 - **`asciidoctype` (`Task 4.4`):** `ViewProvider` protocol (`AsciiDoctypeRenderer(..., view_providers=...)`), `plugin_search_paths` layering, and `@trusted_markup` template security contract.
 - **`asciidoctest` (`Task 4.3`):** `LanguageRunner` registry (`language_runners` / `register_language_runner()`) and `context_factory` execution-namespace fixture manager.
 - **`sphinx-asciidoctrine` (`Task 5.1`):** `asciidoc-ast-parsed` and `asciidoc-asg-resolved` Sphinx events plus `asciidoc_macro_handlers` `conf.py` integration.
 
-##### C. Concrete Plugin & Extension Proposals Across All Original and Added Hooks
+### C. Concrete Plugin & Extension Proposals Across All Original and Added Hooks
 
 1. **`golem-search` — Incremental Client-Side Search Indexer (Pagefind / MiniSearch):**
    - *Hooks used:* `golem_static_dirs` (ships overridable search modal `.js`/`.css`), `on_template_context` (enables header search trigger), `on_build_finish` (incrementally updates index shards in `result.output_dir / "_search"` from `result.compiled_files`), `golem_add_subcommands` (`golem search-query` CLI smoke tester).
@@ -449,7 +500,7 @@
 
 ## Out of Scope (Next Wave After This Branch)
 
-- Deferred `ASTCache` / `MemoryASTCache` + `FileProvider.fingerprint` (Issue #140 Option A) and `LodumASTCache(ASTCache)` persistent sharded on-disk cache subclass (Option B), plus `preprocessor.py` P2 refactor.
+- Deferred `ASTCache` / `MemoryASTCache` (with preset factories `.for_snippets()`, `.for_batch_build()`, `.for_watch_mode()` and non-abstract `FileProvider.fingerprint`) and `LodumASTCache(ASTCache)` persistent sharded on-disk cache subclass (Issue #140 Option A & B), plus `preprocessor.py` P2 refactor.
 - ASG 1.0 schema conformance follow-up PR (`#146` block `id` + `metadata`, `#147` `Verse` as `leafBlock`, `#148` `attribution`/`citetitle`/`style` in `metadata.attributes`).
 - Coordinated alpha/beta releases across all 7 packages, Golem UI refresh, deferred AsciiDoc features + TCK expansion, coordinated branding, migrating `asciidoctrine`/`asciidocstring`/`asciidoctest`/`asciidoctype` docs to Golem (`sphinx-asciidoctrine` remaining self-hosted on Sphinx), and onboarding additional projects to Golem.
 

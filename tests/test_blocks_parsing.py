@@ -1215,6 +1215,46 @@ def test_table_inside_passthrough_block_remains_literal():
     assert "ASCIIDOCTRINE_OUTER" not in doc.blocks[0].inlines[0].value
 
 
+def test_two_tables_separated_by_sections_not_merged():
+    from asciidoctrine.nodes import Section, Table
+
+    content = """|===
+| A | B
+| 1 | 2
+|===
+
+== Middle Section
+
+Some prose without pipes.
+
+|===
+| C | D
+| 3 | 4
+|===
+"""
+    doc = parse_to_ast(content)
+    assert len(doc.blocks) == 2
+    assert isinstance(doc.blocks[0], Table)
+    assert len(doc.blocks[0].rows) == 2
+    assert isinstance(doc.blocks[1], Section)
+    assert any(isinstance(b, Table) for b in doc.blocks[1].blocks)
+
+
+def test_table_cell_unescapes_escaped_pipe():
+    from asciidoctrine.nodes import Table
+
+    content = """|===
+| Type | Desc
+| `str \\| None` | Optional string
+|===
+"""
+    doc = parse_to_ast(content)
+    assert isinstance(doc.blocks[0], Table)
+    cell = doc.blocks[0].rows[1].cells[0]
+    code_node = cell.blocks[0].inlines[0]
+    assert code_node.inlines[0].value == "str | None"
+
+
 def test_ordered_list_with_leading_dots_not_eaten_as_titles():
     text = ". Item 1\n. Item 2\n. Item 3\n. Item 4\n"
     ast = parse_to_ast(text)

@@ -1049,7 +1049,7 @@ class BlockTransformer(BaseTransformer):
         content_str = content_token.value if content_token else ""
         if content_str.startswith("|"):
             content_str = content_str[1:]
-        content_str = content_str.strip()
+        content_str = content_str.strip().replace(r"\|", "|")
 
         blocks: list[Any] = []
         if content_str:

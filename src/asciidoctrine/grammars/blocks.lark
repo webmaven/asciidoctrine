@@ -184,4 +184,4 @@ OUTER_PASSTHROUGH_CONTENT.50: /(.+?)(?=\n--ASCIIDOCTRINE_OUTER_PASSTHROUGH_END_[
 OUTER_COMMENT_START.50: /--ASCIIDOCTRINE_OUTER_COMMENT_START_[0-9]+--/
 OUTER_COMMENT_END.50: /--ASCIIDOCTRINE_OUTER_COMMENT_END_[0-9]+--/
 OUTER_COMMENT_CONTENT.50: /(.+?)(?=\n--ASCIIDOCTRINE_OUTER_COMMENT_END_[0-9]+--)/s
-TABLE_CELL.20: /\|(.*?)(?=(?:(?<!\\)(?:[0-9.+\*]*[<>^.]*[adehlms]?)\|(?!===))|\|===)/s
+TABLE_CELL.20: /\|(?!===)(.*?)(?=(?:(?<!\\)(?:[0-9.+\*]*[<>^.]*[adehlms]?)\|(?!===))|\|===)/s

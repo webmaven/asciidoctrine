@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "asciidoctrine"
-version = "0.2.0a8"
+version = "0.3.0a1"
 authors = [
   { name = "Michael R. Bernstein", email = "zopemaven@gmail.com" },
 ]

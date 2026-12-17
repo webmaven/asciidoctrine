@@ -50,7 +50,7 @@ from .resolver import (
 from .serializer import serialize_to_asciidoc
 from .workspace import WorkspaceBuilder, WorkspaceCatalog
 
-__version__ = "0.2.0a8"
+__version__ = "0.3.0a1"
 
 
 __all__ = [
