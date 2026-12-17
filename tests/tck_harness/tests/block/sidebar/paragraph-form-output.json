@@ -1,0 +1,67 @@
+{
+  "name": "document",
+  "type": "block",
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 2,
+      "col": 25
+    }
+  ],
+  "blocks": [
+    {
+      "name": "sidebar",
+      "type": "block",
+      "location": [
+        {
+          "line": 1,
+          "col": 1
+        },
+        {
+          "line": 2,
+          "col": 25
+        }
+      ],
+      "form": "paragraph",
+      "blocks": [
+        {
+          "name": "paragraph",
+          "type": "block",
+          "location": [
+            {
+              "line": 2,
+              "col": 1
+            },
+            {
+              "line": 2,
+              "col": 25
+            }
+          ],
+          "inlines": [
+            {
+              "name": "text",
+              "type": "string",
+              "location": [
+                {
+                  "line": 2,
+                  "col": 1
+                },
+                {
+                  "line": 2,
+                  "col": 25
+                }
+              ],
+              "value": "A paragraph-form sidebar."
+            }
+          ]
+        }
+      ],
+      "attributes": {
+        "style": "sidebar"
+      }
+    }
+  ]
+}

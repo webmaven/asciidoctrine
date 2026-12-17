@@ -39,7 +39,7 @@ AsciiDoctrine implements a two-pass resolution pipeline. First, parse the raw so
 
 [source,python]
 ----
-from asciidoctrine import parse_to_ast
+from asciidoctrine import parse_to_asg, parse_to_ast
 from asciidoctrine.resolver import ASGResolver
 
 source = """
@@ -51,8 +51,11 @@ This is a *bold* word and a [.highlight]#key concept# in a paragraph.
 ast = parse_to_ast(source)
 
 # 2. Resolve to semantic ASG (resolves attributes, includes, and filters comments)
-resolver = ASGResolver(ast)
+resolver = ASGResolver()
 asg = resolver.resolve(ast)
+
+# Or parse and resolve in one call:
+asg = parse_to_asg(source)
 
 # Iterate through sections in the ASG blocks list
 for block in asg.get("blocks", []):

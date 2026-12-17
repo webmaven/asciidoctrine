@@ -126,7 +126,7 @@ def test_advanced_table_cells_functional(selenium):
     merged_cell = row2["cells"][0]
     assert merged_cell["colspan"] == 2
     assert merged_cell.get("rowspan", 1) == 1
-    assert merged_cell["align"] == "center"
+    assert merged_cell["halign"] == "center"
     assert merged_cell["style"] == "s"
 
 

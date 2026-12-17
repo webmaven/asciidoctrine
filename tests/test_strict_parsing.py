@@ -219,6 +219,7 @@ def test_syntax_error_formatted_diagnostic():
         context="bad inline *bold\n    ^",
         filepath="<root>",
     )
+    assert err_root.filepath is None
     formatted_root = str(err_root)
     assert "Syntax error at line 2, column 5." in formatted_root
     assert "bad inline *bold\n    ^" in formatted_root

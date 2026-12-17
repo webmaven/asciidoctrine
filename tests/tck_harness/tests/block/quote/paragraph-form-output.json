@@ -1,0 +1,68 @@
+{
+  "name": "document",
+  "type": "block",
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 2,
+      "col": 13
+    }
+  ],
+  "blocks": [
+    {
+      "name": "quote",
+      "type": "block",
+      "location": [
+        {
+          "line": 1,
+          "col": 1
+        },
+        {
+          "line": 2,
+          "col": 13
+        }
+      ],
+      "form": "paragraph",
+      "attribution": "Jane Doe",
+      "blocks": [
+        {
+          "name": "paragraph",
+          "type": "block",
+          "location": [
+            {
+              "line": 2,
+              "col": 1
+            },
+            {
+              "line": 2,
+              "col": 13
+            }
+          ],
+          "inlines": [
+            {
+              "name": "text",
+              "type": "string",
+              "location": [
+                {
+                  "line": 2,
+                  "col": 1
+                },
+                {
+                  "line": 2,
+                  "col": 13
+                }
+              ],
+              "value": "Words matter."
+            }
+          ]
+        }
+      ],
+      "attributes": {
+        "style": "quote"
+      }
+    }
+  ]
+}

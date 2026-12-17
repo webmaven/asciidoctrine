@@ -1,4 +1,8 @@
+import pytest
+
 import asciidoctrine
+
+pytestmark = pytest.mark.unit
 
 
 def test_top_level_exports_include_parse_inlines():
@@ -25,6 +29,18 @@ def test_parse_inlines_top_level_execution():
     assert any(getattr(n, "variant", None) == "strong" for n in nodes)
 
 
+def test_parse_to_asg_matches_manual_resolve():
+    """Verify parse_to_asg matches parse_to_ast + ASGResolver().resolve."""
+    from asciidoctrine.resolver import ASGResolver
+
+    source = "= Title\n:k: val\n\n{k} *bold*.\n"
+    expected = ASGResolver().resolve(
+        asciidoctrine.parse_to_ast(source), include_locations=False
+    )
+    actual = asciidoctrine.parse_to_asg(source, include_locations=False)
+    assert actual == expected
+
+
 def test_document_loader_accepts_fileprovider():
     """Verify Document.loader can accept a FileProvider."""
     from asciidoctrine.loader import MemoryLoader
@@ -36,3 +52,20 @@ def test_document_loader_accepts_fileprovider():
     assert doc.loader is loader
     doc.loader = None
     assert doc.loader is None
+
+
+def test_nodes_all_exports_every_concrete_node_class():
+    """Verify asciidoctrine.nodes.__all__ explicitly exports every Node subclass."""
+    import inspect
+
+    import asciidoctrine.nodes as nodes_mod
+
+    assert hasattr(nodes_mod, "__all__")
+    exported = set(nodes_mod.__all__)
+    defined_classes = {
+        name
+        for name, obj in inspect.getmembers(nodes_mod, inspect.isclass)
+        if obj.__module__ == "asciidoctrine.nodes"
+    }
+    missing = defined_classes - exported
+    assert not missing, f"Missing from asciidoctrine.nodes.__all__: {sorted(missing)}"

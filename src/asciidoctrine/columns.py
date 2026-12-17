@@ -155,6 +155,9 @@ def parse_cols(
         if not (col["raw_width"] and col["raw_width"].endswith("%"))
     )
 
+    if has_numeric_ratio and ratio_sum <= 0:
+        return []
+
     result: list[dict[str, Any]] = []
     for i, col in enumerate(raw_cols):
         rw = col["raw_width"]

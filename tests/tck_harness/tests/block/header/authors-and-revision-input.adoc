@@ -1,0 +1,5 @@
+= Document Title
+Alice Smith <alice@example.com>; Bob Jones
+v1.0, 2024-01-15: Initial release
+
+Body.

@@ -68,7 +68,7 @@ A key design choice in AsciiDoctrine is the strict architectural boundary betwee
 
 === 2. Abstract Semantic Graph (ASG)
 * *Goal*: Represent the resolved, semantic meaning of the document, aligned with the official AsciiDoc ASG JSON schema.
-* *Nodes*: Produced by `ASGResolver.resolve(ast)`.
+* *Nodes*: Produced by `ASGResolver.resolve(ast)` or `parse_to_asg(source)`.
 * *State*: Standalone `attribute_entry` and `comment` nodes are consumed and filtered out of block lists. Their values are resolved and compiled into a unified `attributes` dictionary at the root of the Document.
 * *Resolution*: All inline text containing `{name}` attribute references is dynamically substituted with their resolved semantic string values.
 

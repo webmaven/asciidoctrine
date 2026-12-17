@@ -162,7 +162,7 @@ class TestBlocks(unittest.TestCase):
         self.assertEqual(node.id, "my-id")
         self.assertEqual(node.language, "python")
         self.assertEqual(node.style, "source")
-        self.assertEqual(node.listing_title, "My Title")
+        self.assertEqual(node.title_text, "My Title")
         self.assertEqual(node.attributes.get("doctest"), "True")
 
         # 2. Block-level title line style
@@ -171,7 +171,7 @@ class TestBlocks(unittest.TestCase):
         )
         ast_with_title_line = parse_to_ast(source_with_title_line)
         node_with_title_line = ast_with_title_line.blocks[0]
-        self.assertEqual(node_with_title_line.listing_title, "Line Title")
+        self.assertEqual(node_with_title_line.title_text, "Line Title")
 
         # 3. Mutability of properties
         node.id = "new-id"
@@ -480,8 +480,8 @@ class TestBlocks(unittest.TestCase):
         merged_cell = row2["cells"][0]
         self.assertEqual(merged_cell["colspan"], 2)
         self.assertEqual(merged_cell.get("rowspan", 1), 1)
-        self.assertEqual(merged_cell["align"], "center")
-        self.assertEqual(merged_cell["align"], "center")
+        self.assertEqual(merged_cell["halign"], "center")
+        self.assertEqual(merged_cell["halign"], "center")
         self.assertEqual(merged_cell["style"], "s")
 
     def test_block_positional_attributes(self):
@@ -873,7 +873,7 @@ It should be parsed.
         # 2. ASG resolution (comments should be filtered out)
         from asciidoctrine.resolver import ASGResolver
 
-        resolved_ast = ASGResolver(doc).resolve(doc)
+        resolved_ast = ASGResolver().resolve(doc)
         self.assertEqual(len(resolved_ast["blocks"]), 0)
 
     def test_collapsible_block(self) -> None:
@@ -970,7 +970,7 @@ Second paragraph.
         # ASG Resolver preserves page break
         from asciidoctrine.resolver import ASGResolver
 
-        resolved = ASGResolver(doc).resolve(doc)
+        resolved = ASGResolver().resolve(doc)
         self.assertEqual(len(resolved["blocks"]), 3)
         self.assertEqual(resolved["blocks"][1]["name"], "page_break")
 
@@ -991,7 +991,7 @@ Second paragraph.
         self.assertEqual(quote_node["attribution"], "Antoine de Saint-Exupéry")
         self.assertEqual(quote_node["citetitle"], "Airman's Odyssey")
 
-        asg = ASGResolver(doc).resolve(doc)
+        asg = ASGResolver().resolve(doc)
         asg_quote = asg["blocks"][0]
         self.assertEqual(asg_quote["name"], "quote")
         self.assertEqual(asg_quote["attribution"], "Antoine de Saint-Exupéry")
@@ -1005,7 +1005,7 @@ Second paragraph.
             "____\n"
         )
         doc_named = parse_to_ast(source_quote_named)
-        asg_named = ASGResolver(doc_named).resolve(doc_named)
+        asg_named = ASGResolver().resolve(doc_named)
         quote_named = asg_named["blocks"][0]
         self.assertEqual(quote_named["name"], "quote")
         self.assertEqual(quote_named["attribution"], "Albert Einstein")
@@ -1020,7 +1020,7 @@ Second paragraph.
             "____\n"
         )
         doc_verse = parse_to_ast(source_verse_pos)
-        asg_verse = ASGResolver(doc_verse).resolve(doc_verse)
+        asg_verse = ASGResolver().resolve(doc_verse)
         verse_node = asg_verse["blocks"][0]
         self.assertEqual(verse_node["name"], "verse")
         self.assertEqual(verse_node["attribution"], "Carl Sandburg")
@@ -1032,7 +1032,7 @@ Second paragraph.
             "Don't Panic.\n"
         )
         doc_pq = parse_to_ast(source_para_quote)
-        asg_pq = ASGResolver(doc_pq).resolve(doc_pq)
+        asg_pq = ASGResolver().resolve(doc_pq)
         pq_node = asg_pq["blocks"][0]
         self.assertEqual(pq_node["name"], "quote")
         self.assertEqual(pq_node["attribution"], "Douglas Adams")
@@ -1213,6 +1213,46 @@ def test_table_inside_passthrough_block_remains_literal():
     assert isinstance(doc.blocks[0], Passthrough)
     assert "|===" in doc.blocks[0].inlines[0].value
     assert "ASCIIDOCTRINE_OUTER" not in doc.blocks[0].inlines[0].value
+
+
+def test_two_tables_separated_by_sections_not_merged():
+    from asciidoctrine.nodes import Section, Table
+
+    content = """|===
+| A | B
+| 1 | 2
+|===
+
+== Middle Section
+
+Some prose without pipes.
+
+|===
+| C | D
+| 3 | 4
+|===
+"""
+    doc = parse_to_ast(content)
+    assert len(doc.blocks) == 2
+    assert isinstance(doc.blocks[0], Table)
+    assert len(doc.blocks[0].rows) == 2
+    assert isinstance(doc.blocks[1], Section)
+    assert any(isinstance(b, Table) for b in doc.blocks[1].blocks)
+
+
+def test_table_cell_unescapes_escaped_pipe():
+    from asciidoctrine.nodes import Table
+
+    content = """|===
+| Type | Desc
+| `str \\| None` | Optional string
+|===
+"""
+    doc = parse_to_ast(content)
+    assert isinstance(doc.blocks[0], Table)
+    cell = doc.blocks[0].rows[1].cells[0]
+    code_node = cell.blocks[0].inlines[0]
+    assert code_node.inlines[0].value == "str | None"
 
 
 def test_ordered_list_with_leading_dots_not_eaten_as_titles():
@@ -1406,7 +1446,7 @@ def test_image_block_macro_parsing_and_asg():
     assert d["attributes"]["height"] == "300"
 
     # Resolver round-trip check
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "image"
@@ -1441,7 +1481,7 @@ def test_audio_block_macro_parsing_and_asg():
     assert d["attributes"] == {"autoplay": "true", "title": "Episode 1"}
 
     # Resolver round-trip check
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "audio"
@@ -1476,7 +1516,7 @@ def test_video_block_macro_parsing_and_asg():
     assert d["attributes"] == {"width": "640", "height": "360", "controls": "true"}
 
     # Resolver round-trip check
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "video"
@@ -1515,7 +1555,7 @@ def test_toc_block_macro_parsing_and_asg():
     assert d["attributes"] == {"levels": "3", "title": "Table of Contents"}
 
     # Resolver round-trip check
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "toc"
@@ -1626,7 +1666,7 @@ def test_macro_target_attribute_substitution():
     assert video_node.target == "{videodir}/movie.mp4"
 
     # Resolve via ASGResolver
-    resolver = ASGResolver(doc)
+    resolver = ASGResolver()
     asg = resolver.resolve(doc)
 
     resolved_macros = [
@@ -1858,7 +1898,7 @@ def test_absolute_level_validation_strict_mode():
     """Verify out-of-range values raise AsciiDocSyntaxError in strict mode."""
     import pytest
 
-    from asciidoctrine.lark_parser import AsciiDocSyntaxError
+    from asciidoctrine.errors import AsciiDocSyntaxError
     from asciidoctrine.nodes import DiscreteHeading, Section
 
     # Parser in strict mode (strict=True)
@@ -1992,3 +2032,189 @@ def test_resolver_preserves_absolute_level():
     resolved_doc = resolve_to_ast(doc)
     assert resolved_doc.blocks[0].absolute_level == 3
     assert resolved_doc.blocks[1].absolute_level == 5
+
+
+def test_sidebar_style_promotion_on_example_open_and_paragraph():
+    """Verify [sidebar] promotes Example (====), Open (~~~~/--), and Paragraph to Sidebar."""
+    import warnings
+
+    ex_doc = parse_to_ast("[sidebar]\n====\nSidebar on example\n====\n")
+    assert ex_doc.blocks[0].name == "sidebar"
+    assert ex_doc.blocks[0].delimiter == "===="
+    assert ex_doc.blocks[0].form == "delimited"
+
+    open_doc = parse_to_ast("[sidebar]\n~~~~\nSidebar on open\n~~~~\n")
+    assert open_doc.blocks[0].name == "sidebar"
+    assert open_doc.blocks[0].delimiter == "~~~~"
+    assert open_doc.blocks[0].form == "delimited"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        legacy_doc = parse_to_ast("[sidebar]\n--\nSidebar on legacy open\n--\n")
+    assert legacy_doc.blocks[0].name == "sidebar"
+    assert legacy_doc.blocks[0].delimiter == "--"
+    assert legacy_doc.blocks[0].form == "delimited"
+
+    para_doc = parse_to_ast(".Para Sidebar\n[sidebar]\nSidebar on paragraph\n")
+    assert para_doc.blocks[0].name == "sidebar"
+    assert para_doc.blocks[0].form == "paragraph"
+    assert para_doc.blocks[0].delimiter is None
+    assert para_doc.blocks[0].title is not None
+    assert para_doc.blocks[0].blocks[0].name == "paragraph"
+    assert para_doc.blocks[0].blocks[0].title is None
+
+
+def test_issue_141_multiline_paragraph_after_listing():
+    """Issue #141: A multi-line paragraph following a Listing block must not split."""
+    src = "----\ncode\n----\n\nLine 1\nLine 2\n"
+    doc = parse_to_ast(src)
+    assert len(doc.blocks) == 2
+    assert doc.blocks[0].name == "listing"
+    assert doc.blocks[1].name == "paragraph"
+    assert doc.blocks[1].inlines[0].value == "Line 1\nLine 2"
+
+
+def test_indented_literal_multiline_relative_indent_tabs_and_verbatim():
+    """Verify multi-line indented_literal, relative indent stripping, tabs, verbatim text, and Text.location."""
+    doc2 = parse_to_ast("  line 1\n  line 2\n")
+    assert len(doc2.blocks) == 1
+    assert doc2.blocks[0].name == "literal"
+    assert doc2.blocks[0].form == "indented"
+    assert doc2.blocks[0].inlines[0].value == "line 1\nline 2"
+
+    doc_rel = parse_to_ast("    line 1\n      line 2\n")
+    assert len(doc_rel.blocks) == 1
+    assert doc_rel.blocks[0].name == "literal"
+    assert doc_rel.blocks[0].inlines[0].value == "line 1\n  line 2"
+    assert doc_rel.blocks[0].inlines[0].location == [
+        {"line": 1, "col": 5},
+        {"line": 2, "col": 12},
+    ]
+
+    doc_tab = parse_to_ast("\tline 1\n\t  line 2\n")
+    assert len(doc_tab.blocks) == 1
+    assert doc_tab.blocks[0].name == "literal"
+    assert doc_tab.blocks[0].inlines[0].value == "line 1\n  line 2"
+    assert doc_tab.blocks[0].inlines[0].location == [
+        {"line": 1, "col": 2},
+        {"line": 2, "col": 9},
+    ]
+
+    doc_verb = parse_to_ast("  *bold* and _italic_\n")
+    assert len(doc_verb.blocks) == 1
+    assert doc_verb.blocks[0].name == "literal"
+    assert len(doc_verb.blocks[0].inlines) == 1
+    assert doc_verb.blocks[0].inlines[0].name == "text"
+    assert doc_verb.blocks[0].inlines[0].value == "*bold* and _italic_"
+
+
+def test_indented_then_normal_split_and_whitespace_blank_lines():
+    """Indented literal followed by unindented line splits; whitespace-only lines act as blank lines."""
+    doc_split = parse_to_ast("  indented\nNormal\n")
+    assert [b.name for b in doc_split.blocks] == ["literal", "paragraph"]
+    assert doc_split.blocks[0].inlines[0].value == "indented"
+    assert doc_split.blocks[1].inlines[0].value == "Normal"
+
+    doc_ws = parse_to_ast("Para 1\n   \nPara 2\n")
+    assert [b.name for b in doc_ws.blocks] == ["paragraph", "paragraph"]
+    assert doc_ws.blocks[0].inlines[0].value == "Para 1"
+    assert doc_ws.blocks[1].inlines[0].value == "Para 2"
+
+    doc_ws_lit = parse_to_ast("  lit 1\n   \n  lit 2\n")
+    assert [b.name for b in doc_ws_lit.blocks] == ["literal", "literal"]
+
+
+def test_quote_paragraph_form_and_metadata():
+    """Paragraph-form [quote] emits form='paragraph', delimiter=None, and preserves metadata (#143)."""
+    doc = parse_to_ast(
+        ".Famous Saying\n[#q1]\n[quote, Jane Doe, On Writing]\nWords matter.\n"
+    )
+    assert len(doc.blocks) == 1
+    q = doc.blocks[0]
+    assert q.name == "quote"
+    assert q.form == "paragraph"
+    assert q.delimiter is None
+    assert q.attribution == "Jane Doe"
+    assert q.citetitle == "On Writing"
+    assert q.attributes.get("style") == "quote"
+    assert q.attributes.get("id") == "q1"
+    assert q.title is not None
+    assert q.blocks[0].title is None
+    assert q.blocks[0].attributes == {}
+
+
+def test_combined_style_id_role_shorthand_issue_176():
+    """Combined <style>#<id>.<role> shorthand parses style, id, and roles (#176)."""
+    doc_adm = parse_to_ast("[NOTE.versionadded]\n====\nAdded in 1.0.\n====\n")
+    adm = doc_adm.blocks[0]
+    assert adm.name == "admonition"
+    assert adm.variant == "note"
+    assert adm.has_role("versionadded")
+
+    doc_src = parse_to_ast("[source.test.fast,python]\n----\nprint(1)\n----\n")
+    lst = doc_src.blocks[0]
+    assert lst.name == "listing"
+    assert lst.style == "source"
+    assert lst.language == "python"
+    assert lst.roles == ("test", "fast")
+
+    doc_sb = parse_to_ast("[sidebar#summary.highlight]\n****\nKey points.\n****\n")
+    sb = doc_sb.blocks[0]
+    assert sb.name == "sidebar"
+    assert sb.attributes.get("id") == "summary"
+    assert sb.has_role("highlight")
+
+    doc_img = parse_to_ast("image::sunset.jpg[sunset.jpg]\n")
+    img = doc_img.blocks[0]
+    assert img.name == "image"
+    assert img.attributes.get("alt") == "sunset.jpg"
+    assert not img.roles
+
+
+def test_node_markers_and_has_marker_issue_175():
+    """Node.markers and has_marker unify role, style, positional, options, and bool flags (#175)."""
+    doc = parse_to_ast(
+        "[source,python,test]\n----\nassert True\n----\n\n[Parameters]\nitem:: desc\n"
+    )
+    lst = doc.blocks[0]
+    assert lst.has_marker("test")
+    assert lst.has_marker("TEST")
+    assert lst.has_marker("source")
+    assert lst.has_marker("python")
+    assert lst.has_role("test", include_positional=True)
+    assert not lst.has_role("test")
+    assert "test" in lst.markers
+
+    dl = doc.blocks[1]
+    assert dl.has_marker("parameters")
+    assert dl.has_marker("Parameters", case_sensitive=True)
+    assert not dl.has_marker("parameters", case_sensitive=True)
+
+
+def test_multiline_attribute_entry_continuations_issue_174():
+    """Multiline attribute entries support soft wrap (' \\') and hard wrap ('+ \\') (#174)."""
+    src_soft = (
+        ":description: This is a long \\\n"
+        "    attribute value \\\n"
+        "  across lines.\n\n"
+        "Body paragraph.\n"
+    )
+    doc_soft = parse_to_ast(src_soft)
+    assert len(doc_soft.blocks) == 2
+    assert doc_soft.blocks[0].name == "attribute_entry"
+    assert doc_soft.blocks[0].value == "This is a long attribute value across lines."
+    assert doc_soft.blocks[1].name == "paragraph"
+
+    src_hard = ":poem: Line one + \\\n  Line two\n"
+    doc_hard = parse_to_ast(src_hard)
+    assert len(doc_hard.blocks) == 1
+    assert doc_hard.blocks[0].name == "attribute_entry"
+    assert doc_hard.blocks[0].value == "Line one\nLine two"
+
+    doc_lead_hard = parse_to_ast(":poem: + \\\nLine 2\n")
+    assert doc_lead_hard.blocks[0].value == "Line 2"
+    assert doc_lead_hard.attributes["poem"][0].value == "\n"
+
+    doc_trailing = parse_to_ast(":attr: foo \\\n\nBody\n")
+    assert doc_trailing.blocks[0].value == "foo"
+    assert [n.value for n in doc_trailing.attributes["attr"]] == ["foo"]

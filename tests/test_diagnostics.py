@@ -4,16 +4,21 @@ from unittest.mock import MagicMock
 import pytest
 from lark.exceptions import UnexpectedInput, UnexpectedToken
 
-from asciidoctrine.lark_parser import (
+from asciidoctrine.errors import (
     _TERMINAL_NAMES,
     AsciiDocSyntaxError,
     _format_expected_terminals,
+)
+from asciidoctrine.lark_parser import (
     parse_inlines,
     parse_to_ast,
 )
 from asciidoctrine.loader import MemoryLoader
 from asciidoctrine.nodes import Document, Paragraph, Ref
-from asciidoctrine.resolver import ASGResolver, WorkspaceBuilder, WorkspaceCatalog
+from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.workspace import WorkspaceBuilder, WorkspaceCatalog
+
+pytestmark = pytest.mark.unit
 
 
 def test_terminal_names_mapping() -> None:
@@ -113,7 +118,7 @@ def test_unresolved_cross_reference_graceful_handling() -> None:
     doc2 = Document()
     doc2.blocks.append(Paragraph(inlines=[xref1, xref2]))
 
-    resolver = ASGResolver(doc2, catalog=catalog, current_file_id="main.adoc")
+    resolver = ASGResolver(catalog=catalog, current_file_id="main.adoc")
     # Must not raise KeyError!
     asg = resolver.resolve(doc2)
 

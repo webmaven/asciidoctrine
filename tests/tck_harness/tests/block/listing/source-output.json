@@ -1,0 +1,54 @@
+{
+  "name": "document",
+  "type": "block",
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 4,
+      "col": 4
+    }
+  ],
+  "blocks": [
+    {
+      "name": "listing",
+      "type": "block",
+      "location": [
+        {
+          "line": 1,
+          "col": 1
+        },
+        {
+          "line": 4,
+          "col": 4
+        }
+      ],
+      "form": "delimited",
+      "delimiter": "----",
+      "style": "source",
+      "inlines": [
+        {
+          "name": "text",
+          "type": "string",
+          "location": [
+            {
+              "line": 3,
+              "col": 1
+            },
+            {
+              "line": 3,
+              "col": 14
+            }
+          ],
+          "value": "print(\"hello\")"
+        }
+      ],
+      "attributes": {
+        "style": "source",
+        "language": "python"
+      }
+    }
+  ]
+}
