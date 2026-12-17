@@ -1,5 +1,6 @@
 = Changelog
 :toc:
+
 == link:https://pypi.org/project/asciidoctrine/0.3.0a1/[0.3.0a1] - 2026-12-17
 
 === Highlights & Performance
