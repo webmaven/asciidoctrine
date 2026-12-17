@@ -1,6 +1,6 @@
 = Changelog
 :toc:
-== 0.3.0a1 - 2026-12-17
+== link:https://pypi.org/project/asciidoctrine/0.3.0a1/[0.3.0a1] - 2026-12-17
 
 === Highlights & Performance
 * **Two-Pass Parsing & Earley Optimizer (`earley_optimizer.py`):** Replaced single-pass full-grammar parsing with a block-only Pass-1 grammar, deferred Pass-2 inline parsing with trigger-free prefix/suffix trimming, plain-prose and single-paragraph table-cell fast paths, static `FIRST₁` lookahead pruning, bit-packed Earley chart items, and an iterative SPPF-to-CST traversal optimizer (thread-safe, guarded with `ASCIIDOCTRINE_NO_EARLEY_OPT=1` and automatic `RuntimeWarning` fallback).
