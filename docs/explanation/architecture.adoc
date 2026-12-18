@@ -1,6 +1,7 @@
 = Architecture & Design
 Michael R. Bernstein <zopemaven@gmail.com>
-v0.2.0a8
+v0.3.0a1
+:nav_order: 41
 :idprefix:
 :idseparator: -
 :sectanchors:
@@ -44,8 +45,8 @@ To handle this complexity reliably, AsciiDoctrine processes input source code th
                                    | [4. Resolved ASG Structure]
                                    v
                      +---------------------------+
-                     |    Target-Specific Back   |
-                     |     (Docutils, Sphinx)    |
+                     |   Publishing Backends     |
+                     | (asciidoctype, golem, ...) |
                      +---------------------------+
 ----
 

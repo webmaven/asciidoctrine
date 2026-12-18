@@ -1,6 +1,7 @@
 = Contributor's Guide
 Michael R. Bernstein <zopemaven@gmail.com>
-v0.2.0a8
+v0.3.0a1
+:nav_order: 52
 :idprefix:
 :idseparator: -
 :sectanchors:
@@ -13,7 +14,7 @@ Welcome to the **AsciiDoctrine** developer community! This guide outlines the de
 
 == Local Development Setup
 
-To establish a reproducible environment, setup a Python 3.10+ virtualenv and install the package in editable mode along with its test and documentation dependencies:
+To establish a reproducible environment, setup a Python 3.11+ virtualenv and install the package in editable mode along with its test and documentation dependencies:
 
 [source,bash]
 ----
@@ -55,6 +56,8 @@ Use before committing code. Runs unit tests and the native Python local TCK harn
 # Run all stable tests quietly
 pytest -k "not functional" -q --tb=short
 ----
+
+On Windows, run `.\bin\dev.ps1 verify` (which executes the LF check, core tests, `ruff`, and `mypy` in one command), and `golem check --strict` to validate documentation links.
 
 === Tier 3: Pre-Release Conformance Check (Full Suite + Doctests + Upstream TCK)
 Use before tagging releases or pushing release branches:

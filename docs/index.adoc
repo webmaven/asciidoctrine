@@ -148,19 +148,6 @@ Calling `asg.to_dict()` yields a structured, spec-compliant representation match
 
 ---
 
-== Project Guides
-
-Explore detailed design and usage documentation for library users and developers:
-
-
-* xref:architecture.adoc[Architecture & Design Guide]: The parser pipeline, Earley algorithm details, and location tracking mechanics.
-* xref:how-to-custom-renderer.adoc[Custom ASG Renderer Tutorial]: Walkthrough and fully executable Python implementation of a custom Markdown converter.
-* xref:feature-matrix.adoc[Feature Matrix]: Complete comparison of supported language features, specification documents, and test coverage.
-* xref:contributing.adoc[Contributor's Guide]: Virtualenv setup, Pytest protocols, Mypy type checks, and pre-release packaging verification checklists.
-* xref:changelog.adoc[Changelog]: Detailed release history, standard compliance milestones, and bug fixes across versions.
-
----
-
 == Motivation
 
 The Python ecosystem has long lacked a modern, maintainable, and specification-compliant AsciiDoc parser. Historically, AsciiDoc was defined entirely by its implementations (originally the Python-based `asciidoc.py`, and later the Ruby-based `Asciidoctor`). This lack of a formal specification made developing third-party tooling—such as IDE plugins, formatters, and custom translators—extremely fragile and prone to compatibility drift.
@@ -231,7 +218,7 @@ The path to 1:1 syntactic specification compliance is tracked through the follow
 | *3* | *Tables & Description Lists*: Nested/mixed description lists, checklists ✅, and table `cols` DSL parsing & ASG columns resolution ✅. | ✅
 | *4* | *Testing & Developer Experience*: Callout stripping, strict AST syntax auditing ✅, and precise source location coordinate tracking ✅. | ✅
 | *5* | *Structural Resolution & SSG*: TOC outline extraction ✅, cross-references (`xref`) ✅, and bare URL/email autolinks ✅. | ✅
-| *6* | *Sphinx Extension Support*: 100% Docutils node visitor coverage ✅, metadata alignment ✅, and permissive error recovery ✅. | ✅
+| *6* | *Sphinx Extension Support*: Extracted to `sphinx-asciidoctrine` (100% Docutils node visitor coverage ✅, metadata alignment ✅, and permissive error recovery ✅). | ✅
 | *7* | *Spec & TCK Conformance*: Authoring language specification modules, ASG schema convergence, and upstream TCK contributions. | 🔄
 |===
 

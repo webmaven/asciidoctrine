@@ -1,6 +1,7 @@
-= How-to: Custom ASG Renderer Tutorial
+= Build a Custom ASG Renderer
 Michael R. Bernstein <zopemaven@gmail.com>
-v0.2.0a8
+v0.3.0a1
+:nav_order: 31
 :idprefix:
 :idseparator: -
 :sectanchors:
@@ -32,8 +33,7 @@ Below is the complete, self-contained, and executable Python code for the Markdo
 
 [source,python]
 ----
-import sys
-from typing import Dict, List, Any
+from typing import Any
 from asciidoctrine import parse_to_asg
 
 class MarkdownRenderer:
@@ -42,7 +42,7 @@ class MarkdownRenderer:
     and compiles it into standard Markdown.
     """
 
-    def render(self, node: Dict[str, Any]) -> str:
+    def render(self, node: dict[str, Any]) -> str:
         if not node:
             return ""
 
@@ -52,19 +52,19 @@ class MarkdownRenderer:
         visitor = getattr(self, method_name, self.generic_render)
         return visitor(node)
 
-    def generic_render(self, node: Dict[str, Any]) -> str:
+    def generic_render(self, node: dict[str, Any]) -> str:
         # Fallback for unhandled nodes: render child blocks if present
         result = []
         for block in node.get("blocks", []):
             result.append(self.render(block))
         return "\n\n".join(result)
 
-    def render_document(self, node: Dict[str, Any]) -> str:
+    def render_document(self, node: dict[str, Any]) -> str:
         # Render all children blocks in the document
         blocks = [self.render(b) for b in node.get("blocks", [])]
         return "\n\n".join(b for b in blocks if b)
 
-    def render_section(self, node: Dict[str, Any]) -> str:
+    def render_section(self, node: dict[str, Any]) -> str:
         # ASG sections have a "level" integer and a "title" list of inline nodes
         level = node.get("level", 1)
         # Markdown headings use '#' prefixes matching the level
@@ -80,16 +80,16 @@ class MarkdownRenderer:
 
         return f"{header_prefix} {title_text}\n\n{rendered_children}".strip()
 
-    def render_paragraph(self, node: Dict[str, Any]) -> str:
+    def render_paragraph(self, node: dict[str, Any]) -> str:
         # Render all inline children inside the paragraph
         inlines = [self.render(i) for i in node.get("inlines", [])]
         return "".join(inlines)
 
-    def render_text(self, node: Dict[str, Any]) -> str:
+    def render_text(self, node: dict[str, Any]) -> str:
         # Simple leaf text node
         return node.get("value", "")
 
-    def render_span(self, node: Dict[str, Any]) -> str:
+    def render_span(self, node: dict[str, Any]) -> str:
         # Spans represent formatting wraps like bold, italic, monospace, or marked text
         variant = node.get("variant", "text")
         inlines = [self.render(i) for i in node.get("inlines", [])]
@@ -107,7 +107,7 @@ class MarkdownRenderer:
             return f"=={content}=="
         return content
 
-    def render_listing(self, node: Dict[str, Any]) -> str:
+    def render_listing(self, node: dict[str, Any]) -> str:
         # Listing/source block representation
         lang = node.get("attributes", {}).get("language", "")
         # Listing contents are list of inline text nodes
@@ -115,16 +115,20 @@ class MarkdownRenderer:
         code_content = "".join(inlines).strip()
         return f"```{lang}\n{code_content}\n```"
 
-    def render_list(self, node: Dict[str, Any]) -> str:
+    def render_list(self, node: dict[str, Any]) -> str:
         # Unordered or ordered list container
         variant = node.get("variant", "unordered")
         items = [self.render_list_item(item, variant, i) for i, item in enumerate(node.get("items", []))]
         return "\n".join(items)
 
-    def render_list_item(self, item: Dict[str, Any], variant: str, index: int) -> str:
+    def render_list_item(self, item: dict[str, Any], variant: str, index: int) -> str:
         # Render principal text content of list item
         principal_nodes = item.get("principal", [])
-        principal_text = "".join(self.render(p) for principal_nodes in principal_nodes for p in (principal_nodes if isinstance(principal_nodes, list) else [principal_nodes]))
+        principal_text = "".join(
+            self.render(p)
+            for entry in principal_nodes
+            for p in (entry if isinstance(entry, list) else [entry])
+        )
         
         # Render any nested sub-blocks inside list item
         sub_blocks = [self.render(b) for b in item.get("blocks", [])]
@@ -171,7 +175,7 @@ print("-------------------")
 print(markdown_output)
 ----
 
-Expected Output:
+Expected Output (note: `render_document` renders body `blocks` and omits `header["title"]`):
 
 [source,markdown]
 ----

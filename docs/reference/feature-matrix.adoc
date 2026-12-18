@@ -1,4 +1,5 @@
 = AsciiDoc Feature Matrix
+:nav_order: 51
 :toc: left
 :toclevels: 2
 
@@ -18,8 +19,8 @@ TCK Status::
 * *Draft*: Conformance tests exist locally in our repository (`tests/tck_harness/`) but have not yet been proposed upstream.
 
 AsciiDoctrine Support::
-* [.status-full]#Fully Supported#: Fully handled from grammar and AST transformation through to the Docutils renderer backend.
-* [.status-partial]#Partially Supported#: Supported in parsing/AST but incomplete or unhandled in the Docutils/Sphinx renderer backend.
+* [.status-full]#Fully Supported#: Fully handled from grammar and AST transformation through semantic ASG resolution and round-trip serialization.
+* [.status-partial]#Partially Supported#: Supported in parsing/AST but incomplete in semantic resolution or serialization.
 * [.status-none]#Not Supported#: Not yet implemented in the parser's EBNF grammar or AST.
 
 == Feature Matrix
