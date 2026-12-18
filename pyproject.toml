@@ -122,5 +122,10 @@ home_title = "Home"
 
 [tool.golem.api]
 packages = ["asciidoctrine"]
+
+[tool.golem.api.intersphinx]
+python = ["https://docs.python.org/3/objects.inv", ""]
+lark = ["https://lark-parser.readthedocs.io/en/latest/objects.inv", ""]
+platformdirs = ["https://platformdirs.readthedocs.io/en/latest/objects.inv", ""]
 output_dir = "api"
 max_resolve_depth = 0
