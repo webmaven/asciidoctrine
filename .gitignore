@@ -101,3 +101,7 @@ scratch_sphinx/
 .tck_cache.json
 tests/.tck_cache.json
 /tmp/
+
+# Golem docs build artifacts
+.golem/
+docs/api/

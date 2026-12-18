@@ -33,7 +33,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=9.1,<9.2", "ruff", "mypy", "pytest-pyodide", "playwright", "pytest-cov", "pytest-xdist", "pytest-benchmark>=4.0.0"]
-docs = ["sphinx", "sphinx-rtd-theme", "sphinx-asciidoctrine>=0.1.0a2", "sphinx-autodoc2"]
+docs = ["golem-docs>=0.2.0a1"]
 bench = ["pytest-benchmark>=4.0.0", "py-spy>=0.3.14", "snakeviz>=2.2.0", "memray>=1.13.0; sys_platform != 'win32'"]
 
 [tool.hatch.build.targets.sdist]
@@ -52,8 +52,8 @@ test = "pytest {args}"
 lint = "ruff check {args:.}"
 format = "ruff format {args:.}"
 typecheck = "mypy src/asciidoctrine bin/tck-adapter.py {args}"
-docs-build = "sphinx-build -a -E -b html docs docs/_build/html {args}"
-docs-serve = "python -m http.server --directory docs/_build/html 8000"
+docs-build = "golem build --clean {args}"
+docs-serve = "golem serve {args}"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -96,3 +96,31 @@ ignore_missing_imports = true
 [tool.coverage.report]
 fail_under = 75
 show_missing = true
+
+[tool.golem.site]
+title = "AsciiDoctrine Documentation"
+author = "Michael R. Bernstein"
+
+[tool.golem.build]
+content_dir = "docs"
+output_dir = "dist"
+theme = "default"
+
+[tool.golem.plugins]
+plugins = [
+    "golem.plugins.apidoc",
+    "golem.plugins.source_links:SourceLinksPlugin",
+    "golem.plugins.nav_helpers:NavigationHelpersPlugin",
+]
+
+[tool.golem.plugins.source_links]
+branch = "main"
+docs_dir = "docs"
+
+[tool.golem.plugins.nav_helpers]
+home_title = "Home"
+
+[tool.golem.api]
+packages = ["asciidoctrine"]
+output_dir = "api"
+max_resolve_depth = 0
