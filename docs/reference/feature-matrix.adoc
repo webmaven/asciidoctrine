@@ -268,7 +268,7 @@ AsciiDoctrine Support::
 | link:https://github.com/webmaven/asciidoctrine/tree/main/tests/tck_harness/tests/block/document[Draft]
 | [.status-full]#link:https://github.com/webmaven/asciidoctrine/blob/main/src/asciidoctrine/lark_parser.py[Fully Supported]#
 
-| *Inline Cross-Reference Macros (`xref:...[]` or `<<...>>`)*
+| *Inline Cross-Reference Macros (`xref:` or shorthand angle-bracket syntax)*
 | link:https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/spec/outline.adoc#user-content-cross-reference-macros[Outline]
 | link:https://github.com/opendevise/asciidoc-parsing-lab/blob/main/grammar/asciidoc-inline.pegjs[Peggy Inlines]
 | -

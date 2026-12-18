@@ -1,0 +1,7 @@
+= How-To Guides
+:nav_order: 30
+
+Task-oriented recipes for integrating and extending AsciiDoctrine.
+
+* xref:custom-renderer.adoc[Writing a Custom Renderer]: Build a custom HTML or target-format renderer over AsciiDoctrine's AST/ASG.
+* xref:multi-file-workspaces.adoc[Multi-File Workspaces & Custom Macros]: Resolve cross-document xrefs with `WorkspaceBuilder`, `FsLoader`/`MemoryLoader`, and `MacroHandler`.

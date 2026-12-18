@@ -139,7 +139,7 @@ doc = parse_to_ast(
 
 == Multi-File Workspace Resolution Architecture
 
-Parsing a single AsciiDoc file in isolation is insufficient for static site generators and documentation portals where documents cross-reference each other across directory hierarchies using `xref:other-doc.adoc#anchor[]` or `<<other-doc.adoc#anchor,label>>`.
+Parsing a single AsciiDoc file in isolation is insufficient for static site generators and documentation portals where documents cross-reference each other across directory hierarchies using `\xref:other-doc.adoc#anchor[]` or `\<<other-doc.adoc#anchor,label>>`.
 
 AsciiDoctrine implements a **3-Pass Workspace Pipeline** orchestrated by `WorkspaceBuilder` and backed by a central `WorkspaceCatalog` symbol table:
 

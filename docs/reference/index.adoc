@@ -1,0 +1,9 @@
+= Reference
+:nav_order: 50
+
+Technical reference for AsciiDoctrine.
+
+* xref:feature-matrix.adoc[Feature Matrix]: Supported AsciiDoc syntax and TCK conformance.
+* xref:contributing.adoc[Contributing]: Development setup, testing tiers, and style rules.
+* xref:changelog.adoc[Changelog]: Release history.
+* xref:../api/index.adoc[API Reference]: Auto-generated module and symbol documentation.

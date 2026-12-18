@@ -1,0 +1,7 @@
+= Explanation
+:nav_order: 40
+
+Background and design rationale behind AsciiDoctrine.
+
+* xref:architecture.adoc[Architecture]: Multi-pass Earley parsing, AST/ASG separation, and semantic resolution.
+* xref:benchmarking.adoc[Benchmarking]: Methodology, scaling exponents, and Earley chart metrics.

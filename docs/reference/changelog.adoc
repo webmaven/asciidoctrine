@@ -1,4 +1,4 @@
-include::../CHANGELOG.adoc[]
+include::../../CHANGELOG.adoc[]
 
 :relfileprefix: ../
 :relfilesuffix: .adoc

@@ -1,6 +1,7 @@
 = AsciiDoctrine Documentation
 Michael R. Bernstein <zopemaven@gmail.com>
-v0.2.0a8
+v0.3.0a1
+:nav_order: 10
 :docinfo: shared
 
 Welcome to the official documentation for *AsciiDoctrine*, a native Python implementation of the AsciiDoc Language Specification.
@@ -18,7 +19,14 @@ AsciiDoctrine is designed to provide a structured, type-safe representation of A
 * *Docutils & Sphinx Power*: Integrates cleanly with the Python documentation ecosystem by compiling AsciiDoc files natively into the Docutils component tree.
 * *Wasm and Pyodide Portability*: Runs seamlessly inside browsers and serverless sandboxes via pure-Python, zero-native-dependency Pyodide builds.
 
-This documentation is itself authored in AsciiDoc and compiled using `sphinx-asciidoctrine`, a custom Sphinx extension built on top of AsciiDoctrine. You can view its source and integrate it into your own project via the https://github.com/webmaven/sphinx-asciidoctrine[sphinx-asciidoctrine repository].
+This documentation is authored in AsciiDoc and compiled using *Golem* (`golem-docs`).
+
+== Documentation Map (Diátaxis)
+
+* *Tutorials* (xref:tutorials/index.adoc[Tutorials]): Step-by-step introduction to parsing, transforming, and serializing AsciiDoc.
+* *How-To Guides* (xref:how-to/index.adoc[How-To Guides]): Task-oriented recipes for custom renderers and multi-file workspaces.
+* *Explanation* (xref:explanation/index.adoc[Explanation]): Architecture, two-pass Earley parsing, and benchmarking methodology.
+* *Reference* (xref:reference/index.adoc[Reference]): Feature matrix, contributing guide, changelog, and xref:api/index.adoc[API Reference].
 
 ---
 
@@ -68,7 +76,7 @@ for block in asg.get("blocks", []):
 
 === Multi-File Workspace Resolution
 
-To parse an entire folder directory of AsciiDoc files and resolve interdocument cross-references (`xref:other.adoc#anchor[]` or `<<other.adoc#anchor,label>>`), use `WorkspaceBuilder`:
+To parse an entire folder directory of AsciiDoc files and resolve interdocument cross-references (`\xref:other.adoc#anchor[]` or `\<<other.adoc#anchor,label>>`), use `WorkspaceBuilder`:
 
 [source,python]
 ----
@@ -145,16 +153,6 @@ Calling `asg.to_dict()` yields a structured, spec-compliant representation match
 
 Explore detailed design and usage documentation for library users and developers:
 
-[toctree, %hidden]
---
-architecture
-how-to-custom-renderer
-feature-matrix
-benchmarking
-contributing
-changelog
-apidocs/index
---
 
 * xref:architecture.adoc[Architecture & Design Guide]: The parser pipeline, Earley algorithm details, and location tracking mechanics.
 * xref:how-to-custom-renderer.adoc[Custom ASG Renderer Tutorial]: Walkthrough and fully executable Python implementation of a custom Markdown converter.

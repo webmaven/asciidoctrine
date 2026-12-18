@@ -1,0 +1,56 @@
+= Getting Started with AsciiDoctrine
+:nav_order: 21
+
+In this tutorial you will install AsciiDoctrine, parse an AsciiDoc string into an Abstract Syntax Tree (AST) and Abstract Semantic Graph (ASG), inspect nodes, and serialize back to AsciiDoc.
+
+== 1. Install
+
+[source,bash]
+----
+pip install asciidoctrine
+----
+
+== 2. Parse to AST and ASG
+
+[source,python]
+----
+from asciidoctrine import parse_to_ast, parse_to_asg
+
+source = """= Hello AsciiDoc
+:author: Ada Lovelace
+
+Welcome to *AsciiDoctrine*.
+"""
+
+ast = parse_to_ast(source)
+asg = parse_to_asg(source)
+print(asg["name"], len(asg["blocks"]))
+----
+
+== 3. Traverse and Transform Nodes
+
+[source,python]
+----
+from asciidoctrine import NodeVisitor, Paragraph, parse_to_ast
+
+class ParagraphCounter(NodeVisitor):
+    def __init__(self) -> None:
+        self.count = 0
+
+    def visit_Paragraph(self, node: Paragraph) -> None:
+        self.count += 1
+
+counter = ParagraphCounter()
+counter.visit(parse_to_ast("First.\n\nSecond.\n"))
+assert counter.count == 2
+----
+
+== 4. Round-Trip Serialization
+
+[source,python]
+----
+from asciidoctrine import parse_to_ast, serialize_to_asciidoc
+
+doc = parse_to_ast("= Title\n\nBody text.\n")
+print(serialize_to_asciidoc(doc))
+----
