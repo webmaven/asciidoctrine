@@ -16,7 +16,6 @@ AsciiDoctrine is designed to provide a structured, type-safe representation of A
 * *Precise Source Coordinate Mapping & User-Friendly Diagnostics*: Enables robust IDE integrations, clear human-readable compiler error diagnostics with translated terminal tokens, and syntactical formatting tools by attaching optional line and column coordinates to every structural block and inline element.
 * *Attribute and Macro Resolution & Graceful Cross-References*: Implements standard AsciiDoc dynamic attribute substitutions, conditional preprocessor passes, multi-file includes, block/inline macros, and resilient cross-reference resolution that records non-fatal warnings instead of hard crashes.
 * *Docinfo Metadata Integration*: Discovers shared and private docinfo files (`docinfo.html`, `<docname>-docinfo.html`), performs attribute substitution, and injects header/footer markup into HTML output while respecting `safe_mode` boundaries.
-* *Docutils & Sphinx Power*: Integrates cleanly with the Python documentation ecosystem by compiling AsciiDoc files natively into the Docutils component tree.
 * *Wasm and Pyodide Portability*: Runs seamlessly inside browsers and serverless sandboxes via pure-Python, zero-native-dependency Pyodide builds.
 
 This documentation is authored in AsciiDoc and compiled using *Golem* (`golem-docs`).
