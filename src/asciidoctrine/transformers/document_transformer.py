@@ -30,6 +30,7 @@ from ..nodes import (
     PageBreak,
     Revision,
     Section,
+    SourceSpan,
     Table,
     TableCell,
     Text,
@@ -62,16 +63,23 @@ _INLINE_TRIGGER_RE = re.compile(
 
 def _shift_node_locations(node: Node, line_off: int, col_off: int) -> None:
     """Shifts inline AST node locations from 1-based line-local coords to document coords."""
-    loc = getattr(node, "location", None)
-    if loc and len(loc) == 2:
-        if "line" in loc[0]:
-            loc[0]["line"] += line_off
-            if loc[0]["line"] == line_off + 1 and "col" in loc[0]:
-                loc[0]["col"] += col_off
-        if "line" in loc[1]:
-            loc[1]["line"] += line_off
-            if loc[1]["line"] == line_off + 1 and "col" in loc[1]:
-                loc[1]["col"] += col_off
+    loc = node.location
+    if loc is not None:
+        new_start_line = loc.start_line + line_off
+        new_start_col = (
+            loc.start_col + col_off if new_start_line == line_off + 1 else loc.start_col
+        )
+        new_end_line = loc.end_line + line_off
+        new_end_col = (
+            loc.end_col + col_off if new_end_line == line_off + 1 else loc.end_col
+        )
+        node.location = SourceSpan(
+            start_line=new_start_line,
+            start_col=new_start_col,
+            end_line=new_end_line,
+            end_col=new_end_col,
+            file=loc.file,
+        )
     for attr in ("inlines", "blocks", "items", "terms", "principal"):
         val = getattr(node, attr, None)
         if isinstance(val, list):
@@ -127,13 +135,12 @@ class AsciiDocTransformer(
         if first_match is None and not (has_custom and ":" in raw):
             node = Text(raw)
             if has_loc:
-                node.location = [
-                    {"line": cast(int, tok.line), "col": cast(int, tok.column)},
-                    {
-                        "line": cast(int, tok.end_line),
-                        "col": cast(int, tok.end_column) - 1,
-                    },
-                ]
+                node.location = SourceSpan(
+                    start_line=cast(int, tok.line),
+                    start_col=cast(int, tok.column),
+                    end_line=cast(int, tok.end_line),
+                    end_col=cast(int, tok.end_column) - 1,
+                )
             return [node]
 
         prefix = ""
@@ -209,20 +216,23 @@ class AsciiDocTransformer(
                 t_attr = "value" if hasattr(nodes[0], "value") else "text"
                 setattr(nodes[0], t_attr, prefix + getattr(nodes[0], t_attr))
                 if has_loc and nodes[0].location:
-                    nodes[0].location[0] = {
-                        "line": cast(int, tok.line),
-                        "col": cast(int, tok.column),
-                    }
+                    loc0 = nodes[0].location
+                    nodes[0].location = SourceSpan(
+                        start_line=cast(int, tok.line),
+                        start_col=cast(int, tok.column),
+                        end_line=loc0.end_line,
+                        end_col=loc0.end_col,
+                        file=loc0.file,
+                    )
             else:
                 p_node = Text(prefix)
                 if has_loc:
-                    p_node.location = [
-                        {"line": cast(int, tok.line), "col": cast(int, tok.column)},
-                        {
-                            "line": cast(int, tok.line),
-                            "col": cast(int, tok.column) + p_end - 1,
-                        },
-                    ]
+                    p_node.location = SourceSpan(
+                        start_line=cast(int, tok.line),
+                        start_col=cast(int, tok.column),
+                        end_line=cast(int, tok.line),
+                        end_col=cast(int, tok.column) + p_end - 1,
+                    )
                 nodes.insert(0, p_node)
 
         if suffix:
@@ -230,23 +240,23 @@ class AsciiDocTransformer(
                 t_attr = "value" if hasattr(nodes[-1], "value") else "text"
                 setattr(nodes[-1], t_attr, getattr(nodes[-1], t_attr) + suffix)
                 if has_loc and nodes[-1].location:
-                    nodes[-1].location[1] = {
-                        "line": cast(int, tok.end_line),
-                        "col": cast(int, tok.end_column) - 1,
-                    }
+                    loc_last = nodes[-1].location
+                    nodes[-1].location = SourceSpan(
+                        start_line=loc_last.start_line,
+                        start_col=loc_last.start_col,
+                        end_line=cast(int, tok.end_line),
+                        end_col=cast(int, tok.end_column) - 1,
+                        file=loc_last.file,
+                    )
             else:
                 s_node = Text(suffix)
                 if has_loc:
-                    s_node.location = [
-                        {
-                            "line": cast(int, tok.end_line),
-                            "col": cast(int, tok.column) + s_start,
-                        },
-                        {
-                            "line": cast(int, tok.end_line),
-                            "col": cast(int, tok.end_column) - 1,
-                        },
-                    ]
+                    s_node.location = SourceSpan(
+                        start_line=cast(int, tok.end_line),
+                        start_col=cast(int, tok.column) + s_start,
+                        end_line=cast(int, tok.end_line),
+                        end_col=cast(int, tok.end_column) - 1,
+                    )
                 nodes.append(s_node)
 
         return nodes
@@ -507,7 +517,14 @@ class AsciiDocTransformer(
                 and prefix_token.line is not None
                 and prefix_token.column is not None
             ):
-                inlines[0].location[0]["col"] = prefix_token.column + 1
+                loc0 = inlines[0].location
+                inlines[0].location = SourceSpan(
+                    loc0.start_line,
+                    prefix_token.column + 1,
+                    loc0.end_line,
+                    loc0.end_col,
+                    loc0.file,
+                )
         else:
             first_node = Text(first_char)
             if (
@@ -515,17 +532,16 @@ class AsciiDocTransformer(
                 and prefix_token.line is not None
                 and prefix_token.column is not None
             ):
-                first_node.location = [
-                    {"line": prefix_token.line, "col": prefix_token.column + 1},
-                    {
-                        "line": prefix_token.end_line or prefix_token.line,
-                        "col": (
-                            prefix_token.end_column - 1
-                            if prefix_token.end_column is not None
-                            else prefix_token.column + 1
-                        ),
-                    },
-                ]
+                first_node.location = SourceSpan(
+                    start_line=prefix_token.line,
+                    start_col=prefix_token.column + 1,
+                    end_line=prefix_token.end_line or prefix_token.line,
+                    end_col=(
+                        prefix_token.end_column - 1
+                        if prefix_token.end_column is not None
+                        else prefix_token.column + 1
+                    ),
+                )
             inlines.insert(0, first_node)
 
         title = Title(inlines)
@@ -563,10 +579,12 @@ class AsciiDocTransformer(
     ) -> dict[str, str]:
         attrs = LocationDict()
         if meta:
-            attrs.location = [
-                {"line": meta.line, "col": meta.column},
-                {"line": meta.end_line, "col": meta.end_column - 1},
-            ]
+            attrs.location = SourceSpan(
+                start_line=meta.line,
+                start_col=meta.column,
+                end_line=meta.end_line,
+                end_col=meta.end_column - 1,
+            )
 
         attr_str = ""
         for c in children:
@@ -796,7 +814,7 @@ class AsciiDocTransformer(
         block: BlockNode
         if name == "image":
             alt = attrs.get("style", "")
-            block = Image(target=target, alt=alt, type="block")
+            block = Image(target=target, alt=alt)
             block.attributes.update(attrs)
             if "style" in block.attributes:
                 block.attributes["alt"] = block.attributes.pop("style")

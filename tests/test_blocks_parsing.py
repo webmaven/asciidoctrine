@@ -8,6 +8,7 @@ import unittest
 
 import pytest
 
+from asciidoctrine import SourceSpan, serialize_to_asg
 from asciidoctrine.lark_parser import parse_to_ast
 
 pytestmark = pytest.mark.integration
@@ -36,7 +37,7 @@ class TestBlocks(unittest.TestCase):
 
     def test_paragraph(self):
         source = "Hello, world.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         expected_ast = {
             "name": "document",
             "type": "block",
@@ -61,7 +62,7 @@ class TestBlocks(unittest.TestCase):
         for delimiter, content in cases:
             with self.subTest(delimiter=delimiter):
                 source = f"{delimiter}\n{content}{delimiter}\n"
-                ast = self._strip_locations(parse_to_ast(source).to_dict())
+                ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
                 listing = ast["blocks"][0]
                 self.assertEqual(listing["name"], "listing")
                 self.assertEqual(listing["form"], "delimited")
@@ -70,14 +71,14 @@ class TestBlocks(unittest.TestCase):
 
     def test_ulist(self):
         source = "* one\n* two\n* three\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(ast["blocks"][0]["name"], "list")
         self.assertEqual(ast["blocks"][0]["variant"], "unordered")
         self.assertEqual(len(ast["blocks"][0]["items"]), 3)
 
     def test_olist(self):
         source = "1. one\n2. two\n3. three\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(ast["blocks"][0]["name"], "list")
         self.assertEqual(ast["blocks"][0]["variant"], "ordered")
         self.assertEqual(len(ast["blocks"][0]["items"]), 3)
@@ -95,7 +96,7 @@ class TestBlocks(unittest.TestCase):
             "This paragraph continues under 2a\n"
         )
         doc = parse_to_ast(source)
-        ast = doc.to_dict()
+        ast = serialize_to_asg(doc)
 
         blocks = ast["blocks"]
         self.assertEqual(len(blocks), 1)
@@ -133,7 +134,7 @@ class TestBlocks(unittest.TestCase):
 
     def test_source_block_attributes(self):
         source = "[source,python]\n----\ndef foo(): pass\n----\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         literal = ast["blocks"][0]
         self.assertEqual(literal["name"], "listing")
         self.assertEqual(
@@ -183,14 +184,14 @@ class TestBlocks(unittest.TestCase):
 
     def test_section_parsing(self):
         source = "== Section 1\n\nThis is the first section.\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         section = ast["blocks"][0]
         self.assertEqual(section["name"], "section")
         self.assertEqual(section["title"][0]["value"], "Section 1")
 
     def test_nested_lists(self):
         source = "* level 1\n** level 2\n* back to 1\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(ast["blocks"][0]["name"], "list")
 
     def test_admonitions_parameterized(self):
@@ -205,7 +206,7 @@ class TestBlocks(unittest.TestCase):
         for label, variant, content in cases:
             with self.subTest(variant=variant):
                 source = f"[{label}]\n====\n{content}\n====\n"
-                ast = parse_to_ast(source).to_dict()
+                ast = serialize_to_asg(parse_to_ast(source))
                 self.assertEqual(ast["blocks"][0]["name"], "admonition")
                 self.assertEqual(ast["blocks"][0]["variant"], variant)
 
@@ -214,7 +215,7 @@ class TestBlocks(unittest.TestCase):
             "[NOTE]\n====\nConsider these points:\n\n"
             "- First point\n- Second point\n====\n"
         )
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         admonition = ast["blocks"][0]
         child_names = [c["name"] for c in admonition["blocks"]]
         self.assertIn("paragraph", child_names)
@@ -222,7 +223,7 @@ class TestBlocks(unittest.TestCase):
 
     def test_admonition_empty(self):
         source = "[NOTE]\n====\n====\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(ast["blocks"][0]["name"], "admonition")
 
     def test_admonition_nesting_parameterized(self):
@@ -265,7 +266,7 @@ class TestBlocks(unittest.TestCase):
         ]
         for name, source, validator in cases:
             with self.subTest(case=name):
-                ast = parse_to_ast(source).to_dict()
+                ast = serialize_to_asg(parse_to_ast(source))
                 validator(self, ast)
 
     def test_admonition_with_literal_block(self):
@@ -273,7 +274,7 @@ class TestBlocks(unittest.TestCase):
             "[TIP]\n====\nHere's some code:\n\n----\ndef hello():\n"
             '    print("world")\n----\n====\n'
         )
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         admonition = ast["blocks"][0]
         child_names = [c["name"] for c in admonition["blocks"]]
         self.assertIn("paragraph", child_names)
@@ -281,14 +282,14 @@ class TestBlocks(unittest.TestCase):
 
     def test_admonition_in_section(self):
         source = "== Section Title\n\n[NOTE]\n====\nNote in a section.\n====\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         section = ast["blocks"][0]
         admonitions = [c for c in section["blocks"] if c["name"] == "admonition"]
         self.assertGreaterEqual(len(admonitions), 1)
 
     def test_sidebar_basic(self):
         source = "****\nThis is a sidebar.\n****\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         sidebar = ast["blocks"][0]
         self.assertEqual(sidebar["name"], "sidebar")
         self.assertEqual(
@@ -297,7 +298,7 @@ class TestBlocks(unittest.TestCase):
 
     def test_sidebar_nested_content(self):
         source = "****\nSidebar paragraph.\n\n- List item\n\n----\ncode\n----\n****\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         sidebar = ast["blocks"][0]
         self.assertEqual(sidebar["name"], "sidebar")
         child_names = [c["name"] for c in sidebar["blocks"]]
@@ -307,44 +308,44 @@ class TestBlocks(unittest.TestCase):
 
     def test_sidebar_empty(self):
         source = "****\n****\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(ast["blocks"][0]["name"], "sidebar")
 
     def test_sidebar_multiple(self):
         source = "****\nContent 1\n****\n\n****\nContent 2\n****\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         sidebars = [c for c in ast["blocks"] if c["name"] == "sidebar"]
         self.assertEqual(len(sidebars), 2)
 
     def test_example_block_basic(self):
         source = "====\nThis is an example block.\n====\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(ast["blocks"][0]["name"], "example")
 
     def test_example_block_nesting(self):
         source = "====\n****\nSidebar in example\n****\n====\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         example = ast["blocks"][0]
         self.assertEqual(example["blocks"][0]["name"], "sidebar")
 
     def test_nested_examples_variable_length(self):
         source = "=====\n====\nnested\n====\n=====\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(ast["blocks"][0]["name"], "example")
         self.assertEqual(ast["blocks"][0]["blocks"][0]["name"], "example")
 
     def test_admonition_vs_example(self):
         source_adm = "[NOTE]\n====\nNote content\n====\n"
-        ast_adm = parse_to_ast(source_adm).to_dict()
+        ast_adm = serialize_to_asg(parse_to_ast(source_adm))
         self.assertEqual(ast_adm["blocks"][0]["name"], "admonition")
 
         source_ex = "====\nExample content\n====\n"
-        ast_ex = parse_to_ast(source_ex).to_dict()
+        ast_ex = serialize_to_asg(parse_to_ast(source_ex))
         self.assertEqual(ast_ex["blocks"][0]["name"], "example")
 
     def test_attribute_entry(self):
         source = ":author: Michael Bernstein\n\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         attr = ast["blocks"][0]
         self.assertEqual(attr["name"], "attribute_entry")
         self.assertEqual(attr["attribute_name"], "author")
@@ -352,7 +353,7 @@ class TestBlocks(unittest.TestCase):
 
     def test_attribute_entry_empty(self):
         source = ":myattr:\n\n"
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         attr = ast["blocks"][0]
         self.assertEqual(attr["name"], "attribute_entry")
         self.assertEqual(attr["attribute_name"], "myattr")
@@ -360,7 +361,7 @@ class TestBlocks(unittest.TestCase):
 
     def test_nested_description_list(self):
         source = "Operating Systems::\n  Linux:::\n    Fedora::\n      Desktop\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         expected = {
             "name": "document",
             "type": "block",
@@ -463,7 +464,7 @@ class TestBlocks(unittest.TestCase):
 2+^s| merged bold
 |===
 """
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         table = ast["blocks"][0]
         self.assertEqual(table["name"], "table")
 
@@ -491,7 +492,7 @@ class TestBlocks(unittest.TestCase):
 print("hello")
 ----
 """
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         block = ast["blocks"][0]
         self.assertEqual(block["name"], "listing")
         # Legacy mappings
@@ -513,7 +514,7 @@ print("hello")
 Empty slots test
 ====
 """
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         block = ast["blocks"][0]
         self.assertEqual(block["attributes"]["3"], "third-val")
         self.assertNotIn("1", block["attributes"])
@@ -527,7 +528,7 @@ Empty slots test
 print("mixed")
 ----
 """
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         block = ast["blocks"][0]
         self.assertEqual(block["attributes"]["1"], "source")
         self.assertEqual(block["attributes"]["foo"], "bar")
@@ -543,7 +544,7 @@ print("mixed")
 print("test")
 ----
 """
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         block = ast["blocks"][0]
         self.assertEqual(block["name"], "listing")
         self.assertEqual(block["attributes"]["role"], "role-one")
@@ -559,7 +560,7 @@ print("test")
 print("test")
 ----
 """
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         block = ast["blocks"][0]
         self.assertEqual(block["name"], "listing")
         self.assertEqual(block["attributes"]["id"], "my-id")
@@ -570,13 +571,13 @@ print("test")
     def test_missing_trailing_newline(self):
         # Paragraph lacking trailing newline
         source1 = "= Document\n\nParagraph content"
-        ast1 = self._strip_locations(parse_to_ast(source1).to_dict())
+        ast1 = self._strip_locations(serialize_to_asg(parse_to_ast(source1)))
         self.assertEqual(ast1["blocks"][0]["name"], "paragraph")
         self.assertEqual(ast1["blocks"][0]["inlines"][0]["value"], "Paragraph content")
 
         # Listing block lacking trailing newline
         source2 = "= Document\n\n[source,python]\n----\nx = 1\n----"
-        ast2 = self._strip_locations(parse_to_ast(source2).to_dict())
+        ast2 = self._strip_locations(serialize_to_asg(parse_to_ast(source2)))
         self.assertEqual(ast2["blocks"][0]["name"], "listing")
 
     def test_invalid_syntax_raises_asciidoc_syntax_error(self):
@@ -607,7 +608,7 @@ print("test")
 
     def test_inline_colons_not_dlist(self):
         source = "A node representing an `include::` directive.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         expected_ast = {
             "name": "document",
             "type": "block",
@@ -643,7 +644,7 @@ print("test")
         # 1. Legacy open block
         legacy_source = "--\nLegacy open block content.\n--\n"
         with self.assertWarns(DeprecationWarning):
-            legacy_ast = parse_to_ast(legacy_source).to_dict()
+            legacy_ast = serialize_to_asg(parse_to_ast(legacy_source))
         self.assertEqual(legacy_ast["blocks"][0]["name"], "open")
         self.assertEqual(legacy_ast["blocks"][0]["delimiter"], "--")
         self.assertEqual(legacy_ast["blocks"][0]["blocks"][0]["name"], "paragraph")
@@ -652,7 +653,7 @@ print("test")
         standard_source = "~~~~\nStandard open block content.\n~~~~\n"
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
-            standard_ast = parse_to_ast(standard_source).to_dict()
+            standard_ast = serialize_to_asg(parse_to_ast(standard_source))
             deprecation_warnings = [
                 warn
                 for warning in w
@@ -665,13 +666,13 @@ print("test")
 
         # 3. Long SDR-1 open block (7 tildes)
         long_source = "~~~~~~~\nLong open block.\n~~~~~~~\n"
-        long_ast = parse_to_ast(long_source).to_dict()
+        long_ast = serialize_to_asg(parse_to_ast(long_source))
         self.assertEqual(long_ast["blocks"][0]["name"], "open")
         self.assertEqual(long_ast["blocks"][0]["delimiter"], "~~~~~~~")
 
         # 4. Nested open blocks of varying length
         nested_source = "~~~~~~\n~~~~\nNested content\n~~~~\n~~~~~~\n"
-        nested_ast = parse_to_ast(nested_source).to_dict()
+        nested_ast = serialize_to_asg(parse_to_ast(nested_source))
         self.assertEqual(nested_ast["blocks"][0]["name"], "open")
         self.assertEqual(nested_ast["blocks"][0]["delimiter"], "~~~~~~")
         inner_open = nested_ast["blocks"][0]["blocks"][0]
@@ -682,7 +683,7 @@ print("test")
         # 5. Nesting legacy inside standard and vice-versa
         mixed_nest_source = "~~~~\n--\nMixed nesting\n--\n~~~~\n"
         with self.assertWarns(DeprecationWarning):
-            mixed_nest_ast = parse_to_ast(mixed_nest_source).to_dict()
+            mixed_nest_ast = serialize_to_asg(parse_to_ast(mixed_nest_source))
         self.assertEqual(mixed_nest_ast["blocks"][0]["name"], "open")
         self.assertEqual(mixed_nest_ast["blocks"][0]["delimiter"], "~~~~")
         self.assertEqual(mixed_nest_ast["blocks"][0]["blocks"][0]["name"], "open")
@@ -798,7 +799,7 @@ class MarkdownRenderer:
         return item_text
 ----
 """
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(len(ast["blocks"]), 1)
         block = ast["blocks"][0]
         self.assertEqual(block["name"], "listing")
@@ -813,7 +814,7 @@ class MarkdownRenderer:
 print("inner")
 ----
 -----"""
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(len(ast["blocks"]), 1)
         block = ast["blocks"][0]
         self.assertEqual(block["name"], "listing")
@@ -832,7 +833,7 @@ print("inner")
 inner literal
 ....
 ....."""
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(len(ast["blocks"]), 1)
         block = ast["blocks"][0]
         self.assertEqual(block["name"], "literal")
@@ -847,7 +848,7 @@ inner literal
 inner passthrough
 ++++
 +++++"""
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(len(ast["blocks"]), 1)
         block = ast["blocks"][0]
         self.assertEqual(block["name"], "passthrough")
@@ -861,7 +862,7 @@ This is a comment.
 It should be parsed.
 ////"""
         doc = parse_to_ast(source)
-        ast = doc.to_dict()
+        ast = serialize_to_asg(doc)
         self.assertEqual(len(ast["blocks"]), 1)
         comment_block = ast["blocks"][0]
         self.assertEqual(comment_block["name"], "comment")
@@ -883,7 +884,7 @@ It should be parsed.
 This content is collapsible.
 ====
 """
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(len(ast["blocks"]), 1)
         block = ast["blocks"][0]
         self.assertEqual(block["name"], "collapsible")
@@ -901,7 +902,7 @@ This content is collapsible.
 Alternative collapsible.
 ====
 """
-        ast2 = parse_to_ast(source2).to_dict()
+        ast2 = serialize_to_asg(parse_to_ast(source2))
         self.assertEqual(ast2["blocks"][0]["name"], "collapsible")
 
     def test_extended_delimiters_parsing(self):
@@ -917,7 +918,7 @@ ______
 Open block with 5 tildes
 ~~~~~
 """
-        ast = parse_to_ast(source).to_dict()
+        ast = serialize_to_asg(parse_to_ast(source))
         self.assertEqual(len(ast["blocks"]), 3)
 
         sb = ast["blocks"][0]
@@ -940,7 +941,7 @@ Open block with 5 tildes
 Second paragraph.
 """
         doc = parse_to_ast(source)
-        ast = self._strip_locations(doc.to_dict())
+        ast = self._strip_locations(serialize_to_asg(doc))
         self.assertEqual(len(ast["blocks"]), 3)
         self.assertEqual(ast["blocks"][0]["name"], "paragraph")
         self.assertEqual(ast["blocks"][1]["name"], "page_break")
@@ -950,7 +951,7 @@ Second paragraph.
         # Standalone page break
         source_standalone = "<<<\n"
         doc_standalone = parse_to_ast(source_standalone)
-        ast_standalone = self._strip_locations(doc_standalone.to_dict())
+        ast_standalone = self._strip_locations(serialize_to_asg(doc_standalone))
         self.assertEqual(len(ast_standalone["blocks"]), 1)
         self.assertEqual(ast_standalone["blocks"][0]["name"], "page_break")
         self.assertEqual(ast_standalone["blocks"][0]["type"], "block")
@@ -958,14 +959,14 @@ Second paragraph.
         # Page break with longer delimiter (e.g. <<<<)
         source_long = "Para 1\n\n<<<<\n\nPara 2\n"
         doc_long = parse_to_ast(source_long)
-        ast_long = self._strip_locations(doc_long.to_dict())
+        ast_long = self._strip_locations(serialize_to_asg(doc_long))
         self.assertEqual(len(ast_long["blocks"]), 3)
         self.assertEqual(ast_long["blocks"][1]["name"], "page_break")
 
         # Page break location tracking
         pb_node = doc.blocks[1]
         self.assertIsNotNone(pb_node.location)
-        self.assertEqual(pb_node.location[0]["line"], 3)
+        self.assertEqual(pb_node.location.start_line, 3)
 
         # ASG Resolver preserves page break
         from asciidoctrine.resolver import ASGResolver
@@ -985,7 +986,7 @@ Second paragraph.
             "____\n"
         )
         doc = parse_to_ast(source_quote_pos)
-        ast = self._strip_locations(doc.to_dict())
+        ast = self._strip_locations(serialize_to_asg(doc))
         quote_node = ast["blocks"][0]
         self.assertEqual(quote_node["name"], "quote")
         self.assertEqual(quote_node["attribution"], "Antoine de Saint-Exupéry")
@@ -1046,7 +1047,7 @@ Second paragraph.
             "It preserves concrete syntax tokens and source offsets before resolution.\n"
         )
         doc = parse_to_ast(source)
-        ast = doc.to_dict()
+        ast = serialize_to_asg(doc)
         self.assertEqual(ast["blocks"][0]["name"], "descriptionList")
         item = ast["blocks"][0]["items"][0]
         self.assertEqual(len(item["blocks"]), 2)
@@ -1064,7 +1065,7 @@ Second paragraph.
     def test_listing_block_inline_callouts_explicit(self):
         source = "[source,python]\n----\nimport os # <1>\nsys.exit(0) # <2> <3>\n----\n"
         doc = parse_to_ast(source)
-        ast = self._strip_locations(doc.to_dict())
+        ast = self._strip_locations(serialize_to_asg(doc))
         listing = ast["blocks"][0]
         self.assertEqual(listing["name"], "listing")
         expected_inlines = [
@@ -1086,7 +1087,7 @@ Second paragraph.
             "----\n"
         )
         doc = parse_to_ast(source)
-        ast = self._strip_locations(doc.to_dict())
+        ast = self._strip_locations(serialize_to_asg(doc))
         listing = ast["blocks"][0]
         self.assertEqual(listing["name"], "listing")
         expected_inlines = [
@@ -1122,7 +1123,7 @@ def bar():
 |===
 """
         doc = parse_to_ast(source)
-        ast = self._strip_locations(doc.to_dict())
+        ast = self._strip_locations(serialize_to_asg(doc))
         self.assertEqual(len(ast["blocks"]), 1)
         table = ast["blocks"][0]
         self.assertEqual(table["name"], "table")
@@ -1374,16 +1375,16 @@ def test_discrete_heading_parsing():
     assert heading.name == "heading"
     assert heading.level == 1
 
-    d = heading.to_dict()
+    d = serialize_to_asg(heading)
     assert d["name"] == "heading"
     assert d["type"] == "block"
     assert d["level"] == 1
     assert "inlines" not in d
     assert d["title"][0]["value"] == "Discrete Heading"
 
-    # Also verify isolated to_dict() matches ASG schema exactly
+    # Also verify isolated serialization matches ASG schema exactly
     standalone = DiscreteHeading(level=2, title=Title([Text("Standalone")]))
-    assert standalone.to_dict() == {
+    assert serialize_to_asg(standalone) == {
         "name": "heading",
         "type": "block",
         "level": 2,
@@ -1436,7 +1437,7 @@ def test_image_block_macro_parsing_and_asg():
     assert Image.form == "macro"
 
     # Direct to_dict() check on raw AST
-    d = node.to_dict()
+    d = serialize_to_asg(node)
     assert d["name"] == "image"
     assert d["type"] == "block"
     assert d["form"] == "macro"
@@ -1473,7 +1474,7 @@ def test_audio_block_macro_parsing_and_asg():
     assert Audio.form == "macro"
 
     # Direct to_dict() check
-    d = node.to_dict()
+    d = serialize_to_asg(node)
     assert d["name"] == "audio"
     assert d["type"] == "block"
     assert d["form"] == "macro"
@@ -1508,7 +1509,7 @@ def test_video_block_macro_parsing_and_asg():
     assert Video.form == "macro"
 
     # Direct to_dict() check
-    d = node.to_dict()
+    d = serialize_to_asg(node)
     assert d["name"] == "video"
     assert d["type"] == "block"
     assert d["form"] == "macro"
@@ -1547,7 +1548,7 @@ def test_toc_block_macro_parsing_and_asg():
     assert Toc.form == "macro"
 
     # Direct to_dict() check
-    d = node.to_dict()
+    d = serialize_to_asg(node)
     assert d["name"] == "toc"
     assert d["type"] == "block"
     assert d["form"] == "macro"
@@ -1575,7 +1576,7 @@ def test_block_macros_class_attributes_and_isolated_to_dict():
     assert Toc.form == "macro"
 
     img = Image(target="sun.png", alt="Sun", attributes={"width": "200"})
-    assert img.to_dict() == {
+    assert serialize_to_asg(img) == {
         "name": "image",
         "type": "block",
         "form": "macro",
@@ -1584,7 +1585,7 @@ def test_block_macros_class_attributes_and_isolated_to_dict():
     }
 
     audio = Audio(target="song.ogg", attributes={"autoplay": "true"})
-    assert audio.to_dict() == {
+    assert serialize_to_asg(audio) == {
         "name": "audio",
         "type": "block",
         "form": "macro",
@@ -1593,7 +1594,7 @@ def test_block_macros_class_attributes_and_isolated_to_dict():
     }
 
     video = Video(target="movie.webm", attributes={"controls": "true"})
-    assert video.to_dict() == {
+    assert serialize_to_asg(video) == {
         "name": "video",
         "type": "block",
         "form": "macro",
@@ -1602,7 +1603,7 @@ def test_block_macros_class_attributes_and_isolated_to_dict():
     }
 
     toc = Toc(target="", attributes={"levels": "2"})
-    assert toc.to_dict() == {
+    assert serialize_to_asg(toc) == {
         "name": "toc",
         "type": "block",
         "form": "macro",
@@ -1636,7 +1637,7 @@ def test_block_macros_form_invariance():
     ]:
         assert cls.form == "macro"
         assert inst.form == "macro"
-        assert inst.to_dict()["form"] == "macro"
+        assert serialize_to_asg(inst)["form"] == "macro"
 
 
 def test_macro_target_attribute_substitution():
@@ -1693,7 +1694,7 @@ def test_ordered_list_numeration_styles():
         assert getattr(olist, "name", "") == "list"
         assert getattr(olist, "variant", "") == "ordered"
         assert getattr(olist, "numeration", None) == style
-        d = olist.to_dict()
+        d = serialize_to_asg(olist)
         assert d["numeration"] == style
 
 
@@ -1703,7 +1704,7 @@ def test_ordered_list_start_offset():
     doc = parse_to_ast(src)
     olist = doc.blocks[0]
     assert getattr(olist, "start", None) == 5
-    d = olist.to_dict()
+    d = serialize_to_asg(olist)
     assert d["start"] == 5
 
 
@@ -1714,7 +1715,7 @@ def test_ordered_list_reversed_option():
         doc = parse_to_ast(src)
         olist = doc.blocks[0]
         assert getattr(olist, "reversed", False) is True
-        d = olist.to_dict()
+        d = serialize_to_asg(olist)
         assert d.get("reversed") is True
 
 
@@ -1726,7 +1727,7 @@ def test_ordered_list_combined_attributes():
     assert getattr(olist, "numeration", None) == "loweralpha"
     assert getattr(olist, "start", None) == 3
     assert getattr(olist, "reversed", False) is True
-    d = olist.to_dict()
+    d = serialize_to_asg(olist)
     assert d["numeration"] == "loweralpha"
     assert d["start"] == 3
     assert d.get("reversed") is True
@@ -1741,19 +1742,19 @@ def test_checklist_item_checked_attribute_in_asg():
     assert len(items) == 5
 
     assert items[0].checked is False
-    assert items[0].to_dict()["checked"] is False
+    assert serialize_to_asg(items[0])["checked"] is False
 
     assert items[1].checked is True
-    assert items[1].to_dict()["checked"] is True
+    assert serialize_to_asg(items[1])["checked"] is True
 
     assert items[2].checked is True
-    assert items[2].to_dict()["checked"] is True
+    assert serialize_to_asg(items[2])["checked"] is True
 
     assert items[3].checked is True
-    assert items[3].to_dict()["checked"] is True
+    assert serialize_to_asg(items[3])["checked"] is True
 
     assert items[4].checked is None
-    assert "checked" not in items[4].to_dict()
+    assert "checked" not in serialize_to_asg(items[4])
 
 
 def test_ordered_list_with_checklist():
@@ -1763,22 +1764,22 @@ def test_ordered_list_with_checklist():
     olist = doc.blocks[0]
     assert len(olist.items) == 2
     assert olist.items[0].checked is False
-    assert olist.items[0].to_dict()["checked"] is False
+    assert serialize_to_asg(olist.items[0])["checked"] is False
     assert olist.items[1].checked is True
-    assert olist.items[1].to_dict()["checked"] is True
+    assert serialize_to_asg(olist.items[1])["checked"] is True
 
 
 def test_list_and_listitem_nodes_isolated_to_dict():
-    """Verify List and ListItem class attributes and isolated to_dict conform to specs."""
+    """Verify List and ListItem class attributes and isolated ASG serialization conform to specs."""
     from asciidoctrine.nodes import List, ListItem, Text
 
     item1 = ListItem(marker=".", principal=[Text("Item 1")], checked=False)
     item2 = ListItem(marker=".", principal=[Text("Item 2")], checked=True)
     item3 = ListItem(marker=".", principal=[Text("Plain item")])
 
-    assert item1.to_dict()["checked"] is False
-    assert item2.to_dict()["checked"] is True
-    assert "checked" not in item3.to_dict()
+    assert serialize_to_asg(item1)["checked"] is False
+    assert serialize_to_asg(item2)["checked"] is True
+    assert "checked" not in serialize_to_asg(item3)
 
     olist = List(
         variant="ordered",
@@ -1792,7 +1793,7 @@ def test_list_and_listitem_nodes_isolated_to_dict():
     assert olist.start == 4
     assert olist.reversed is True
 
-    d = olist.to_dict()
+    d = serialize_to_asg(olist)
     assert d["name"] == "list"
     assert d["type"] == "block"
     assert d["variant"] == "ordered"
@@ -1809,7 +1810,7 @@ def test_section_and_discrete_heading_absolute_level_attribute():
     # Section with absolute_level
     sec = Section(level=1, title=Title([Text("Section Title")]), absolute_level=3)
     assert sec.absolute_level == 3
-    d_sec = sec.to_dict()
+    d_sec = serialize_to_asg(sec)
     assert d_sec["absolute-level"] == 3
     assert d_sec["level"] == 1
 
@@ -1818,18 +1819,18 @@ def test_section_and_discrete_heading_absolute_level_attribute():
         level=2, title=Title([Text("Floating Title")]), absolute_level=5
     )
     assert heading.absolute_level == 5
-    d_heading = heading.to_dict()
+    d_heading = serialize_to_asg(heading)
     assert d_heading["absolute-level"] == 5
     assert d_heading["level"] == 2
 
     # Absence of absolute_level preserves existing behaviour
     sec_plain = Section(level=1, title=Title([Text("Plain Section")]))
     assert sec_plain.absolute_level is None
-    assert "absolute-level" not in sec_plain.to_dict()
+    assert "absolute-level" not in serialize_to_asg(sec_plain)
 
     heading_plain = DiscreteHeading(level=2, title=Title([Text("Plain Heading")]))
     assert heading_plain.absolute_level is None
-    assert "absolute-level" not in heading_plain.to_dict()
+    assert "absolute-level" not in serialize_to_asg(heading_plain)
 
 
 def test_absolute_level_parsing_and_depth_contexts():
@@ -1843,7 +1844,7 @@ def test_absolute_level_parsing_and_depth_contexts():
     assert isinstance(sec1, Section)
     assert sec1.level == 1
     assert sec1.absolute_level == 4
-    assert sec1.to_dict()["absolute-level"] == 4
+    assert serialize_to_asg(sec1)["absolute-level"] == 4
 
     # Depth-3 context (Section at level 3, absolute-level=2)
     src3 = (
@@ -1862,7 +1863,7 @@ def test_absolute_level_parsing_and_depth_contexts():
     assert isinstance(sec_lvl3, Section)
     assert sec_lvl3.level == 3
     assert sec_lvl3.absolute_level == 2
-    assert sec_lvl3.to_dict()["absolute-level"] == 2
+    assert serialize_to_asg(sec_lvl3)["absolute-level"] == 2
 
     # Depth-5 context (Section at level 5, absolute-level=1)
     src5 = (
@@ -1882,7 +1883,7 @@ def test_absolute_level_parsing_and_depth_contexts():
     assert isinstance(s5, Section)
     assert s5.level == 5
     assert s5.absolute_level == 1
-    assert s5.to_dict()["absolute-level"] == 1
+    assert serialize_to_asg(s5)["absolute-level"] == 1
 
     # Discrete heading with absolute-level
     src_dh = "[discrete, absolute-level=3]\n=== Floating Heading\n"
@@ -1891,7 +1892,7 @@ def test_absolute_level_parsing_and_depth_contexts():
     assert isinstance(dh, DiscreteHeading)
     assert dh.level == 2
     assert dh.absolute_level == 3
-    assert dh.to_dict()["absolute-level"] == 3
+    assert serialize_to_asg(dh)["absolute-level"] == 3
 
 
 def test_absolute_level_validation_strict_mode():
@@ -2086,19 +2087,17 @@ def test_indented_literal_multiline_relative_indent_tabs_and_verbatim():
     assert len(doc_rel.blocks) == 1
     assert doc_rel.blocks[0].name == "literal"
     assert doc_rel.blocks[0].inlines[0].value == "line 1\n  line 2"
-    assert doc_rel.blocks[0].inlines[0].location == [
-        {"line": 1, "col": 5},
-        {"line": 2, "col": 12},
-    ]
+    assert doc_rel.blocks[0].inlines[0].location == SourceSpan(
+        start_line=1, start_col=5, end_line=2, end_col=12
+    )
 
     doc_tab = parse_to_ast("\tline 1\n\t  line 2\n")
     assert len(doc_tab.blocks) == 1
     assert doc_tab.blocks[0].name == "literal"
     assert doc_tab.blocks[0].inlines[0].value == "line 1\n  line 2"
-    assert doc_tab.blocks[0].inlines[0].location == [
-        {"line": 1, "col": 2},
-        {"line": 2, "col": 9},
-    ]
+    assert doc_tab.blocks[0].inlines[0].location == SourceSpan(
+        start_line=1, start_col=2, end_line=2, end_col=9
+    )
 
     doc_verb = parse_to_ast("  *bold* and _italic_\n")
     assert len(doc_verb.blocks) == 1

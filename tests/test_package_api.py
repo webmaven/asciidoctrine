@@ -36,35 +36,60 @@ class TestPackageImports:
 
         assert callable(serialize_to_asciidoc)
 
+    def test_serialize_to_asg_importable(self) -> None:
+        from asciidoctrine import serialize_to_asg  # noqa: F401
+
+        assert callable(serialize_to_asg)
+
+    def test_parse_to_asg_importable(self) -> None:
+        from asciidoctrine import parse_to_asg  # noqa: F401
+
+        assert callable(parse_to_asg)
+
     def test_node_importable(self) -> None:
         from asciidoctrine import Node  # noqa: F401
 
         assert Node is not None
 
-    def test_docinfo_importable(self) -> None:
-        from asciidoctrine import Docinfo  # noqa: F401
+    def test_block_node_importable(self) -> None:
+        from asciidoctrine import BlockNode  # noqa: F401
 
-        assert Docinfo is not None
+        assert BlockNode is not None
+
+    def test_inline_node_importable(self) -> None:
+        from asciidoctrine import InlineNode  # noqa: F401
+
+        assert InlineNode is not None
 
     def test_document_importable(self) -> None:
         from asciidoctrine import Document  # noqa: F401
 
         assert Document is not None
 
-    def test_section_importable(self) -> None:
-        from asciidoctrine import Section  # noqa: F401
+    def test_extension_block_importable(self) -> None:
+        from asciidoctrine import ExtensionBlock  # noqa: F401
 
-        assert Section is not None
+        assert ExtensionBlock is not None
 
-    def test_paragraph_importable(self) -> None:
-        from asciidoctrine import Paragraph  # noqa: F401
+    def test_inline_image_importable(self) -> None:
+        from asciidoctrine import InlineImage  # noqa: F401
 
-        assert Paragraph is not None
+        assert InlineImage is not None
 
-    def test_text_importable(self) -> None:
-        from asciidoctrine import Text  # noqa: F401
+    def test_source_span_importable(self) -> None:
+        from asciidoctrine import SourceSpan  # noqa: F401
 
-        assert Text is not None
+        assert SourceSpan is not None
+
+    def test_column_spec_importable(self) -> None:
+        from asciidoctrine import ColumnSpec  # noqa: F401
+
+        assert ColumnSpec is not None
+
+    def test_footnote_entry_importable(self) -> None:
+        from asciidoctrine import FootnoteEntry  # noqa: F401
+
+        assert FootnoteEntry is not None
 
     def test_node_visitor_importable(self) -> None:
         from asciidoctrine import NodeVisitor  # noqa: F401
@@ -111,6 +136,17 @@ class TestPackageMetadata:
         assert not hasattr(asciidoctrine, "dumps")
         assert "loads" not in asciidoctrine.__all__
         assert "dumps" not in asciidoctrine.__all__
+        for removed in (
+            "Section",
+            "Paragraph",
+            "Text",
+            "Docinfo",
+            "extract_plain_text",
+            "get_document_title",
+            "partition_table_rows",
+        ):
+            assert not hasattr(asciidoctrine, removed)
+            assert removed not in asciidoctrine.__all__
 
         assert not hasattr(lark_parser, "AsciiDocSyntaxError")
         assert not hasattr(lark_parser, "ASTSyntaxAuditor")

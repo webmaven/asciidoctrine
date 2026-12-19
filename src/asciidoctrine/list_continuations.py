@@ -16,6 +16,7 @@ from .nodes import (
     ListItem,
     Node,
     Paragraph,
+    SourceSpan,
     Text,
 )
 
@@ -230,21 +231,39 @@ def merge_consecutive_lists(blocks: Sequence[BlockNode]) -> list[Node]:
         ):
             prev_block.items.extend(current_block.items)
             if prev_block.location and current_block.location:
-                prev_block.location[1] = current_block.location[1]
+                prev_block.location = SourceSpan(
+                    prev_block.location.start_line,
+                    prev_block.location.start_col,
+                    current_block.location.end_line,
+                    current_block.location.end_col,
+                    prev_block.location.file or current_block.location.file,
+                )
         elif not has_metadata and (
             isinstance(current_block, DescriptionList)
             and isinstance(prev_block, DescriptionList)
         ):
             prev_block.items.extend(current_block.items)
             if prev_block.location and current_block.location:
-                prev_block.location[1] = current_block.location[1]
+                prev_block.location = SourceSpan(
+                    prev_block.location.start_line,
+                    prev_block.location.start_col,
+                    current_block.location.end_line,
+                    current_block.location.end_col,
+                    prev_block.location.file or current_block.location.file,
+                )
         elif not has_metadata and (
             isinstance(current_block, CalloutList)
             and isinstance(prev_block, CalloutList)
         ):
             prev_block.items.extend(current_block.items)
             if prev_block.location and current_block.location:
-                prev_block.location[1] = current_block.location[1]
+                prev_block.location = SourceSpan(
+                    prev_block.location.start_line,
+                    prev_block.location.start_col,
+                    current_block.location.end_line,
+                    current_block.location.end_col,
+                    prev_block.location.file or current_block.location.file,
+                )
         else:
             merged_blocks.append(current_block)
     return merged_blocks

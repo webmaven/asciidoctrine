@@ -10,13 +10,20 @@ import pytest
 
 from asciidoctrine.auditor import ASTSyntaxAuditor, PermissiveSyntaxWarningAuditor
 from asciidoctrine.errors import AsciiDocSyntaxError
-from asciidoctrine.nodes import DescriptionList, Node, Paragraph, TableCell, Text
+from asciidoctrine.nodes import (
+    DescriptionList,
+    Node,
+    Paragraph,
+    SourceSpan,
+    TableCell,
+    Text,
+)
 
 pytestmark = pytest.mark.unit
 
 
-def _loc(line: int, col: int = 1) -> list[dict[str, int]]:
-    return [{"line": line, "col": col}]
+def _loc(line: int, col: int = 1) -> SourceSpan:
+    return SourceSpan(start_line=line, start_col=col, end_line=line, end_col=col)
 
 
 class TestASTSyntaxAuditorOrigin:

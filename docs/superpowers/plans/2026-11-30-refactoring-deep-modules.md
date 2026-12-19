@@ -398,7 +398,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
 
 #### Tier 1 — `asciidoctrine` Core `Node` Unification, `asg_serializer` Extraction & Public API Lock
 
-- [ ] **Task 8.1 (`asciidoctrine` — Pure Typed `Node` Hierarchy, `SourceSpan`, `ColumnSpec`, `FootnoteEntry` & `asg_serializer` Extraction):**
+- [x] **Task 8.1 (`asciidoctrine` — Pure Typed `Node` Hierarchy, `SourceSpan`, `ColumnSpec`, `FootnoteEntry` & `asg_serializer` Extraction):**
   - **Eliminate remaining dict islands inside `Node` (`SourceSpan` & `ColumnSpec`):**
     - Introduce `@dataclass(frozen=True, slots=True) class SourceSpan` (`start_line: int`, `start_col: int`, `end_line: int`, `end_col: int`, `file: str | None = None`; exported in `asciidoctrine.__all__`) and migrate `Node.location: SourceSpan | None` across `nodes.py`, `transformers/`, `auditor.py`, and `resolver.py`.
     - Introduce `@dataclass(frozen=True, slots=True) class ColumnSpec` (`index: int`, `width: str`, `halign: str = "left"`, `valign: str = "top"`, `style: str = "default"`; exported in `asciidoctrine.__all__`) in `src/asciidoctrine/columns.py`, updating `parse_cols() -> list[ColumnSpec]`, `Table.columns: list[ColumnSpec] | None`, and `transformers/table_layout.py`.

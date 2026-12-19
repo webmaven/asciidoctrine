@@ -2,7 +2,15 @@ import pytest
 from lark import Token
 
 from asciidoctrine.list_continuations import merge_consecutive_lists
-from asciidoctrine.nodes import Document, Node, NodeTransformer, Paragraph, Span, Text
+from asciidoctrine.nodes import (
+    Document,
+    Node,
+    NodeTransformer,
+    Paragraph,
+    SourceSpan,
+    Span,
+    Text,
+)
 from asciidoctrine.transformers.block_transformer import BlockTransformer
 from asciidoctrine.transformers.inline_transformer import InlineTransformer
 
@@ -49,20 +57,20 @@ def test_get_list_level_ordered(transformer):
 def test_set_location_from_children(transformer):
     node = Node()
     child1 = Text("abc")
-    child1.location = [{"line": 1, "col": 1}, {"line": 1, "col": 3}]
+    child1.location = SourceSpan(1, 1, 1, 3)
 
     child2 = Text("def")
-    child2.location = [{"line": 1, "col": 5}, {"line": 1, "col": 7}]
+    child2.location = SourceSpan(1, 5, 1, 7)
 
     transformer._set_location_from_children(node, [child1, child2])
 
-    assert node.location == [{"line": 1, "col": 1}, {"line": 1, "col": 7}]
+    assert node.location == SourceSpan(1, 1, 1, 7)
 
 
 def test_set_location_from_children_with_newline(transformer):
     node = Node()
     child1 = Text("abc")
-    child1.location = [{"line": 1, "col": 1}, {"line": 1, "col": 3}]
+    child1.location = SourceSpan(1, 1, 1, 3)
 
     nl_token = Token("_NEWLINE", "\n")
     nl_token.line = 1
@@ -73,7 +81,7 @@ def test_set_location_from_children_with_newline(transformer):
     transformer._set_location_from_children(node, [child1, nl_token])
 
     # Should ignore NL token and only use child1
-    assert node.location == [{"line": 1, "col": 1}, {"line": 1, "col": 3}]
+    assert node.location == SourceSpan(1, 1, 1, 3)
 
 
 # NodeTransformer TDD Tests (Issue #73)
@@ -763,9 +771,9 @@ def test_paragraph_location_consolidation(transformer):
     meta = Meta()
     # Build two text-content lists (simulating two lines)
     t1 = Text("Hello")
-    t1.location = [{"line": 1, "col": 1}, {"line": 1, "col": 5}]
+    t1.location = SourceSpan(1, 1, 1, 5)
     t2 = Text(" world")
-    t2.location = [{"line": 1, "col": 6}, {"line": 1, "col": 11}]
+    t2.location = SourceSpan(1, 6, 1, 11)
     # paragraph receives lists of nodes per line
     result = transformer.paragraph(meta, [[t1], [t2]])
     # Should have a newline Text(\n) inserted between lines and then consolidated
@@ -829,7 +837,7 @@ def test_table_multiplier_expansion(transformer):
     cell.style = None
     cell.multiplier = 2
     # Give both cells a location on the same line so num_cols is computed
-    cell.location = [{"line": 1, "col": 1}, {"line": 1, "col": 10}]
+    cell.location = SourceSpan(1, 1, 1, 10)
 
     result = transformer.table(meta, [cell])
     # 2 cells on same line → num_cols=2, expanded into 1 row of 2 cells
@@ -852,7 +860,7 @@ def test_table_colspan_grid(transformer):
         c.halign = None
         c.valign = None
         c.style = None
-        c.location = [{"line": line, "col": 1}, {"line": line, "col": col_end}]
+        c.location = SourceSpan(line, 1, line, col_end)
         return c
 
     # Row 1: cell spanning 2 cols; Row 1 col 2 and 3 appear on same line → num_cols=2
@@ -894,7 +902,7 @@ def test_table_num_cols_zero_guard(transformer):
 
 
 def _loc(l1, c1, l2, c2):
-    return [{"line": l1, "col": c1}, {"line": l2, "col": c2}]
+    return SourceSpan(l1, c1, l2, c2)
 
 
 def test_merge_consecutive_lists_ulist_updates_location(transformer):
@@ -913,7 +921,7 @@ def test_merge_consecutive_lists_ulist_updates_location(transformer):
 
     result = merge_consecutive_lists([l1, l2])
     assert len(result) == 1
-    assert result[0].location[1] == {"line": 2, "col": 9}
+    assert result[0].location == SourceSpan(1, 1, 2, 9)
 
 
 def test_merge_consecutive_lists_dlist_updates_location(transformer):
@@ -927,7 +935,7 @@ def test_merge_consecutive_lists_dlist_updates_location(transformer):
 
     result = merge_consecutive_lists([dl1, dl2])
     assert len(result) == 1
-    assert result[0].location[1] == {"line": 5, "col": 10}
+    assert result[0].location == SourceSpan(1, 1, 5, 10)
 
 
 def test_merge_consecutive_lists_callout_updates_location(transformer):
@@ -941,7 +949,7 @@ def test_merge_consecutive_lists_callout_updates_location(transformer):
 
     result = merge_consecutive_lists([cl1, cl2])
     assert len(result) == 1
-    assert result[0].location[1] == {"line": 11, "col": 5}
+    assert result[0].location == SourceSpan(10, 1, 11, 5)
 
 
 def test_nest_list_items_stack_pops_on_level_decrease(transformer):
@@ -1145,7 +1153,7 @@ def test_set_location_from_children_tree_branch(transformer):
     node = Paragraph()
     transformer._set_location_from_children(node, [tree])
     assert node.location is not None
-    assert node.location[0]["line"] == 5
+    assert node.location.start_line == 5
 
 
 # ---------------------------------------------------------------------------
@@ -1241,7 +1249,7 @@ def test_nest_list_items_nested_list_location_updated_by_second_item(transformer
     nested = result[0].blocks[0]
     assert isinstance(nested, ASTList)
     assert nested.location is not None
-    assert nested.location[1]["line"] == 3  # end updated to A.2's line
+    assert nested.location.end_line == 3  # end updated to A.2's line
 
 
 # ---------------------------------------------------------------------------
@@ -1270,10 +1278,7 @@ def test_indented_literal_transformer(transformer):
     assert result.form == "indented"
     assert len(result.inlines) == 1
     assert result.inlines[0].value == "line 1\n  *line 2*"
-    assert result.inlines[0].location == [
-        {"line": 1, "col": 5},
-        {"line": 2, "col": 14},
-    ]
+    assert result.inlines[0].location == SourceSpan(1, 5, 2, 14)
 
 
 # ---------------------------------------------------------------------------
@@ -1287,13 +1292,13 @@ def test_paragraph_consolidation_sets_location_from_second_text(transformer):
 
     t1 = Text("hello")  # location = None
     t2 = Text(" world")
-    t2.location = [{"line": 1, "col": 7}, {"line": 1, "col": 12}]
+    t2.location = SourceSpan(1, 7, 1, 12)
 
     result = transformer.paragraph(None, [[t1, t2]])
     assert isinstance(result, Paragraph)
     merged = result.inlines[0]
     assert merged.value == "hello world"
-    assert merged.location == [{"line": 1, "col": 7}, {"line": 1, "col": 12}]
+    assert merged.location == SourceSpan(1, 7, 1, 12)
 
 
 # ---------------------------------------------------------------------------
@@ -1320,7 +1325,7 @@ def test_indented_literal_deeper_first_line_and_unpaired_children(transformer):
     res = transformer.indented_literal(None, [lead1, line1, lead2, line2])
     assert isinstance(res, Literal)
     assert res.inlines[0].value == "  deep\nshallow"
-    assert res.inlines[0].location == [{"line": 1, "col": 3}, {"line": 2, "col": 9}]
+    assert res.inlines[0].location == SourceSpan(1, 3, 2, 9)
 
     # Non-token pair + trailing unpaired item
     res_mixed = transformer.indented_literal(
@@ -1336,18 +1341,18 @@ def test_paragraph_first_line_and_list_principal_loc_fallback(transformer):
 
     t1 = Text("a")
     t2 = Text("b")
-    t2.location = [{"line": 1, "col": 2}, {"line": 1, "col": 2}]
+    t2.location = SourceSpan(1, 2, 1, 2)
     merged = transformer.list_item_principal_content(None, [[t1, t2]])
     assert len(merged) == 1
-    assert merged[0].location == [{"line": 1, "col": 2}, {"line": 1, "col": 2}]
+    assert merged[0].location == SourceSpan(1, 2, 1, 2)
 
 
 def test_dlist_term_strips_leading_space_and_updates_location(transformer):
     t = Text("  Term")
-    t.location = [{"line": 1, "col": 1}, {"line": 1, "col": 6}]
+    t.location = SourceSpan(1, 1, 1, 6)
     term = transformer.dlist_term(None, [[t], Token("DLIST_MARKER", "::")])
     assert term.inlines[0].value == "Term"
-    assert term.inlines[0].location[0]["col"] == 3
+    assert term.inlines[0].location.start_col == 3
 
 
 def test_list_attributes_and_item_two_children(transformer):
@@ -1499,14 +1504,14 @@ def test_task_2_3_shared_helpers_and_pure_modules():
 
     # 1. consolidate_adjacent_text_nodes
     t1 = Text("Hello ")
-    t1.location = [{"line": 1, "col": 1}, {"line": 1, "col": 6}]
+    t1.location = SourceSpan(1, 1, 1, 6)
     t2 = Text("world")
-    t2.location = [{"line": 1, "col": 7}, {"line": 1, "col": 11}]
+    t2.location = SourceSpan(1, 7, 1, 11)
     t3 = Text("!", attributes={"role": "em"})
     merged_text = consolidate_adjacent_text_nodes([t1, t2, t3])
     assert len(merged_text) == 2
     assert merged_text[0].value == "Hello world"
-    assert merged_text[0].location == [{"line": 1, "col": 1}, {"line": 1, "col": 11}]
+    assert merged_text[0].location == SourceSpan(1, 1, 1, 11)
 
     # 2. table_layout
     assert infer_table_column_count("3*") == 3

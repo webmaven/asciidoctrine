@@ -1,7 +1,22 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any
+
+__all__ = ["ColumnSpec", "parse_cols"]
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnSpec:
+    """Typed column specification parsed from an AsciiDoc table `cols` attribute."""
+
+    index: int
+    width: str
+    halign: str = "left"
+    valign: str = "top"
+    style: str = "default"
+
 
 """
 AsciiDoc column attribute DSL parser for tables.
@@ -53,9 +68,7 @@ def _format_percentage(val: float) -> str:
     return f"{formatted}%"
 
 
-def parse_cols(
-    cols_str: str | None, fallback_col_count: int = 0
-) -> list[dict[str, Any]]:
+def parse_cols(cols_str: str | None, fallback_col_count: int = 0) -> list[ColumnSpec]:
     """Parse an AsciiDoc `cols` attribute string into structured column definitions.
 
     [parameters]
@@ -63,20 +76,20 @@ def parse_cols(
     `fallback_col_count` (int, optional):: Number of default columns to generate if `cols_str` is empty or None. Defaults to `0`.
 
     [returns]
-    `list[dict[str, Any]]`:: List of column metadata dictionaries with keys: 'index', 'width', 'halign', 'valign', 'style'.
+    `list[ColumnSpec]`:: List of typed `ColumnSpec` definitions.
     """
     if not cols_str or not cols_str.strip():
         if fallback_col_count <= 0:
             return []
         equal_pct = _format_percentage(100.0 / fallback_col_count)
         return [
-            {
-                "index": i,
-                "width": equal_pct,
-                "halign": "left",
-                "valign": "top",
-                "style": "default",
-            }
+            ColumnSpec(
+                index=i,
+                width=equal_pct,
+                halign="left",
+                valign="top",
+                style="default",
+            )
             for i in range(fallback_col_count)
         ]
 
@@ -86,13 +99,13 @@ def parse_cols(
             return []
         equal_pct = _format_percentage(100.0 / fallback_col_count)
         return [
-            {
-                "index": i,
-                "width": equal_pct,
-                "halign": "left",
-                "valign": "top",
-                "style": "default",
-            }
+            ColumnSpec(
+                index=i,
+                width=equal_pct,
+                halign="left",
+                valign="top",
+                style="default",
+            )
             for i in range(fallback_col_count)
         ]
 
@@ -158,7 +171,7 @@ def parse_cols(
     if has_numeric_ratio and ratio_sum <= 0:
         return []
 
-    result: list[dict[str, Any]] = []
+    result: list[ColumnSpec] = []
     for i, col in enumerate(raw_cols):
         rw = col["raw_width"]
         if rw and rw.endswith("%"):
@@ -170,13 +183,13 @@ def parse_cols(
             width_str = _format_percentage(100.0 / total_cols)
 
         result.append(
-            {
-                "index": i,
-                "width": width_str,
-                "halign": col["halign"],
-                "valign": col["valign"],
-                "style": col["style"],
-            }
+            ColumnSpec(
+                index=i,
+                width=width_str,
+                halign=col["halign"],
+                valign=col["valign"],
+                style=col["style"],
+            )
         )
 
     return result

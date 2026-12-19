@@ -241,6 +241,7 @@ def test_syntax_auditor_malformed_macro_footnote_and_cell_spec():
     from asciidoctrine.nodes import (
         Document,
         Paragraph,
+        SourceSpan,
         Table,
         TableCell,
         TableRow,
@@ -253,14 +254,14 @@ def test_syntax_auditor_malformed_macro_footnote_and_cell_spec():
 
     # Direct ASTSyntaxAuditor checks for unclosed footnote and malformed table cell specs
     para = Paragraph(inlines=[Text("See footnote:[unclosed")])
-    para.location = [{"line": 1, "col": 1}, {"line": 1, "col": 22}]
+    para.location = SourceSpan(1, 1, 1, 22)
     aud = ASTSyntaxAuditor(["See footnote:[unclosed"])
     with pytest.raises(AsciiDocSyntaxError, match="Unclosed inline footnote"):
         aud.visit(Document(blocks=[para]))
 
     for bad_cell_line in ("|1..2+ x", "|2. x", "|2 x"):
         cell = TableCell(blocks=[Paragraph(inlines=[Text("x")])])
-        cell.location = [{"line": 1, "col": 1}, {"line": 1, "col": len(bad_cell_line)}]
+        cell.location = SourceSpan(1, 1, 1, len(bad_cell_line))
         tbl = Table(rows=[TableRow(cells=[cell])])
         aud_tbl = ASTSyntaxAuditor([bad_cell_line])
         with pytest.raises(AsciiDocSyntaxError, match="Malformed table cell specifier"):

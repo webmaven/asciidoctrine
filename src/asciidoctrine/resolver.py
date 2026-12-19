@@ -11,10 +11,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol, cast
 
 from . import workspace
+from .asg_serializer import serialize_to_asg
 from .attributes import resolve_attribute_map, substitute_attributes
 from .columns import parse_cols
 from .docinfo import resolve_docinfo
-from .footnotes import FootnoteRegistry
+from .footnotes import FootnoteEntry, FootnoteRegistry
 from .nodes import (
     AttributeEntry,
     Attributes,
@@ -25,11 +26,12 @@ from .nodes import (
     Node,
     NodeTransformer,
     Ref,
+    SourceSpan,
     Table,
     Text,
 )
 
-__all__ = ["ASGResolver", "MacroHandler", "clean_asg_for_tck", "resolve_to_ast"]
+__all__ = ["ASGResolver", "MacroHandler", "resolve_to_ast"]
 
 
 class MacroHandler(Protocol):
@@ -70,52 +72,6 @@ def _parse_inline_macro_attrs(raw: str) -> dict[str, Any]:
             attrs[str(positional)] = token.strip("\"'")
             positional += 1
     return attrs
-
-
-def _strip_locations(obj: Any) -> Any:
-    """Recursively remove ``location`` keys from an ASG structure."""
-    if isinstance(obj, dict):
-        return {k: _strip_locations(v) for k, v in obj.items() if k != "location"}
-    if isinstance(obj, list):
-        return [_strip_locations(item) for item in obj]
-    return obj
-
-
-def clean_asg_for_tck(obj: Any, *, include_locations: bool = False) -> Any:
-    """
-    Canonicalize an ASG dictionary or list for AsciiDoc TCK comparison.
-
-    Strips ``index`` keys, omits ``location`` keys unless ``include_locations``
-    is ``True``, and omits empty child collections (``blocks``, ``inlines``,
-    ``items``).
-
-    *Parameters:*
-
-    `obj`:: ASG dictionary, list, or scalar value to canonicalize.
-    `include_locations`:: When ``True``, preserve ``location`` metadata.
-
-    *Returns:*
-
-    A TCK-canonicalized copy of `obj`.
-    """
-    if isinstance(obj, dict):
-        res: dict[str, Any] = {}
-        for k, v in obj.items():
-            if k == "location" and not include_locations:
-                continue
-            if k == "index":
-                continue
-            res[k] = clean_asg_for_tck(v, include_locations=include_locations)
-
-        for key in ("blocks", "inlines", "items"):
-            if key in res and not res[key]:
-                del res[key]
-        return res
-    if isinstance(obj, list):
-        return [
-            clean_asg_for_tck(item, include_locations=include_locations) for item in obj
-        ]
-    return obj
 
 
 class ASGResolver(NodeTransformer):
@@ -176,8 +132,8 @@ class ASGResolver(NodeTransformer):
         return super().visit(node, **kwargs)
 
     @property
-    def footnotes(self) -> list[dict[str, Any]]:
-        """Return collected footnote dictionaries from the active resolution pass."""
+    def footnotes(self) -> list[FootnoteEntry]:
+        """Return collected footnote entries from the active resolution pass."""
         return self.footnote_registry.footnotes
 
     def resolve(self, node: Node, *, include_locations: bool = True) -> dict[str, Any]:
@@ -200,17 +156,21 @@ class ASGResolver(NodeTransformer):
         copied_node = copy.deepcopy(node)
         if isinstance(copied_node, Document):
             resolved_doc = self.resolve_to_ast(copied_node)
-            asg = resolved_doc.to_dict()
+            asg = cast(
+                dict[str, Any],
+                serialize_to_asg(resolved_doc, include_locations=include_locations),
+            )
             if asg.get("name") == "document" and "attributes" in asg:
                 asg["attributes"] = self.resolved_attributes
         else:
             self.footnote_registry.reset()
             self.warnings = []
             self.visit(copied_node)
-            asg = copied_node.to_dict()
+            asg = cast(
+                dict[str, Any],
+                serialize_to_asg(copied_node, include_locations=include_locations),
+            )
 
-        if not include_locations:
-            return cast(dict[str, Any], _strip_locations(asg))
         return asg
 
     def resolve_to_ast(self, doc: Document) -> Document:
@@ -289,23 +249,29 @@ class ASGResolver(NodeTransformer):
             if not curr:
                 return
             group_attrs: dict[str, Any] = {}
-            first_loc = None
-            last_loc = None
+            first_loc: SourceSpan | None = None
+            last_loc: SourceSpan | None = None
             for entry in curr:
                 name = entry.attribute_name
                 val = entry.value
                 loc = entry.location
-                if loc and len(loc) >= 2:
+                if loc is not None:
                     if first_loc is None:
-                        first_loc = loc[0]
-                    last_loc = loc[1]
+                        first_loc = loc
+                    last_loc = loc
                 group_attrs[name] = {"value": val}
-                if loc:
+                if loc is not None:
                     group_attrs[name]["location"] = loc
 
             attributes_node = Attributes(group_attrs)
-            if first_loc and last_loc:
-                attributes_node.location = [first_loc, last_loc]
+            if first_loc is not None and last_loc is not None:
+                attributes_node.location = SourceSpan(
+                    first_loc.start_line,
+                    first_loc.start_col,
+                    last_loc.end_line,
+                    last_loc.end_col,
+                    first_loc.file or last_loc.file,
+                )
             dest.append(attributes_node)
             curr.clear()
 
@@ -417,9 +383,9 @@ class ASGResolver(NodeTransformer):
                     if col_idx < len(node.columns):
                         col_spec = node.columns[col_idx]
                         if cell.halign is None:
-                            cell.halign = col_spec.get("halign")
+                            cell.halign = col_spec.halign
                         if cell.valign is None:
-                            cell.valign = col_spec.get("valign")
+                            cell.valign = col_spec.valign
                     col_idx += getattr(cell, "colspan", 1) or 1
         return node
 
@@ -479,15 +445,14 @@ class ASGResolver(NodeTransformer):
                 "same_file" if matching_file == self.current_file_id else "cross_file"
             )
         else:
-            loc = node.location[0] if node.location else {}
             self.warnings.append(
                 {
                     "type": "unresolved_xref",
                     "target": target_str,
                     "message": f"Unresolved cross-reference: {target_str}",
                     "location": node.location,
-                    "line": loc.get("line"),
-                    "column": loc.get("col"),
+                    "line": node.location.start_line if node.location else None,
+                    "column": node.location.start_col if node.location else None,
                 }
             )
             node.resolved_strategy = "unresolved"

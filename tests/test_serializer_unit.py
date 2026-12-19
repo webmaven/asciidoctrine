@@ -19,6 +19,7 @@ from asciidoctrine.nodes import (
     Document,
     Example,
     Image,
+    InlineImage,
     InlinePassthrough,
     InlineStem,
     Kbd,
@@ -364,13 +365,13 @@ def test_visit_ref_footnote_with_target_no_label():
 
 
 def test_visit_image_block_form():
-    img = Image(target="diagram.png", alt="A diagram", type="block")
+    img = Image(target="diagram.png", alt="A diagram")
     out = _ser(img)
     assert out == "image::diagram.png[A diagram]\n"
 
 
 def test_visit_image_inline_form():
-    img = Image(target="icon.png", alt="icon", type="inline")
+    img = InlineImage(target="icon.png", alt="icon")
     out = _ser(img)
     assert out == "image:icon.png[icon]"
 

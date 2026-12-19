@@ -44,7 +44,7 @@ class ASTSyntaxAuditor(NodeVisitor):
         `node`:: The `DescriptionList` AST node to inspect.
         """
         if node.location:
-            line_idx = node.location[0].get("line", 1)
+            line_idx = node.location.start_line
             if 1 <= line_idx <= len(self.source_lines):
                 line = self.source_lines[line_idx - 1]
                 if re.match(r"^\s*\*\s+.+::(?:\s|$)", line):
@@ -69,7 +69,7 @@ class ASTSyntaxAuditor(NodeVisitor):
         `node`:: The `Paragraph` AST node to inspect.
         """
         if node.location:
-            line_idx = node.location[0].get("line", 1)
+            line_idx = node.location.start_line
         else:
             line_idx = 1
 
@@ -179,8 +179,8 @@ class ASTSyntaxAuditor(NodeVisitor):
         `node`:: The `TableCell` AST node to inspect.
         """
         if node.location:
-            line_idx = node.location[0].get("line")
-            col_idx = node.location[0].get("col", 1)
+            line_idx = node.location.start_line
+            col_idx = node.location.start_col
             if line_idx and 1 <= line_idx <= len(self.source_lines):
                 line = self.source_lines[line_idx - 1]
                 cell_text = line[col_idx - 1 :]
@@ -213,7 +213,7 @@ class ASTSyntaxAuditor(NodeVisitor):
 
     def generic_visit(self, node: Node, **kwargs: Any) -> Any:
         if getattr(node, "is_macro", False) and node.location:
-            line_idx = node.location[0].get("line")
+            line_idx = node.location.start_line
             if line_idx and 1 <= line_idx <= len(self.source_lines):
                 line = self.source_lines[line_idx - 1]
                 line_strip = line.strip()
@@ -256,7 +256,7 @@ class PermissiveSyntaxWarningAuditor(NodeVisitor):
         `node`:: The `DescriptionList` AST node to inspect.
         """
         if node.location:
-            line_idx = node.location[0].get("line", 1)
+            line_idx = node.location.start_line
             if 1 <= line_idx <= len(self.source_lines):
                 line = self.source_lines[line_idx - 1]
                 if re.match(r"^\s*\*\s+.+::(?:\s|$)", line):

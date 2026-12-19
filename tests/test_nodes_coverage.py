@@ -1,6 +1,7 @@
 import pytest
 
 import asciidoctrine
+from asciidoctrine import serialize_to_asg
 from asciidoctrine.nodes import (
     Audio,
     Button,
@@ -38,16 +39,16 @@ def test_package_init_exports():
 
 def test_node_to_dict_and_properties():
     docinfo = Docinfo(head_content="<meta>", footer_content="<footer>")
-    assert docinfo.to_dict()["head_content"] == "<meta>"
-    assert docinfo.to_dict()["footer_content"] == "<footer>"
+    assert serialize_to_asg(docinfo)["head_content"] == "<meta>"
+    assert serialize_to_asg(docinfo)["footer_content"] == "<footer>"
 
     page_break = PageBreak()
     assert page_break.name == "page_break"
-    assert page_break.to_dict()["name"] == "page_break"
+    assert serialize_to_asg(page_break)["name"] == "page_break"
 
     thematic_break = ThematicBreak()
     assert thematic_break.name == "thematic_break"
-    assert thematic_break.to_dict()["name"] == "thematic_break"
+    assert serialize_to_asg(thematic_break)["name"] == "thematic_break"
 
     toc = Toc(attributes={"levels": "3"})
     assert toc.name == "toc"

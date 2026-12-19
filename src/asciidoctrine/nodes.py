@@ -1,18 +1,37 @@
 from __future__ import annotations
 
+import difflib
 import re
 import warnings
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from typing import (
     TYPE_CHECKING,
     Any,
+    Never,
     Protocol,
+    TypeVar,
     cast,
     runtime_checkable,
 )
 
 if TYPE_CHECKING:
+    from .columns import ColumnSpec
+    from .footnotes import FootnoteEntry
     from .loader import FileProvider
+
+NodeT = TypeVar("NodeT", bound="Node")
+
+
+@dataclass(frozen=True, slots=True)
+class SourceSpan:
+    """Typed inclusive 1-based source location span for an AST node."""
+
+    start_line: int
+    start_col: int
+    end_line: int
+    end_col: int
+    file: str | None = None
 
 
 @runtime_checkable
@@ -65,21 +84,17 @@ class Node:
     ----
     """
 
-    # Controls whether self.attributes is automatically serialized in to_dict()
-    _should_serialize_attributes: bool = True
     _source_text: str | None = None
 
     def __init__(
         self,
-        children: Sequence[Node] | None = None,
         attributes: dict[str, Any] | None = None,
     ) -> None:
-        self.children: list[Node] = list(children) if children else []
         self.name: str = "unknown"
         self.type: str = "block"
         self.attributes: dict[str, Any] = dict(attributes) if attributes else {}
         self._title: Title | None = None
-        self.location: list[dict[str, int]] | None = None
+        self.location: SourceSpan | None = None
         self._source_text: str | None = None
 
     def __repr__(self) -> str:
@@ -139,6 +154,37 @@ class Node:
         return (
             attr_title.plain_text if isinstance(attr_title, Node) else str(attr_title)
         )
+
+    @property
+    def id(self) -> str | None:
+        """Return the element ID from `attributes['id']` if present."""
+        raw = self.attributes.get("id")
+        if raw is None:
+            return None
+        if isinstance(raw, Node):
+            return raw.plain_text
+        if hasattr(raw, "value"):
+            return str(raw.value)
+        return str(raw)
+
+    @id.setter
+    def id(self, value: str | None) -> None:
+        if value is None:
+            self.attributes.pop("id", None)
+        else:
+            self.attributes["id"] = value
+
+    @property
+    def role(self) -> str | None:
+        """Return the raw role string from `attributes['role']` if present."""
+        raw = self.attributes.get("role")
+        if raw is None:
+            return None
+        if isinstance(raw, str):
+            return raw
+        if isinstance(raw, (list, tuple, set)):
+            return " ".join(str(r) for r in raw if r)
+        return str(raw)
 
     @property
     def roles(self) -> tuple[str, ...]:
@@ -276,65 +322,11 @@ class Node:
             )
 
     def append(self, child: Node) -> None:
-        self.children.append(child)
+        raise TypeError(f"{type(self).__name__} does not support append()")
 
     def get_child_collections(self) -> dict[str, list[Node]]:
         """Return a mapping of collection names to lists of child nodes."""
-        return {"children": self.children} if self.children else {}
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize to ASG-compatible dictionary."""
-        data: dict[str, Any] = {"name": self.name, "type": self.type}
-
-        # Handle location
-        if self.location:
-            data["location"] = self.location
-
-        # Handle simple attributes
-        for attr in [
-            "variant",
-            "kind",
-            "form",
-            "delimiter",
-            "level",
-            "marker",
-            "checked",
-            "target",
-            "value",
-            "attribute_name",
-            "colspan",
-            "rowspan",
-            "halign",
-            "valign",
-            "style",
-            "attribution",
-            "citetitle",
-            "resolved_strategy",
-            "resolved_file_target",
-            "resolved_anchor_target",
-            "index",
-            "columns",
-        ]:
-            if hasattr(self, attr):
-                val = getattr(self, attr)
-                if val is not None:
-                    data[attr] = val
-
-        abs_level = getattr(self, "absolute_level", None)
-        if abs_level is not None:
-            data["absolute-level"] = abs_level
-
-        # Handle child nodes
-        for key, nodes in self.get_child_collections().items():
-            data[key] = [n.to_dict() for n in nodes]
-
-        if self.title is not None:
-            data["title"] = self.title.to_list()
-
-        if self.attributes and self._should_serialize_attributes:
-            data["attributes"] = self.attributes
-
-        return data
+        return {}
 
     def walk(self) -> Iterator[Node]:
         """Walk the AST, yielding each node."""
@@ -342,6 +334,81 @@ class Node:
         for collection in self.get_child_collections().values():
             for child in collection:
                 yield from child.walk()
+
+    def find_all(
+        self,
+        node_type: type[NodeT] | tuple[type[NodeT], ...],
+        *,
+        role: str | None = None,
+    ) -> list[NodeT]:
+        """Return all descendant nodes (including self) matching `node_type` and optional `role`."""
+        matches: list[NodeT] = []
+        for node in self.walk():
+            if isinstance(node, node_type) and (role is None or node.has_role(role)):
+                matches.append(node)
+        return matches
+
+    def find_first(
+        self,
+        node_type: type[NodeT] | tuple[type[NodeT], ...],
+        *,
+        role: str | None = None,
+    ) -> NodeT | None:
+        """Return the first descendant node (including self) matching `node_type` and optional `role`."""
+        for node in self.walk():
+            if isinstance(node, node_type) and (role is None or node.has_role(role)):
+                return node
+        return None
+
+    def pretty(self, *, include_locations: bool = False) -> str:
+        """Return a compact, indented human-readable tree outline for debugging."""
+        lines: list[str] = []
+
+        def _fmt(node: Node, indent: int) -> None:
+            prefix = "  " * indent
+            loc = ""
+            if include_locations and node.location is not None:
+                s = node.location
+                loc = f" [{s.start_line}:{s.start_col}-{s.end_line}:{s.end_col}]"
+            lines.append(f"{prefix}{node!r}{loc}")
+            for coll in node.get_child_collections().values():
+                for child in coll:
+                    _fmt(child, indent + 1)
+
+        _fmt(self, 0)
+        return "\n".join(lines)
+
+    if not TYPE_CHECKING:
+
+        def __getattr__(self, name: str) -> Never:
+            if name.startswith("_"):
+                raise AttributeError(name)
+            cls_name = type(self).__name__
+            if name == "to_dict":
+                raise AttributeError(
+                    f"'{cls_name}' has no attribute 'to_dict'; use serialize_to_asg(node) instead."
+                )
+            if name in ("get", "keys", "items", "values"):
+                raise AttributeError(
+                    f"'{cls_name}' is a typed Node, not a dict (no '.{name}()'); "
+                    f"access typed attributes directly or use serialize_to_asg(node)."
+                )
+            if name in self.attributes:
+                raise AttributeError(
+                    f"'{cls_name}' has no attribute '{name}', but '{name}' is in "
+                    f"node.attributes; use node.attributes.get({name!r})."
+                )
+            colls = list(self.get_child_collections().keys())
+            candidates = list(vars(self).keys()) + colls
+            close = difflib.get_close_matches(name, candidates, n=3, cutoff=0.6)
+            hint = ""
+            if close:
+                hint = f" Did you mean: {', '.join(close)}?"
+            elif colls:
+                hint = f" Child collections: {', '.join(colls)}."
+            raise AttributeError(
+                f"'{cls_name}' object has no attribute '{name}'.{hint}"
+            )
 
 
 class InlineNode(Node):
@@ -386,8 +453,6 @@ class BlockNode(Node):
 class Docinfo(Node):
     """Represents header and footer injected document metadata."""
 
-    _should_serialize_attributes = False
-
     def __init__(
         self,
         head_content: str = "",
@@ -399,12 +464,6 @@ class Docinfo(Node):
         self.type = "metadata"
         self.head_content = head_content
         self.footer_content = footer_content
-
-    def to_dict(self) -> dict[str, Any]:
-        data = super().to_dict()
-        data["head_content"] = self.head_content
-        data["footer_content"] = self.footer_content
-        return data
 
 
 class Document(BlockNode):
@@ -441,8 +500,6 @@ class Document(BlockNode):
     ----
     """
 
-    _should_serialize_attributes = False
-
     def get_child_collections(self) -> dict[str, list[Node]]:
         return {"blocks": self.blocks}
 
@@ -465,33 +522,15 @@ class Document(BlockNode):
         self.included_files: list[str] = []
         self.base_dir: str | None = base_dir
         self.safe_mode: int = safe_mode
-        self.footnotes: list[dict[str, Any]] = []
+        self.footnotes: list[FootnoteEntry] = []
         self.loader: FileProvider | None = None
 
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize document with header and resolved attributes."""
-        data = super().to_dict()
-        if self.attributes or self.header:
-            resolved_attrs = {}
-            for k, v in self.attributes.items():
-                if isinstance(v, list):
-                    resolved_attrs[k] = "".join(
-                        [
-                            getattr(n, "value", "") if hasattr(n, "value") else ""
-                            for n in v
-                        ]
-                    )
-                else:
-                    resolved_attrs[k] = str(v)
-            data["attributes"] = resolved_attrs
-
-        if self.header:
-            data["header"] = self.header.to_dict()
-        if hasattr(self, "docinfo") and self.docinfo:
-            data["docinfo"] = self.docinfo.to_dict()
-        if hasattr(self, "footnotes") and self.footnotes:
-            data["footnotes"] = self.footnotes
-        return data
+    @property
+    def document_title(self) -> str | None:
+        """Return the plain-text document title from `header.title` or `self.title_text`."""
+        if self.header and self.header.title:
+            return self.header.title.plain_text or None
+        return self.title_text or None
 
 
 class Title(InlineNode):
@@ -510,12 +549,8 @@ class Title(InlineNode):
         self.type = "inline"
         self.inlines: list[Node] = list(inlines) if inlines else []
 
-    def to_list(self) -> list[dict[str, Any]]:
-        """Return the list of serialized inlines."""
-        return [n.to_dict() for n in self.inlines]
 
-
-class Author(InlineNode):
+class Author(Node):
     """Represents an author entry in the document header."""
 
     def get_child_collections(self) -> dict[str, list[Node]]:
@@ -528,8 +563,11 @@ class Author(InlineNode):
     ):
         super().__init__(attributes=attributes)
         self.name = "author"
-        self.type = "inline"
+        self.type = "metadata"
         self.inlines: list[Node] = list(inlines) if inlines else []
+
+    def append(self, child: Node) -> None:
+        self.inlines.append(child)
 
     def to_asg_dict(self) -> dict[str, str]:
         """Parse author text into ASG `$defs/author` fields."""
@@ -576,7 +614,7 @@ class Author(InlineNode):
         return result
 
 
-class Revision(BlockNode):
+class Revision(Node):
     """Represents a revision entry in the document header."""
 
     def get_child_collections(self) -> dict[str, list[Node]]:
@@ -589,7 +627,7 @@ class Revision(BlockNode):
     ):
         super().__init__(attributes=attributes)
         self.name = "revision"
-        self.type = "block"
+        self.type = "metadata"
         self.value: str = ""
         self.inlines: list[Node] = list(inlines) if inlines else []
 
@@ -763,28 +801,9 @@ class DiscreteHeading(BlockNode):
         """
         self._absolute_level = validate_absolute_level(value, strict=strict)
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Serialize the discrete heading to an ASG-compatible dictionary representation.
-
-        Emits the standard heading ASG structure with `name`, `type`, `level`, and `title`,
-        omitting redundant `inlines` child collection keys. Emits `absolute-level` when set.
-
-        *Returns:*
-
-        A dictionary containing the ASG representation of this discrete heading.
-        """
-        data = super().to_dict()
-        data.pop("inlines", None)
-        if "title" not in data:
-            data["title"] = []
-        return data
-
 
 class Header(Node):
     """A container for the document's header metadata."""
-
-    _should_serialize_attributes = False
 
     def __init__(
         self,
@@ -828,17 +847,6 @@ class Header(Node):
         if self.revision:
             attrs.update(self.revision.parse_attributes())
         return attrs
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize header metadata per ASG schema (title, authors, optional docinfo)."""
-        header_data: dict[str, Any] = {}
-        if self.title:
-            header_data["title"] = [n.to_dict() for n in self.title.inlines]
-        if self.authors:
-            header_data["authors"] = [author.to_asg_dict() for author in self.authors]
-        if hasattr(self, "docinfo") and self.docinfo:
-            header_data["docinfo"] = self.docinfo.to_dict()
-        return header_data
 
 
 class Section(BlockNode):
@@ -1065,12 +1073,6 @@ class Menu(InlineNode):
             return f"{self.menu} > {' > '.join(self.items)}"
         return self.menu
 
-    def to_dict(self) -> dict[str, Any]:
-        data = super().to_dict()
-        data["menu"] = self.menu
-        data["items"] = self.items
-        return data
-
 
 class Callout(InlineNode):
     """An inline node representing a callout (e.g., <1>)."""
@@ -1256,34 +1258,7 @@ class Ref(InlineNode):
 
 class Image(BlockNode):
     """
-    A block or inline node representing an image macro.
-
-    Corresponds to the `pass:[image::target[attrlist]]` block macro or the
-    `pass:[image:target[attrlist]]` inline macro in AsciiDoc. Encapsulates the image
-    target URI or relative path, syntactic form, structural categorization
-    (`"block"` or `"inline"`), and named attributes (such as `alt`, `width`,
-    `height`, and `title`).
-
-    *Attributes:*
-
-    `target`:: Target specifier string representing the image file path or URL.
-    `form`:: Syntactic form identifier, always `"macro"`.
-    `type`:: Structural node categorization (`"block"` or `"inline"`).
-    `attributes`:: Mapping of image attributes including `alt`, `width`, `height`, and `title`.
-
-    *Example:*
-
-    [source,python]
-    ----
-    from asciidoctrine.nodes import Image
-
-    img = Image(target="sunset.jpg", alt="Sunset", attributes={"width": "300"})
-    assert img.name == "image"
-    assert img.form == "macro"
-    assert img.target == "sunset.jpg"
-    assert img.attributes["alt"] == "Sunset"
-    assert img.attributes["width"] == "300"
-    ----
+    A block-level node representing an image macro (`image::target[attrlist]`).
     """
 
     form: str = "macro"
@@ -1292,12 +1267,32 @@ class Image(BlockNode):
         self,
         target: str,
         alt: str = "",
-        type: str = "block",
         attributes: dict[str, Any] | None = None,
     ):
         super().__init__(attributes=attributes)
         self.name = "image"
-        self.type = type
+        self.type = "block"
+        self.target = target
+        if alt and "alt" not in self.attributes:
+            self.attributes["alt"] = alt
+
+
+class InlineImage(InlineNode):
+    """
+    An inline-level node representing an inline image or icon macro (`image:target[]`, `icon:name[]`).
+    """
+
+    form: str = "macro"
+
+    def __init__(
+        self,
+        target: str,
+        alt: str = "",
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
+        self.name = "image"
+        self.type = "inline"
         self.target = target
         if alt and "alt" not in self.attributes:
             self.attributes["alt"] = alt
@@ -1473,17 +1468,6 @@ class List(BlockNode):
         else:
             super().append(child)
 
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize list block to ASG-compatible dictionary."""
-        data = super().to_dict()
-        if self.numeration is not None:
-            data["numeration"] = self.numeration
-        if self.start is not None:
-            data["start"] = self.start
-        if self.reversed:
-            data["reversed"] = True
-        return data
-
 
 class ListItem(BlockNode):
     """
@@ -1577,6 +1561,12 @@ class DescriptionListItem(BlockNode):
         self.type = "block"
         self.terms = terms
         self.blocks: list[Node] = list(blocks) if blocks else []
+
+    @property
+    def plain_text(self) -> str:
+        """Return newline-joined plain text of terms followed by description blocks."""
+        parts = [t.plain_text for t in self.terms] + [b.plain_text for b in self.blocks]
+        return "\n".join(p for p in parts if p)
 
 
 class DescriptionListTerm(InlineNode):
@@ -1749,26 +1739,15 @@ class Listing(VerbatimBlockMixin, BlockNode):
         to the listing block's own start line (plus 1 for delimited blocks) or ``1``.
         """
         for inline in self.inlines:
-            if inline.location and isinstance(inline.location[0].get("line"), int):
-                return int(inline.location[0]["line"])
-        if self.location and isinstance(self.location[0].get("line"), int):
-            base = int(self.location[0]["line"])
+            if inline.location is not None:
+                return inline.location.start_line
+        if self.location is not None:
+            base = self.location.start_line
             return base + 1 if self.form == "delimited" else base
         return 1
 
     def append(self, child: Node) -> None:
         self.inlines.append(child)
-
-    @property
-    def id(self) -> str | None:
-        return self.attributes.get("id")
-
-    @id.setter
-    def id(self, value: str | None) -> None:
-        if value is None:
-            self.attributes.pop("id", None)
-        else:
-            self.attributes["id"] = value
 
     @property
     def language(self) -> str | None:
@@ -2126,16 +2105,22 @@ class Table(BlockNode):
     def __init__(
         self,
         rows: Sequence[TableRow] | None = None,
-        columns: Sequence[dict[str, Any]] | None = None,
+        columns: Sequence[ColumnSpec] | None = None,
         attributes: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(attributes=attributes)
         self.name = "table"
         self.type = "block"
         self.rows: list[TableRow] = list(rows) if rows else []
-        self.columns: list[dict[str, Any]] | None = (
+        self.columns: list[ColumnSpec] | None = (
             list(columns) if columns is not None else None
         )
+
+    def partition_rows(self) -> tuple[list[TableRow], list[TableRow]]:
+        """Partition rows into `(header_rows, body_rows)` without mutating this table."""
+        if self.has_option("header") and self.rows:
+            return [self.rows[0]], list(self.rows[1:])
+        return [], list(self.rows)
 
     def append(self, child: Node) -> None:
         if isinstance(child, TableRow):
@@ -2391,34 +2376,6 @@ class IndexTerm(InlineNode):
         """
         return {"inlines": self.inlines}
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Converts this `IndexTerm` AST node to an ASG-compliant dictionary representation.
-
-        Maps `terms[0]` to the required `"primary"` field, `terms[1]` to the optional
-        `"secondary"` field, and `terms[2]` to the optional `"tertiary"` field.
-        Derives `"visible"` as `True` when `variant == "flow_double"`, and `False`
-        otherwise. Retains `"variant"` for internal tooling (non-normative).
-
-        *Returns:*
-
-        A dictionary matching the Eclipse AsciiDoc Language ASG schema for index terms.
-        """
-        dct: dict[str, Any] = {
-            "name": self.name,
-            "type": self.type,
-            "primary": self.primary,
-            "visible": self.visible,
-            "variant": self.variant,
-        }
-        if self.secondary is not None:
-            dct["secondary"] = self.secondary
-        if self.tertiary is not None:
-            dct["tertiary"] = self.tertiary
-        if self.inlines:
-            dct["inlines"] = [child.to_dict() for child in self.inlines]
-        return dct
-
     def __init__(
         self,
         terms: Sequence[str],
@@ -2477,63 +2434,66 @@ class NodeTransformer(NodeVisitor):
 
 
 __all__ = [
-    "Admonition",
-    "AttributeEntry",
-    "Attributes",
-    "Audio",
-    "Author",
+    "SourceSpan",
+    "ChildCollection",
+    "Node",
+    "InlineNode",
     "BlockNode",
+    "Docinfo",
+    "Document",
+    "Title",
+    "Author",
+    "Revision",
+    "validate_absolute_level",
+    "DiscreteHeading",
+    "Header",
+    "Section",
+    "Paragraph",
+    "Text",
     "Break",
+    "InlinePassthrough",
+    "Kbd",
     "Button",
+    "Menu",
     "Callout",
+    "InlineStem",
     "CalloutList",
     "CalloutListItem",
-    "ChildCollection",
-    "Collapsible",
-    "Comment",
+    "Span",
+    "Ref",
+    "Image",
+    "InlineImage",
+    "Audio",
+    "Video",
+    "List",
+    "ListItem",
     "DescriptionList",
     "DescriptionListItem",
     "DescriptionListTerm",
-    "DiscreteHeading",
-    "Docinfo",
-    "Document",
-    "Example",
-    "ExtensionBlock",
-    "Header",
-    "Image",
-    "Include",
-    "IndexTerm",
-    "InlineNode",
-    "InlinePassthrough",
-    "InlineStem",
-    "Kbd",
-    "List",
-    "ListItem",
+    "VerbatimBlockMixin",
     "Listing",
     "Literal",
-    "Menu",
-    "Node",
-    "NodeTransformer",
-    "NodeVisitor",
-    "Open",
-    "PageBreak",
-    "Paragraph",
     "Passthrough",
-    "Quote",
-    "Ref",
-    "Revision",
-    "Section",
-    "Sidebar",
-    "Span",
+    "Comment",
     "Stem",
-    "Table",
-    "TableCell",
-    "TableRow",
-    "Text",
-    "ThematicBreak",
-    "Title",
-    "Toc",
-    "VerbatimBlockMixin",
+    "Example",
+    "Collapsible",
+    "Quote",
+    "Admonition",
+    "Sidebar",
     "Verse",
-    "Video",
+    "Open",
+    "ExtensionBlock",
+    "Table",
+    "TableRow",
+    "TableCell",
+    "ThematicBreak",
+    "PageBreak",
+    "AttributeEntry",
+    "Attributes",
+    "Include",
+    "Toc",
+    "IndexTerm",
+    "NodeVisitor",
+    "NodeTransformer",
 ]

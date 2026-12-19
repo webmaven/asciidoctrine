@@ -1,4 +1,4 @@
-"""Unit tests for ASG dictionary and AST convenience helpers (#180, #181)."""
+"""Unit tests for typed AST node helpers and ASG serialization (Task 8.1)."""
 
 from __future__ import annotations
 
@@ -7,116 +7,242 @@ import pytest
 import asciidoctrine
 from asciidoctrine import (
     ASGResolver,
-    extract_plain_text,
-    get_document_title,
+    Document,
+    Node,
+    WorkspaceCatalog,
+    parse_to_asg,
     parse_to_ast,
-    partition_table_rows,
+    serialize_to_asg,
+)
+from asciidoctrine.nodes import (
+    DescriptionList,
+    DescriptionListItem,
+    Paragraph,
+    Section,
+    Span,
+    Table,
+    Text,
+    Title,
 )
 
 pytestmark = pytest.mark.unit
 
 
-def test_asg_helpers_exported_in_all() -> None:
-    """Helpers are exported at top-level asciidoctrine.__all__."""
-    for name in ("extract_plain_text", "get_document_title", "partition_table_rows"):
+def test_task_8_1_exports_in_all() -> None:
+    """Top-level __all__ exports typed AST/ASG symbols and omits removed helpers."""
+    expected_present = (
+        "Node",
+        "BlockNode",
+        "InlineNode",
+        "Document",
+        "ExtensionBlock",
+        "InlineImage",
+        "SourceSpan",
+        "ColumnSpec",
+        "FootnoteEntry",
+        "serialize_to_asg",
+        "parse_to_asg",
+    )
+    for name in expected_present:
         assert name in asciidoctrine.__all__
 
-
-def test_extract_plain_text_on_asg_dicts_and_ast() -> None:
-    """extract_plain_text handles ASG dicts, inline spans, callouts, and AST nodes (#180)."""
-    ast = parse_to_ast("= Doc Title\n\nHello *bold* world.\n")
-    asg = ASGResolver().resolve(ast)
-
-    assert extract_plain_text(ast.blocks[0]) == "Hello bold world."
-    assert extract_plain_text(asg["blocks"][0]) == "Hello bold world."
-    assert extract_plain_text([{"name": "text", "value": "A"}, "B"]) == "AB"
-    assert extract_plain_text({"name": "callout", "value": 1}) == "<1>"
-    assert (
-        extract_plain_text({"name": "verse", "inlines": [{"value": "line"}]}) == "line"
+    removed = (
+        "Section",
+        "Paragraph",
+        "Text",
+        "Docinfo",
+        "extract_plain_text",
+        "get_document_title",
+        "partition_table_rows",
     )
-    assert (
-        extract_plain_text(
-            {"blocks": [{"inlines": [{"value": "p1"}]}, {"value": "p2"}]}
-        )
-        == "p1\np2"
-    )
-    assert extract_plain_text({"name": "section", "title": [{"value": "Sec"}]}) == "Sec"
-    assert extract_plain_text({"name": "empty"}) == ""
-    assert extract_plain_text(123) == ""
+    for name in removed:
+        assert name not in asciidoctrine.__all__
 
 
-def test_get_document_title_on_asg_and_ast() -> None:
-    """get_document_title extracts title from header.title or fallback title (#180)."""
-    from asciidoctrine import Document
-
+def test_document_title_property() -> None:
+    """Document.document_title extracts title from header.title or fallback title."""
     ast = parse_to_ast("= My _Awesome_ Guide\n\nBody.\n")
-    asg = ASGResolver().resolve(ast)
+    assert ast.document_title == "My Awesome Guide"
 
-    assert get_document_title(ast) == "My Awesome Guide"
-    assert get_document_title(Document()) is None
-    assert get_document_title(asg) == "My Awesome Guide"
-    assert get_document_title({"title": [{"name": "text", "value": "Alt"}]}) == "Alt"
-    assert get_document_title({"blocks": []}) is None
-    assert get_document_title("not-a-doc") is None
+    assert Document().document_title is None
+
+    fallback_doc = Document()
+    fallback_doc.title = [Text("Alt Title")]
+    assert fallback_doc.document_title == "Alt Title"
+
+    attr_doc = Document(attributes={"title": "Attr Title"})
+    assert attr_doc.document_title == "Attr Title"
 
 
-def test_partition_table_rows_on_asg_and_ast() -> None:
-    """partition_table_rows splits header and body rows without mutating ASG (#181)."""
+def test_table_partition_rows() -> None:
+    """Table.partition_rows() splits header and body rows without mutating the Table."""
     ast = parse_to_ast('[options="header"]\n|===\n| H1 | H2\n| C1 | C2\n|===\n')
-    asg = ASGResolver().resolve(ast)
+    table = ast.blocks[0]
+    assert isinstance(table, Table)
 
-    head_ast, body_ast = partition_table_rows(ast.blocks[0])
-    assert len(head_ast) == 1 and len(body_ast) == 1
+    head, body = table.partition_rows()
+    assert len(head) == 1 and len(body) == 1
+    assert head[0].cells[0].plain_text == "H1"
+    assert body[0].cells[0].plain_text == "C1"
+    assert len(table.rows) == 2
 
-    head_asg, body_asg = partition_table_rows(asg["blocks"][0])
-    assert len(head_asg) == 1 and len(body_asg) == 1
-    assert extract_plain_text(head_asg[0]["cells"][0]) == "H1"
-    assert extract_plain_text(body_asg[0]["cells"][0]) == "C1"
-
-    # Explicit header_rows / body_rows passthrough
-    h_exp, b_exp = partition_table_rows({"header_rows": ["H"], "body_rows": ["B"]})
-    assert h_exp == ["H"] and b_exp == ["B"]
-
-    # Metadata.attributes forward-compatibility (#146/#148) with list options
-    asg_1_0 = {
-        "name": "table",
-        "metadata": {"attributes": {"options": ["header"]}},
-        "rows": [{"cells": ["H"]}, {"cells": ["B"]}],
-    }
-    h_1_0, b_1_0 = partition_table_rows(asg_1_0)
-    assert len(h_1_0) == 1 and len(b_1_0) == 1
-
-    # Non-list/str options
-    h_bad_opt, b_bad_opt = partition_table_rows(
-        {"attributes": {"options": 42}, "rows": [{"cells": ["R"]}]}
-    )
-    assert h_bad_opt == [] and len(b_bad_opt) == 1
-
-    # Without header option
     plain_ast = parse_to_ast("|===\n| A | B\n|===\n")
-    h_plain, b_plain = partition_table_rows(plain_ast.blocks[0])
+    plain_table = plain_ast.blocks[0]
+    assert isinstance(plain_table, Table)
+    h_plain, b_plain = plain_table.partition_rows()
     assert h_plain == [] and len(b_plain) == 1
+
+    empty_header_table = Table(attributes={"options": ["header"]})
+    assert empty_header_table.partition_rows() == ([], [])
+
+
+def test_node_id_and_role_properties() -> None:
+    """Node.id and Node.role read/normalize attributes['id'] and attributes['role']."""
+    para = Paragraph([Text("hello")])
+    assert para.id is None
+    assert para.role is None
+
+    para.id = "my-para"
+    assert para.id == "my-para"
+    assert para.attributes["id"] == "my-para"
+
+    para.id = None
+    assert para.id is None
+    assert "id" not in para.attributes
+
+    para_str_role = Paragraph([Text("x")], attributes={"role": "lead highlight"})
+    assert para_str_role.role == "lead highlight"
+    assert para_str_role.roles == ("lead", "highlight")
+    assert para_str_role.has_role("lead")
+
+    para_list_role = Paragraph([Text("y")], attributes={"role": ["a", "", "b"]})
+    assert para_list_role.role == "a b"
+
+    para_int_role = Paragraph([Text("z")], attributes={"role": 42})
+    assert para_int_role.role == "42"
+
+
+def test_description_list_item_plain_text() -> None:
+    """DescriptionListItem.plain_text joins terms and description blocks."""
+    ast = parse_to_ast("CPU:: Central Processing Unit\nRAM:: Random Access Memory\n")
+    dlist = ast.blocks[0]
+    assert isinstance(dlist, DescriptionList)
+
+    assert "CPU" in dlist.plain_text and "Central Processing Unit" in dlist.plain_text
+    assert "RAM" in dlist.plain_text and "Random Access Memory" in dlist.plain_text
+
+    item0 = dlist.items[0]
+    assert isinstance(item0, DescriptionListItem)
+    assert item0.plain_text == "CPU\nCentral Processing Unit"
+
+
+def test_node_find_all_and_find_first() -> None:
+    """Node.find_all() and Node.find_first() filter by node type(s) and optional role."""
+    ast = parse_to_ast("= Doc\n\n== Sec\n\n[.lead]#First *bold*#\n\n[.note]#second#\n")
+
+    all_spans = ast.find_all(Span)
+    assert len(all_spans) == 3
+
+    lead_spans = ast.find_all(Span, role="lead")
+    assert len(lead_spans) == 1
+    assert lead_spans[0].plain_text == "First bold"
+
+    multi_matches = ast.find_all((Section, Paragraph))
+    assert any(isinstance(n, Section) for n in multi_matches)
+    assert len([n for n in multi_matches if isinstance(n, Paragraph)]) == 2
+
+    first_note = ast.find_first(Span, role="note")
+    assert first_note is not None
+    assert first_note.plain_text == "second"
+
+    assert ast.find_first(Table) is None
+    assert ast.find_first(Span, role="nonexistent") is None
+
+
+def test_node_pretty() -> None:
+    """Node.pretty() produces indented tree outline with optional locations."""
+    ast = parse_to_ast("Hello *world*.\n")
+
+    outline = ast.pretty()
+    lines = outline.splitlines()
+    assert lines[0].startswith("Document(")
+    assert any(line.startswith("  Paragraph(") for line in lines)
+    assert any(line.startswith("    Span(") for line in lines)
+    assert "[" not in lines[0]
+
+    outline_loc = ast.pretty(include_locations=True)
+    loc_lines = outline_loc.splitlines()
+    assert "[1:1-" in loc_lines[0]
+
+
+def test_node_getattr_diagnostics() -> None:
+    """Node.__getattr__ gives helpful AttributeError messages for common mistakes."""
+    para = Paragraph([Text("hi")], attributes={"custom_key": "val"})
+
+    with pytest.raises(AttributeError, match="use serialize_to_asg\\(node\\) instead"):
+        _ = para.to_dict
+
+    for dict_method in ("get", "keys", "items", "values"):
+        with pytest.raises(AttributeError, match="is a typed Node, not a dict"):
+            _ = getattr(para, dict_method)
+
+    with pytest.raises(
+        AttributeError,
+        match="in node\\.attributes; use node\\.attributes\\.get\\('custom_key'\\)",
+    ):
+        _ = para.custom_key
+
+    with pytest.raises(AttributeError, match="Did you mean: inlines"):
+        _ = para.inline
+
+    with pytest.raises(AttributeError, match="Child collections: inlines"):
+        _ = para.zzzz_unknown
+
+    with pytest.raises(AttributeError):
+        _ = para._private_missing
+
+
+def test_serialize_to_asg() -> None:
+    """serialize_to_asg serializes Nodes and Titles with optional locations and strict_tck."""
+    ast = parse_to_ast("= Doc Title\n\nHello *bold*.\n")
+
+    asg = serialize_to_asg(ast)
+    assert isinstance(asg, dict)
+    assert asg["name"] == "document"
+    assert "location" in asg
+    assert asg["blocks"][0]["inlines"][1]["variant"] == "strong"
+
+    asg_no_loc = serialize_to_asg(ast, include_locations=False)
+    assert isinstance(asg_no_loc, dict)
+    assert "location" not in asg_no_loc
+    assert "location" not in asg_no_loc["blocks"][0]
+
+    empty_doc = Document(blocks=[Paragraph()])
+    tck_asg = serialize_to_asg(empty_doc, strict_tck=True, include_locations=False)
+    assert isinstance(tck_asg, dict)
+    assert "location" not in tck_asg
+    assert "inlines" not in tck_asg["blocks"][0]
+
+    title = Title([Text("My Title")])
+    title_asg = serialize_to_asg(title, include_locations=False)
+    assert title_asg == [{"name": "text", "type": "string", "value": "My Title"}]
 
 
 def test_parse_to_asg_exported_and_resolves() -> None:
-    """parse_to_asg() is exported in __all__ and resolves attributes, locations, catalog, and macros."""
-    from asciidoctrine import Text, WorkspaceCatalog, parse_to_asg
-
-    assert "parse_to_asg" in asciidoctrine.__all__
-    assert callable(asciidoctrine.parse_to_asg)
-
+    """parse_to_asg() resolves attributes, locations, catalog, and macros."""
     source = "= Doc Title\n:greeting: Hello\n\n{greeting} *world*.\n"
     asg_with_loc = parse_to_asg(source)
     assert asg_with_loc["name"] == "document"
     assert asg_with_loc["attributes"]["greeting"] == "Hello"
     assert "location" in asg_with_loc
-    assert extract_plain_text(asg_with_loc["blocks"][0]) == "Hello world."
+
+    ast_resolved = ASGResolver().resolve_to_ast(parse_to_ast(source))
+    assert ast_resolved.blocks[0].plain_text == "Hello world."
 
     asg_no_loc = parse_to_asg(source, include_locations=False)
     assert "location" not in asg_no_loc
     assert "location" not in asg_no_loc["blocks"][0]
 
-    # Catalog & current_file_id cross-doc xref resolution
     catalog = WorkspaceCatalog()
     target_doc = parse_to_ast("[[sec-a]]\n== Target Section\n\nBody.\n")
     catalog.index_document("other.adoc", target_doc)
@@ -129,32 +255,11 @@ def test_parse_to_asg_exported_and_resolves() -> None:
     assert ref_node["name"] == "ref"
     assert ref_node["resolved_strategy"] == "cross_file"
 
-    # Macro handlers
-    def badge_handler(node, resolver):
+    def badge_handler(node: Node, resolver: ASGResolver) -> Text:
         return Text("[BADGE]")
 
     asg_macro = parse_to_asg(
         "Status: badge:ok[]\n",
         macro_handlers={"badge": badge_handler},
     )
-    assert "Status: [BADGE]" in extract_plain_text(asg_macro["blocks"][0])
-
-
-def test_extract_plain_text_description_list() -> None:
-    """extract_plain_text extracts terms and blocks from dlist AST and ASG dicts (#185)."""
-    ast = parse_to_ast("CPU:: Central Processing Unit\nRAM:: Random Access Memory\n")
-    asg = ASGResolver().resolve(ast)
-
-    dlist_ast = ast.blocks[0]
-    dlist_asg = asg["blocks"][0]
-
-    ast_text = extract_plain_text(dlist_ast)
-    asg_text = extract_plain_text(dlist_asg)
-
-    assert "CPU" in ast_text and "Central Processing Unit" in ast_text
-    assert "RAM" in ast_text and "Random Access Memory" in ast_text
-    assert "CPU" in asg_text and "Central Processing Unit" in asg_text
-    assert "RAM" in asg_text and "Random Access Memory" in asg_text
-    # Direct dlist item dict
-    item_text = extract_plain_text(dlist_asg["items"][0])
-    assert "CPU" in item_text and "Central Processing Unit" in item_text
+    assert asg_macro["blocks"][0]["inlines"][1]["value"] == "[BADGE]"

@@ -1,5 +1,6 @@
 import pytest
 
+from asciidoctrine import serialize_to_asg
 from asciidoctrine.nodes import Ref
 
 pytestmark = pytest.mark.unit
@@ -16,7 +17,7 @@ def test_ref_semantic_properties() -> None:
     ref.resolved_file_target = "doc.adoc"
     ref.resolved_anchor_target = "intro"
 
-    serialized = ref.to_dict()
+    serialized = serialize_to_asg(ref)
     assert serialized.get("resolved_strategy") == "cross_file"
     assert serialized.get("resolved_file_target") == "doc.adoc"
     assert serialized.get("resolved_anchor_target") == "intro"

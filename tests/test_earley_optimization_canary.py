@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from asciidoctrine import serialize_to_asg
 from asciidoctrine.earley_optimizer import (
     optimize_earley_parser,
     regex_first_chars,
@@ -75,7 +76,7 @@ def test_earley_optimization_env_kill_switch(monkeypatch: pytest.MonkeyPatch) ->
         )
 
         ast_stock = parse_to_ast(sample)
-        assert ast_stock.to_dict() == ast_opt.to_dict()
+        assert serialize_to_asg(ast_stock) == serialize_to_asg(ast_opt)
     finally:
         monkeypatch.delenv("ASCIIDOCTRINE_NO_EARLEY_OPT", raising=False)
         clear_parser_cache()
@@ -132,11 +133,11 @@ def test_earley_optimization_concurrent_threads() -> None:
         "|===\n| A | B\n| 1 | 2\n|===\n",
         "Term:: Definition with _italic_ and https://example.com[link].\n",
     ]
-    expected = [parse_to_ast(s).to_dict() for s in samples]
+    expected = [serialize_to_asg(parse_to_ast(s)) for s in samples]
 
     def _worker(idx: int) -> tuple[int, dict]:
         s = samples[idx % len(samples)]
-        return idx % len(samples), parse_to_ast(s).to_dict()
+        return idx % len(samples), serialize_to_asg(parse_to_ast(s))
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(_worker, range(32)))

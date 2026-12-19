@@ -28,6 +28,7 @@ from ..nodes import (
     Quote,
     Section,
     Sidebar,
+    SourceSpan,
     Table,
     TableCell,
     Text,
@@ -126,7 +127,13 @@ class BlockTransformer(BaseTransformer):
             if not list_node.location:
                 list_node.location = item.location
             elif item.location:
-                list_node.location[1] = item.location[1]
+                list_node.location = SourceSpan(
+                    list_node.location.start_line,
+                    list_node.location.start_col,
+                    item.location.end_line,
+                    item.location.end_col,
+                    list_node.location.file or item.location.file,
+                )
 
         all_root_children: list[ListItem] = []
         for rl in root_lists:
@@ -191,16 +198,12 @@ class BlockTransformer(BaseTransformer):
                         break
                     exp_col += (4 - (exp_col % 4)) if ch == "\t" else 1
                     raw_col_off += 1
-                inlines[0].location = [
-                    {
-                        "line": first_lead.line,
-                        "col": first_lead.column + raw_col_off,
-                    },
-                    {
-                        "line": last_line.end_line,
-                        "col": last_line.end_column - 1,
-                    },
-                ]
+                inlines[0].location = SourceSpan(
+                    start_line=first_lead.line,
+                    start_col=first_lead.column + raw_col_off,
+                    end_line=last_line.end_line,
+                    end_col=last_line.end_column - 1,
+                )
 
         node = Literal(inlines=inlines, form="indented")
         return cast(Literal, self._set_location_from_children(node, children))
@@ -309,7 +312,14 @@ class BlockTransformer(BaseTransformer):
             if inlines[0].location and len(original_val) > len(inlines[0].value):
                 # Adjust start column
                 diff = len(original_val) - len(inlines[0].value)
-                inlines[0].location[0]["col"] += diff
+                loc = inlines[0].location
+                inlines[0].location = SourceSpan(
+                    loc.start_line,
+                    loc.start_col + diff,
+                    loc.end_line,
+                    loc.end_col,
+                    loc.file,
+                )
 
         term = DescriptionListTerm(inlines=inlines)
         return cast(
@@ -664,12 +674,16 @@ class BlockTransformer(BaseTransformer):
             end_token is not None
             and end_token.line is not None
             and end_token.column is not None
-            and node.location[1].get("line") == end_token.line
+            and node.location.end_line == end_token.line
         ):
-            node.location[1] = {
-                "line": end_token.line,
-                "col": end_token.column + len(delimiter) - 1,
-            }
+            loc = node.location
+            node.location = SourceSpan(
+                loc.start_line,
+                loc.start_col,
+                end_token.line,
+                end_token.column + len(delimiter) - 1,
+                loc.file,
+            )
         return node
 
     def _extract_outer_verbatim(
@@ -1023,9 +1037,9 @@ class BlockTransformer(BaseTransformer):
 
         # 2. Determine default num_cols
         if cells:
-            first_line = cells[0].location[0]["line"] if cells[0].location else 1
+            first_line = cells[0].location.start_line if cells[0].location else 1
             num_cols = sum(
-                1 for c in cells if c.location and c.location[0]["line"] == first_line
+                1 for c in cells if c.location and c.location.start_line == first_line
             )
             if num_cols == 0:
                 num_cols = 1

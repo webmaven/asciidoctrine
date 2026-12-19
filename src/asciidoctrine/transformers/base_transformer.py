@@ -9,7 +9,7 @@ from typing import Any
 
 from lark import Token
 
-from ..nodes import Node, Text
+from ..nodes import Node, SourceSpan, Text
 
 
 def consolidate_adjacent_text_nodes(nodes: Sequence[Node]) -> list[Node]:
@@ -37,7 +37,14 @@ def consolidate_adjacent_text_nodes(nodes: Sequence[Node]) -> list[Node]:
                 if not consolidated[-1].location:
                     consolidated[-1].location = node.location
                 else:
-                    consolidated[-1].location[1] = node.location[1]
+                    prev_loc = consolidated[-1].location
+                    consolidated[-1].location = SourceSpan(
+                        prev_loc.start_line,
+                        prev_loc.start_col,
+                        node.location.end_line,
+                        node.location.end_col,
+                        prev_loc.file or node.location.file,
+                    )
         else:
             consolidated.append(node)
     return consolidated
@@ -46,7 +53,7 @@ def consolidate_adjacent_text_nodes(nodes: Sequence[Node]) -> list[Node]:
 class LocationDict(dict[str, Any]):
     """A dictionary subclass that can hold location coordinates."""
 
-    location: list[dict[str, Any]] | None
+    location: SourceSpan | None
     raw: str
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -64,22 +71,26 @@ class BaseTransformer:
         """Sets the location of a node based on its children's locations."""
         from lark import Tree
 
-        valid_locations = []
+        valid_points: list[tuple[int, int]] = []
+        file_name: str | None = None
 
         def collect_locations(item: Any) -> None:
-            # Duck-type: collect from any item carrying a .location attribute (e.g. Node or LocationDict)
-            if hasattr(item, "location") and item.location:
-                valid_locations.extend(item.location)
+            nonlocal file_name
+            # Duck-type: collect from any item carrying a .location SourceSpan (e.g. Node or LocationDict)
+            if hasattr(item, "location") and isinstance(item.location, SourceSpan):
+                span = item.location
+                valid_points.append((span.start_line, span.start_col))
+                valid_points.append((span.end_line, span.end_col))
+                if file_name is None and span.file is not None:
+                    file_name = span.file
             elif isinstance(item, Token):
                 if item.type == "_NEWLINE" or item.type.startswith("__ANON_"):
                     return
                 if item.line is not None and item.column is not None:
-                    valid_locations.append({"line": item.line, "col": item.column})
+                    valid_points.append((item.line, item.column))
                 if item.end_line is not None and item.end_column is not None:
                     # Subtract 1 for inclusive end column
-                    valid_locations.append(
-                        {"line": item.end_line, "col": item.end_column - 1}
-                    )
+                    valid_points.append((item.end_line, item.end_column - 1))
             elif isinstance(item, Tree):
                 for child in item.children:
                     collect_locations(child)
@@ -90,13 +101,15 @@ class BaseTransformer:
         for child in children:
             collect_locations(child)
 
-        if valid_locations:
-            # Filter out any None values just in case
-            valid_locations = [
-                loc for loc in valid_locations if loc.get("line") is not None
-            ]
-            if valid_locations:
-                # Sort by line then col
-                valid_locations.sort(key=lambda x: (x["line"], x["col"]))
-                node.location = [valid_locations[0], valid_locations[-1]]
+        if valid_points:
+            valid_points.sort()
+            start_line, start_col = valid_points[0]
+            end_line, end_col = valid_points[-1]
+            node.location = SourceSpan(
+                start_line=start_line,
+                start_col=start_col,
+                end_line=end_line,
+                end_col=end_col,
+                file=file_name,
+            )
         return node

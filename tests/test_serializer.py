@@ -4,7 +4,7 @@ import warnings
 
 import pytest
 
-from asciidoctrine import parse_to_ast, serialize_to_asciidoc
+from asciidoctrine import parse_to_ast, serialize_to_asciidoc, serialize_to_asg
 from asciidoctrine.loader import FileProvider, MemoryLoader
 
 pytestmark = pytest.mark.integration
@@ -31,7 +31,7 @@ class TestAsciiDocSerializer(unittest.TestCase):
             loader = MemoryLoader({"otherfile.adoc": "This is include content."})
         # Parse original source
         ast_original = parse_to_ast(source, loader=loader)
-        dict_original = ast_original.to_dict()
+        dict_original = serialize_to_asg(ast_original)
 
         # Serialize
         serialized = serialize_to_asciidoc(ast_original)
@@ -39,7 +39,7 @@ class TestAsciiDocSerializer(unittest.TestCase):
         # Re-parse serialized source
         try:
             ast_serialized = parse_to_ast(serialized, loader=loader)
-            dict_serialized = ast_serialized.to_dict()
+            dict_serialized = serialize_to_asg(ast_serialized)
         except Exception as e:
             print("\n--- Failed to re-parse serialized text ---")
             print(serialized)

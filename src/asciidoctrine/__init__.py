@@ -16,11 +16,11 @@ Core features include:
 * `serialize_to_asciidoc()`: Losslessly serialize AST nodes back to AsciiDoc text.
 """
 
-from .asg_helpers import extract_plain_text, get_document_title, partition_table_rows
-from .columns import parse_cols
+from .asg_serializer import serialize_to_asg
+from .columns import ColumnSpec, parse_cols
 from .docinfo import resolve_docinfo
 from .errors import AsciiDocSyntaxError
-from .footnotes import FootnoteRegistry
+from .footnotes import FootnoteEntry, FootnoteRegistry
 from .header import DocumentHeaderInfo, parse_header
 from .lark_parser import (
     clear_parser_cache,
@@ -32,15 +32,15 @@ from .lark_parser import (
 )
 from .loader import FileProvider, FsLoader, MemoryLoader
 from .nodes import (
-    Docinfo,
+    BlockNode,
     Document,
     ExtensionBlock,
+    InlineImage,
+    InlineNode,
     Node,
     NodeTransformer,
     NodeVisitor,
-    Paragraph,
-    Section,
-    Text,
+    SourceSpan,
 )
 from .resolver import (
     ASGResolver,
@@ -63,17 +63,20 @@ __all__ = [
     "clear_parser_cache",
     "AsciiDocSyntaxError",
     "serialize_to_asciidoc",
+    "serialize_to_asg",
     "FileProvider",
     "FsLoader",
     "MemoryLoader",
     "Node",
-    "Docinfo",
+    "BlockNode",
+    "InlineNode",
     "Document",
     "DocumentHeaderInfo",
     "ExtensionBlock",
-    "Section",
-    "Paragraph",
-    "Text",
+    "InlineImage",
+    "SourceSpan",
+    "ColumnSpec",
+    "FootnoteEntry",
     "NodeVisitor",
     "NodeTransformer",
     "ASGResolver",
@@ -83,9 +86,6 @@ __all__ = [
     "FootnoteRegistry",
     "parse_cols",
     "parse_header",
-    "extract_plain_text",
-    "get_document_title",
-    "partition_table_rows",
     "WorkspaceCatalog",
     "WorkspaceBuilder",
 ]

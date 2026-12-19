@@ -10,14 +10,15 @@ from ..nodes import (
     Break,
     Button,
     Callout,
-    Image,
     IndexTerm,
+    InlineImage,
     InlinePassthrough,
     InlineStem,
     Kbd,
     Menu,
     Node,
     Ref,
+    SourceSpan,
     Span,
     Text,
 )
@@ -87,10 +88,12 @@ class InlineTransformer(BaseTransformer):
             and tok.end_line is not None
             and tok.end_column is not None
         ):
-            node.location = [
-                {"line": tok.line, "col": tok.column},
-                {"line": tok.end_line, "col": tok.end_column - 1},
-            ]
+            node.location = SourceSpan(
+                start_line=tok.line,
+                start_col=tok.column,
+                end_line=tok.end_line,
+                end_col=tok.end_column - 1,
+            )
         return node
 
     @staticmethod
@@ -212,8 +215,15 @@ class InlineTransformer(BaseTransformer):
 
         if slashes_to_remove > 0:
             prev.value = prev.value[:-slashes_to_remove]
-            if prev.location and len(prev.location) == 2 and "col" in prev.location[1]:
-                prev.location[1]["col"] -= slashes_to_remove
+            if prev.location is not None:
+                ploc = prev.location
+                prev.location = SourceSpan(
+                    ploc.start_line,
+                    ploc.start_col,
+                    ploc.end_line,
+                    ploc.end_col - slashes_to_remove,
+                    ploc.file,
+                )
             if not prev.value:
                 nodes.pop()
 
@@ -222,30 +232,22 @@ class InlineTransformer(BaseTransformer):
 
         open_node = Text(open_delim)
         close_node = Text(close_delim)
-        if (
-            node.location
-            and len(node.location) == 2
-            and "line" in node.location[0]
-            and "col" in node.location[0]
-            and "line" in node.location[1]
-            and "col" in node.location[1]
-        ):
-            start_loc = node.location[0]
-            end_loc = node.location[1]
-            open_node.location = [
-                {"line": start_loc["line"], "col": start_loc["col"]},
-                {
-                    "line": start_loc["line"],
-                    "col": start_loc["col"] + len(open_delim) - 1,
-                },
-            ]
-            close_node.location = [
-                {
-                    "line": end_loc["line"],
-                    "col": end_loc["col"] - len(close_delim) + 1,
-                },
-                {"line": end_loc["line"], "col": end_loc["col"]},
-            ]
+        if node.location is not None:
+            span = node.location
+            open_node.location = SourceSpan(
+                start_line=span.start_line,
+                start_col=span.start_col,
+                end_line=span.start_line,
+                end_col=span.start_col + len(open_delim) - 1,
+                file=span.file,
+            )
+            close_node.location = SourceSpan(
+                start_line=span.end_line,
+                start_col=span.end_col - len(close_delim) + 1,
+                end_line=span.end_line,
+                end_col=span.end_col,
+                file=span.file,
+            )
         queue.extendleft(reversed([*node.inlines, close_node]))
         return open_node
 
@@ -268,7 +270,14 @@ class InlineTransformer(BaseTransformer):
         ):
             nodes[-1].value += node.value
             if nodes[-1].location and node.location:
-                nodes[-1].location[1] = node.location[1]
+                prev_loc = nodes[-1].location
+                nodes[-1].location = SourceSpan(
+                    prev_loc.start_line,
+                    prev_loc.start_col,
+                    node.location.end_line,
+                    node.location.end_col,
+                    prev_loc.file or node.location.file,
+                )
         else:
             nodes.append(node)
 
@@ -315,7 +324,7 @@ class InlineTransformer(BaseTransformer):
                     node,
                     (
                         Ref,
-                        Image,
+                        InlineImage,
                         Kbd,
                         Button,
                         Menu,
@@ -518,7 +527,7 @@ class InlineTransformer(BaseTransformer):
         return cast(Span, self._set_location_from_children(span, children))
 
     @v_args(meta=True)
-    def inline_image(self, meta: Any, children: list[Any]) -> Image:
+    def inline_image(self, meta: Any, children: list[Any]) -> InlineImage:
         from lark import Token
 
         if isinstance(children[0], Token) and children[0].type == "IMAGE_PREFIX":
@@ -528,16 +537,16 @@ class InlineTransformer(BaseTransformer):
             children[1] if len(children) > 1 and isinstance(children[1], dict) else {}
         )
         alt = attrs.get("style", "")
-        img = Image(target=target, alt=alt, type="inline")
+        img = InlineImage(target=target, alt=alt)
         img.attributes.update(attrs)
         if "style" in img.attributes:
             img.attributes["alt"] = img.attributes.pop("style")
         raw_attr = getattr(attrs, "raw", alt)
         img._source_text = f"image:{target}[{raw_attr}]"
-        return cast(Image, self._set_location_from_children(img, children))
+        return cast(InlineImage, self._set_location_from_children(img, children))
 
     @v_args(meta=True)
-    def icon_inline(self, meta: Any, children: list[Any]) -> Image:
+    def icon_inline(self, meta: Any, children: list[Any]) -> InlineImage:
         from lark import Token
 
         if isinstance(children[0], Token) and children[0].type == "ICON_PREFIX":
@@ -546,12 +555,12 @@ class InlineTransformer(BaseTransformer):
         attrs = (
             children[1] if len(children) > 1 and isinstance(children[1], dict) else {}
         )
-        img = Image(target=target, alt="", type="inline")
+        img = InlineImage(target=target, alt="")
         img.name = "icon"
         img.attributes.update(attrs)
         raw_attr = getattr(attrs, "raw", "")
         img._source_text = f"icon:{target}[{raw_attr}]"
-        return cast(Image, self._set_location_from_children(img, children))
+        return cast(InlineImage, self._set_location_from_children(img, children))
 
     def _split_target_and_label(self, nodes: list[Node]) -> tuple[str, list[Node]]:
         """Split inline nodes on the first comma into `(target, label_nodes)`."""

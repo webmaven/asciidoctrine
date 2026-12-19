@@ -4,9 +4,27 @@ Document-level footnote registration and sequential indexing.
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-from .nodes import Ref
+if TYPE_CHECKING:
+    from .nodes import Node, Ref
+
+__all__ = ["FootnoteEntry", "FootnoteRegistry"]
+
+
+@dataclass(slots=True)
+class FootnoteEntry:
+    """Typed document-level footnote entry."""
+
+    id: str | None
+    index: int
+    inlines: list[Node] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        """Plain-text concatenation of this footnote's inline nodes."""
+        return "".join(c.plain_text for c in self.inlines)
 
 
 class FootnoteRegistry:
@@ -18,15 +36,15 @@ class FootnoteRegistry:
 
     *Attributes:*
 
-    `footnotes`:: Ordered list of footnote entry dictionaries.
+    `footnotes`:: Ordered list of typed `FootnoteEntry` instances.
     `counter`:: Current 1-based footnote index counter.
-    `by_id`:: Mapping from custom footnote IDs to their registered entry dictionaries.
+    `by_id`:: Mapping from custom footnote IDs to their registered `FootnoteEntry`.
     """
 
     def __init__(self) -> None:
-        self.footnotes: list[dict[str, Any]] = []
+        self.footnotes: list[FootnoteEntry] = []
         self.counter: int = 0
-        self.by_id: dict[str, dict[str, Any]] = {}
+        self.by_id: dict[str, FootnoteEntry] = {}
 
     def reset(self) -> None:
         """Clear all registered footnotes and reset the sequential counter."""
@@ -51,47 +69,43 @@ class FootnoteRegistry:
             if node.inlines:
                 if custom_id in self.by_id:
                     fn_entry = self.by_id[custom_id]
-                    node.index = fn_entry["index"]
-                    if not fn_entry.get("inlines"):
-                        fn_entry["text"] = "".join(c.plain_text for c in node.inlines)
-                        fn_entry["inlines"] = [n.to_dict() for n in node.inlines]
-                    return int(fn_entry["index"])
+                    node.index = fn_entry.index
+                    if not fn_entry.inlines:
+                        fn_entry.inlines = list(node.inlines)
+                    return fn_entry.index
                 self.counter += 1
                 node.index = self.counter
-                fn_entry = {
-                    "id": custom_id,
-                    "index": self.counter,
-                    "text": "".join(c.plain_text for c in node.inlines),
-                    "inlines": [n.to_dict() for n in node.inlines],
-                }
+                fn_entry = FootnoteEntry(
+                    id=custom_id,
+                    index=self.counter,
+                    inlines=list(node.inlines),
+                )
                 self.by_id[custom_id] = fn_entry
                 self.footnotes.append(fn_entry)
                 return self.counter
 
             if custom_id in self.by_id:
                 fn_entry = self.by_id[custom_id]
-                node.index = fn_entry["index"]
-                return int(fn_entry["index"])
+                node.index = fn_entry.index
+                return fn_entry.index
 
             self.counter += 1
             node.index = self.counter
-            fn_entry = {
-                "id": custom_id,
-                "index": self.counter,
-                "text": "",
-                "inlines": [],
-            }
+            fn_entry = FootnoteEntry(
+                id=custom_id,
+                index=self.counter,
+                inlines=[],
+            )
             self.by_id[custom_id] = fn_entry
             self.footnotes.append(fn_entry)
             return self.counter
 
         self.counter += 1
         node.index = self.counter
-        fn_entry = {
-            "id": None,
-            "index": self.counter,
-            "text": "".join(c.plain_text for c in node.inlines),
-            "inlines": [n.to_dict() for n in node.inlines],
-        }
+        fn_entry = FootnoteEntry(
+            id=None,
+            index=self.counter,
+            inlines=list(node.inlines),
+        )
         self.footnotes.append(fn_entry)
         return self.counter

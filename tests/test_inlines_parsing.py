@@ -6,6 +6,7 @@ import unittest
 
 import pytest
 
+from asciidoctrine import serialize_to_asg
 from asciidoctrine.lark_parser import parse_to_ast
 from asciidoctrine.nodes import Span
 
@@ -26,32 +27,32 @@ class TestInlines(unittest.TestCase):
 
     def test_bold(self):
         source = "This is *bold* text.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         self.assertEqual(paragraph["inlines"][1]["variant"], "strong")
 
     def test_italic(self):
         source = "This is _italic_ text.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         self.assertEqual(paragraph["inlines"][1]["variant"], "emphasis")
 
     def test_monospace(self):
         source = "This is `monospace` text.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         self.assertEqual(paragraph["inlines"][1]["variant"], "code")
 
     def test_symbols_in_word(self):
         source = "Hello, world! (tested)\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         self.assertEqual(
             ast["blocks"][0]["inlines"][0]["value"], "Hello, world! (tested)"
         )
 
     def test_list_item_with_formatting(self):
         source = "* basic item\n* item with *bold* and _italic_\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         second_item = ast["blocks"][0]["items"][1]
         content_nodes = second_item["principal"]
         names = [n["name"] for n in content_nodes]
@@ -59,7 +60,7 @@ class TestInlines(unittest.TestCase):
 
     def test_list_item_starting_with_formatting(self):
         source = "* *PyPI Package*: https://pypi.org/project/asciidoctrine/\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         item = ast["blocks"][0]["items"][0]
         content_nodes = item["principal"]
         self.assertEqual(content_nodes[0]["name"], "span")
@@ -70,7 +71,7 @@ class TestInlines(unittest.TestCase):
         """link:URL[text] in a list item: the 'link:' prefix must be consumed
         by the inline_link rule, not left as literal text."""
         source = "* *PyPI Package*: link:https://pypi.org/project/asciidoctrine/[asciidoctrine on PyPI]\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         item = ast["blocks"][0]["items"][0]
         content_nodes = item["principal"]
         # The text between bold span and link should be ': ' only.
@@ -85,7 +86,7 @@ class TestInlines(unittest.TestCase):
         """link:URL[text] in a paragraph: the 'link:' prefix must be consumed
         by the inline_link rule, making the preceding text 'See '."""
         source = "See link:https://asciidoc.org/[AsciiDoc] for details.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         # The preceding text should be 'See ', not 'See link:'
         self.assertEqual(paragraph["inlines"][0]["value"], "See ")
@@ -97,7 +98,7 @@ class TestInlines(unittest.TestCase):
 
     def test_inline_image_with_url_target(self):
         source = "See image:https://example.com/logo.png[Logo] for details.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         self.assertEqual(paragraph["inlines"][0]["value"], "See ")
         img = paragraph["inlines"][1]
@@ -106,7 +107,7 @@ class TestInlines(unittest.TestCase):
 
     def test_icon_inline_with_url_target(self):
         source = "See icon:https://example.com/icon.png[Icon] for details.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         self.assertEqual(paragraph["inlines"][0]["value"], "See ")
         icon = paragraph["inlines"][1]
@@ -115,7 +116,7 @@ class TestInlines(unittest.TestCase):
 
     def test_xref_inline_with_url_target(self):
         source = "See xref:https://example.com/doc.html[Doc] for details.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         self.assertEqual(paragraph["inlines"][0]["value"], "See ")
         ref = paragraph["inlines"][1]
@@ -125,7 +126,7 @@ class TestInlines(unittest.TestCase):
 
     def test_bold_bare_link_parsing(self):
         source = "* *https://example.com*\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         item = ast["blocks"][0]["items"][0]
         span = item["principal"][0]
         self.assertEqual(span["name"], "span")
@@ -137,7 +138,7 @@ class TestInlines(unittest.TestCase):
 
     def test_nested_formatting_around_inline_link(self):
         source = "* *_link:https://example.com[https://example.com]_*\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         item = ast["blocks"][0]["items"][0]
         strong_span = item["principal"][0]
         self.assertEqual(strong_span["variant"], "strong")
@@ -194,7 +195,7 @@ class TestInlines(unittest.TestCase):
         ]
         for src_url, expected_target in cases:
             source = f"See {src_url} for details.\n"
-            ast = self._strip_locations(parse_to_ast(source).to_dict())
+            ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
             paragraph = ast["blocks"][0]
             self.assertEqual(paragraph["inlines"][0]["value"], "See ")
             ref = paragraph["inlines"][1]
@@ -205,10 +206,12 @@ class TestInlines(unittest.TestCase):
     def test_custom_scheme_registration(self):
         source = "Join slack://channel/general or call zoommtg://zoom.us/join?id=123 for details.\n"
         ast = self._strip_locations(
-            parse_to_ast(
-                source,
-                extra_authority_schemes=["slack", "zoommtg"],
-            ).to_dict()
+            serialize_to_asg(
+                parse_to_ast(
+                    source,
+                    extra_authority_schemes=["slack", "zoommtg"],
+                )
+            )
         )
         inlines = ast["blocks"][0]["inlines"]
         self.assertEqual(inlines[0]["value"], "Join ")
@@ -268,28 +271,28 @@ class TestInlines(unittest.TestCase):
         ]
         for source, block_idx, expected in cases:
             with self.subTest(expected=expected):
-                ast = self._strip_locations(parse_to_ast(source).to_dict())
+                ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
                 paragraph = ast["blocks"][block_idx]
                 text_node = paragraph["inlines"][0]
                 self.assertEqual(text_node["value"], expected)
 
     def test_attribute_substitution_not_found(self):
         source = "Hello {unknown}!\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         text_node = paragraph["inlines"][0]
         self.assertEqual(text_node["value"], "Hello {unknown}!")
 
     def test_attribute_substitution_in_title(self):
         source = ":project: AsciiDocParser\n\n== {project} Documentation\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         section = ast["blocks"][1]
         actual_title = "".join([n["value"] for n in section["title"]])
         self.assertEqual(actual_title, "AsciiDocParser Documentation")
 
     def test_attribute_with_inline_formatting(self):
         source = ":author: *Jane* _Smith_\n\nHello {author}!\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][1]
         self.assertEqual(paragraph["inlines"][1]["name"], "span")
         self.assertEqual(paragraph["inlines"][1]["inlines"][0]["value"], "Jane")
@@ -300,7 +303,7 @@ class TestInlines(unittest.TestCase):
             ":doc_title: {project_name} Docs\n\n"
             "== {doc_title}\n"
         )
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         section = ast["blocks"][2]
         title_node = section["title"]
         text_node = title_node[0]
@@ -339,7 +342,7 @@ class TestInlines(unittest.TestCase):
         ]
         for source, target, text, nested_variant, window in cases:
             with self.subTest(source=source):
-                ast = self._strip_locations(parse_to_ast(source).to_dict())
+                ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
                 link_node = ast["blocks"][0]["inlines"][0]
                 self.assertEqual(link_node["name"], "ref")
                 self.assertEqual(link_node["variant"], "link")
@@ -358,24 +361,26 @@ class TestInlines(unittest.TestCase):
 
     def test_experimental_macros_standalone(self):
         # Test standalone kbd
-        kbd_ast = self._strip_locations(parse_to_ast("kbd:[Ctrl+C]").to_dict())
+        kbd_ast = self._strip_locations(serialize_to_asg(parse_to_ast("kbd:[Ctrl+C]")))
         self.assertEqual(kbd_ast["blocks"][0]["inlines"][0]["name"], "kbd")
         self.assertEqual(kbd_ast["blocks"][0]["inlines"][0]["value"], ["Ctrl", "C"])
 
         # Test standalone btn
-        btn_ast = self._strip_locations(parse_to_ast("btn:[Submit]").to_dict())
+        btn_ast = self._strip_locations(serialize_to_asg(parse_to_ast("btn:[Submit]")))
         self.assertEqual(btn_ast["blocks"][0]["inlines"][0]["name"], "button")
         self.assertEqual(btn_ast["blocks"][0]["inlines"][0]["value"], "Submit")
 
         # Test standalone menu
-        menu_ast = self._strip_locations(parse_to_ast("menu:File[Save]").to_dict())
+        menu_ast = self._strip_locations(
+            serialize_to_asg(parse_to_ast("menu:File[Save]"))
+        )
         self.assertEqual(menu_ast["blocks"][0]["inlines"][0]["name"], "menu")
         self.assertEqual(menu_ast["blocks"][0]["inlines"][0]["menu"], "File")
         self.assertEqual(menu_ast["blocks"][0]["inlines"][0]["items"], ["Save"])
 
     def test_experimental_macros_embedded_in_paragraph(self):
         source = "This is a kbd:[Ctrl+C] and btn:[Submit] inline macro test.\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         inlines = ast["blocks"][0]["inlines"]
 
         # If parsed correctly, we should have 5 inline nodes:
@@ -396,14 +401,14 @@ class TestInlines(unittest.TestCase):
     def test_additional_inline_macros(self):
         # 1. Icon inline macro
         icon_ast = self._strip_locations(
-            parse_to_ast("This is icon:heart[role=red] icon.").to_dict()
+            serialize_to_asg(parse_to_ast("This is icon:heart[role=red] icon."))
         )
         self.assertEqual(icon_ast["blocks"][0]["inlines"][1]["name"], "icon")
         self.assertEqual(icon_ast["blocks"][0]["inlines"][1]["target"], "heart")
 
         # 2. Inline anchor
         anchor_ast1 = self._strip_locations(
-            parse_to_ast("This is [[my-target]] anchor.").to_dict()
+            serialize_to_asg(parse_to_ast("This is [[my-target]] anchor."))
         )
         self.assertEqual(anchor_ast1["blocks"][0]["inlines"][1]["name"], "ref")
         self.assertEqual(anchor_ast1["blocks"][0]["inlines"][1]["variant"], "anchor")
@@ -411,20 +416,22 @@ class TestInlines(unittest.TestCase):
 
         # anchor:my-target[] form anchor
         anchor_ast2 = self._strip_locations(
-            parse_to_ast("This is anchor:my-target[] anchor.").to_dict()
+            serialize_to_asg(parse_to_ast("This is anchor:my-target[] anchor."))
         )
         self.assertEqual(anchor_ast2["blocks"][0]["inlines"][1]["name"], "ref")
         self.assertEqual(anchor_ast2["blocks"][0]["inlines"][1]["variant"], "anchor")
         self.assertEqual(anchor_ast2["blocks"][0]["inlines"][1]["target"], "my-target")
 
         # 3. Inline xref
-        xref_ast1 = self._strip_locations(parse_to_ast("See <<my-target>>.").to_dict())
+        xref_ast1 = self._strip_locations(
+            serialize_to_asg(parse_to_ast("See <<my-target>>."))
+        )
         self.assertEqual(xref_ast1["blocks"][0]["inlines"][1]["name"], "ref")
         self.assertEqual(xref_ast1["blocks"][0]["inlines"][1]["variant"], "xref")
         self.assertEqual(xref_ast1["blocks"][0]["inlines"][1]["target"], "my-target")
 
         xref_ast2 = self._strip_locations(
-            parse_to_ast("See <<my-target,My Label>>.").to_dict()
+            serialize_to_asg(parse_to_ast("See <<my-target,My Label>>."))
         )
         self.assertEqual(xref_ast2["blocks"][0]["inlines"][1]["name"], "ref")
         self.assertEqual(xref_ast2["blocks"][0]["inlines"][1]["variant"], "xref")
@@ -432,7 +439,7 @@ class TestInlines(unittest.TestCase):
 
         # 4. Inline link
         link_ast = self._strip_locations(
-            parse_to_ast("Go to https://google.com[Google].").to_dict()
+            serialize_to_asg(parse_to_ast("Go to https://google.com[Google]."))
         )
         self.assertEqual(link_ast["blocks"][0]["inlines"][1]["name"], "ref")
         self.assertEqual(link_ast["blocks"][0]["inlines"][1]["variant"], "link")
@@ -441,25 +448,29 @@ class TestInlines(unittest.TestCase):
         )
 
         # 5. Bibliography reference
-        bibref_ast = self._strip_locations(parse_to_ast("Ref [[[my-bib]]].").to_dict())
+        bibref_ast = self._strip_locations(
+            serialize_to_asg(parse_to_ast("Ref [[[my-bib]]]."))
+        )
         self.assertEqual(bibref_ast["blocks"][0]["inlines"][1]["name"], "ref")
         self.assertEqual(bibref_ast["blocks"][0]["inlines"][1]["variant"], "bibref")
         self.assertEqual(bibref_ast["blocks"][0]["inlines"][1]["target"], "my-bib")
 
         # 6. Forced line break
         break_ast = self._strip_locations(
-            parse_to_ast("Line one +\nLine two.\n").to_dict()
+            serialize_to_asg(parse_to_ast("Line one +\nLine two.\n"))
         )
         self.assertEqual(break_ast["blocks"][0]["inlines"][1]["name"], "break")
 
         # 7. Inline STEM / asciimath / latexmath
-        math_ast1 = self._strip_locations(parse_to_ast("asciimath:[x^2]").to_dict())
+        math_ast1 = self._strip_locations(
+            serialize_to_asg(parse_to_ast("asciimath:[x^2]"))
+        )
         self.assertEqual(math_ast1["blocks"][0]["inlines"][0]["name"], "stem")
         self.assertEqual(math_ast1["blocks"][0]["inlines"][0]["variant"], "asciimath")
         self.assertEqual(math_ast1["blocks"][0]["inlines"][0]["value"], "x^2")
 
         math_ast2 = self._strip_locations(
-            parse_to_ast("latexmath:[e^{i\\pi}]").to_dict()
+            serialize_to_asg(parse_to_ast("latexmath:[e^{i\\pi}]"))
         )
         self.assertEqual(math_ast2["blocks"][0]["inlines"][0]["name"], "stem")
         self.assertEqual(math_ast2["blocks"][0]["inlines"][0]["variant"], "latexmath")
@@ -467,7 +478,9 @@ class TestInlines(unittest.TestCase):
 
     def test_inline_passthroughs(self):
         # 1. Test pass:[] macro
-        ast_pass = self._strip_locations(parse_to_ast("pass:[_not_italic_]").to_dict())
+        ast_pass = self._strip_locations(
+            serialize_to_asg(parse_to_ast("pass:[_not_italic_]"))
+        )
         node_pass = ast_pass["blocks"][0]["inlines"][0]
         self.assertEqual(node_pass["name"], "passthrough")
         self.assertEqual(node_pass["type"], "inline")
@@ -476,7 +489,9 @@ class TestInlines(unittest.TestCase):
         self.assertNotIn("inlines", node_pass)
 
         # 2. Test triple plus +++
-        ast_plus = self._strip_locations(parse_to_ast("+++<b>html</b>+++").to_dict())
+        ast_plus = self._strip_locations(
+            serialize_to_asg(parse_to_ast("+++<b>html</b>+++"))
+        )
         node_plus = ast_plus["blocks"][0]["inlines"][0]
         self.assertEqual(node_plus["name"], "passthrough")
         self.assertEqual(node_plus["type"], "inline")
@@ -486,9 +501,11 @@ class TestInlines(unittest.TestCase):
     def test_indexterms_parsing(self) -> None:
         # 1. Macro index term: indexterm:[primary,secondary,tertiary]
         macro_ast = self._strip_locations(
-            parse_to_ast(
-                "Some text indexterm:[primary, secondary, tertiary] rest of text."
-            ).to_dict()
+            serialize_to_asg(
+                parse_to_ast(
+                    "Some text indexterm:[primary, secondary, tertiary] rest of text."
+                )
+            )
         )
         it_node = macro_ast["blocks"][0]["inlines"][1]
         self.assertEqual(it_node["name"], "indexterm")
@@ -501,7 +518,9 @@ class TestInlines(unittest.TestCase):
 
         # 2. Flow double index term: ((term))
         double_ast = self._strip_locations(
-            parse_to_ast("See ((single index entry)) inside paragraph.").to_dict()
+            serialize_to_asg(
+                parse_to_ast("See ((single index entry)) inside paragraph.")
+            )
         )
         it_node2 = double_ast["blocks"][0]["inlines"][1]
         self.assertEqual(it_node2["name"], "indexterm")
@@ -515,9 +534,11 @@ class TestInlines(unittest.TestCase):
 
         # 3. Flow triple index term: (((term1, term2)))
         triple_ast = self._strip_locations(
-            parse_to_ast(
-                "See (((primary, secondary, tertiary))) nested inside flow."
-            ).to_dict()
+            serialize_to_asg(
+                parse_to_ast(
+                    "See (((primary, secondary, tertiary))) nested inside flow."
+                )
+            )
         )
         it_node3 = triple_ast["blocks"][0]["inlines"][1]
         self.assertEqual(it_node3["name"], "indexterm")
@@ -533,7 +554,9 @@ class TestInlines(unittest.TestCase):
 
     def test_indexterm_macro_argument_forms(self) -> None:
         # 1-argument form
-        ast_1 = parse_to_ast("A paragraph with indexterm:[solo] term.").to_dict()
+        ast_1 = serialize_to_asg(
+            parse_to_ast("A paragraph with indexterm:[solo] term.")
+        )
         node_1 = ast_1["blocks"][0]["inlines"][1]
         self.assertEqual(node_1["name"], "indexterm")
         self.assertEqual(node_1["primary"], "solo")
@@ -542,9 +565,9 @@ class TestInlines(unittest.TestCase):
         self.assertFalse(node_1["visible"])
 
         # 2-argument form
-        ast_2 = parse_to_ast(
-            "A paragraph with indexterm:[first, second] term."
-        ).to_dict()
+        ast_2 = serialize_to_asg(
+            parse_to_ast("A paragraph with indexterm:[first, second] term.")
+        )
         node_2 = ast_2["blocks"][0]["inlines"][1]
         self.assertEqual(node_2["primary"], "first")
         self.assertEqual(node_2["secondary"], "second")
@@ -552,9 +575,9 @@ class TestInlines(unittest.TestCase):
         self.assertFalse(node_2["visible"])
 
         # 3-argument form
-        ast_3 = parse_to_ast(
-            "A paragraph with indexterm:[first, second, third] term."
-        ).to_dict()
+        ast_3 = serialize_to_asg(
+            parse_to_ast("A paragraph with indexterm:[first, second, third] term.")
+        )
         node_3 = ast_3["blocks"][0]["inlines"][1]
         self.assertEqual(node_3["primary"], "first")
         self.assertEqual(node_3["secondary"], "second")
@@ -562,9 +585,9 @@ class TestInlines(unittest.TestCase):
         self.assertFalse(node_3["visible"])
 
         # Quoted argument with comma
-        ast_q = parse_to_ast(
-            'A paragraph with indexterm:[knight, "Arthur, King"] term.'
-        ).to_dict()
+        ast_q = serialize_to_asg(
+            parse_to_ast('A paragraph with indexterm:[knight, "Arthur, King"] term.')
+        )
         node_q = ast_q["blocks"][0]["inlines"][1]
         self.assertEqual(node_q["primary"], "knight")
         self.assertEqual(node_q["secondary"], "Arthur, King")
@@ -573,7 +596,7 @@ class TestInlines(unittest.TestCase):
 
     def test_indexterm_flow_variants_and_visible(self) -> None:
         # Flow double is visible and carries inlines
-        ast_d = parse_to_ast("Visible ((flow term)) text.").to_dict()
+        ast_d = serialize_to_asg(parse_to_ast("Visible ((flow term)) text."))
         node_d = ast_d["blocks"][0]["inlines"][1]
         self.assertEqual(node_d["name"], "indexterm")
         self.assertEqual(node_d["variant"], "flow_double")
@@ -583,7 +606,7 @@ class TestInlines(unittest.TestCase):
         self.assertEqual(node_d["inlines"][0]["value"], "flow term")
 
         # Flow triple 1-term
-        ast_t1 = parse_to_ast("Concealed (((single))) text.").to_dict()
+        ast_t1 = serialize_to_asg(parse_to_ast("Concealed (((single))) text."))
         node_t1 = ast_t1["blocks"][0]["inlines"][1]
         self.assertEqual(node_t1["primary"], "single")
         self.assertFalse(node_t1["visible"])
@@ -591,7 +614,7 @@ class TestInlines(unittest.TestCase):
         self.assertNotIn("tertiary", node_t1)
 
         # Flow triple 2-term
-        ast_t2 = parse_to_ast("Concealed (((t1, t2))) text.").to_dict()
+        ast_t2 = serialize_to_asg(parse_to_ast("Concealed (((t1, t2))) text."))
         node_t2 = ast_t2["blocks"][0]["inlines"][1]
         self.assertEqual(node_t2["primary"], "t1")
         self.assertEqual(node_t2["secondary"], "t2")
@@ -599,7 +622,7 @@ class TestInlines(unittest.TestCase):
         self.assertNotIn("tertiary", node_t2)
 
         # Flow triple 3-term
-        ast_t3 = parse_to_ast("Concealed (((t1, t2, t3))) text.").to_dict()
+        ast_t3 = serialize_to_asg(parse_to_ast("Concealed (((t1, t2, t3))) text."))
         node_t3 = ast_t3["blocks"][0]["inlines"][1]
         self.assertEqual(node_t3["primary"], "t1")
         self.assertEqual(node_t3["secondary"], "t2")
@@ -609,7 +632,7 @@ class TestInlines(unittest.TestCase):
     def test_bare_url_links(self) -> None:
         # 1. Parse bare URL (with role='bare' and inlines containing URL text)
         ast = self._strip_locations(
-            parse_to_ast("Visit https://google.com for info.").to_dict()
+            serialize_to_asg(parse_to_ast("Visit https://google.com for info."))
         )
         p_inlines = ast["blocks"][0]["inlines"]
         self.assertEqual(len(p_inlines), 3)
@@ -626,7 +649,7 @@ class TestInlines(unittest.TestCase):
 
         # 2. Trailing punctuation stripping (dot must be separated)
         ast_punc = self._strip_locations(
-            parse_to_ast("Go to https://google.com.").to_dict()
+            serialize_to_asg(parse_to_ast("Go to https://google.com."))
         )
         punc_inlines = ast_punc["blocks"][0]["inlines"]
         self.assertEqual(len(punc_inlines), 3)
@@ -635,7 +658,7 @@ class TestInlines(unittest.TestCase):
 
         # 3. Angle brackets delineation stripping
         ast_bracket = self._strip_locations(
-            parse_to_ast("See <https://google.com> here.").to_dict()
+            serialize_to_asg(parse_to_ast("See <https://google.com> here."))
         )
         bracket_inlines = ast_bracket["blocks"][0]["inlines"]
         self.assertEqual(len(bracket_inlines), 3)
@@ -646,7 +669,7 @@ class TestInlines(unittest.TestCase):
         # 4. Escaping behavior (preceding backslash makes it plain text, and
         #    the result merges with surrounding text)
         ast_escape = self._strip_locations(
-            parse_to_ast("Go to \\https://google.com").to_dict()
+            serialize_to_asg(parse_to_ast("Go to \\https://google.com"))
         )
         escape_inlines = ast_escape["blocks"][0]["inlines"]
         # After escaping, 'Go to ' and 'https://google.com' merge into one Text
@@ -655,7 +678,7 @@ class TestInlines(unittest.TestCase):
 
         # 5. Bare Email autolinks
         ast_email = self._strip_locations(
-            parse_to_ast("Contact user@example.com for help.").to_dict()
+            serialize_to_asg(parse_to_ast("Contact user@example.com for help."))
         )
         email_inlines = ast_email["blocks"][0]["inlines"]
         self.assertEqual(len(email_inlines), 3)
@@ -670,7 +693,7 @@ class TestInlines(unittest.TestCase):
 
         # 6. Escaped Email
         ast_esc_email = self._strip_locations(
-            parse_to_ast("Send to \\user@example.com").to_dict()
+            serialize_to_asg(parse_to_ast("Send to \\user@example.com"))
         )
         esc_email_inlines = ast_esc_email["blocks"][0]["inlines"]
         # After escaping, 'Send to ' and 'user@example.com' merge into one Text
@@ -686,7 +709,7 @@ class TestInlines(unittest.TestCase):
 
         # 8. Standard link with attributes takes priority over bare URL
         ast2 = self._strip_locations(
-            parse_to_ast("Visit https://google.com[Google] today.").to_dict()
+            serialize_to_asg(parse_to_ast("Visit https://google.com[Google] today."))
         )
         p_inlines2 = ast2["blocks"][0]["inlines"]
         link_node2 = p_inlines2[1]
@@ -714,7 +737,7 @@ class TestInlines(unittest.TestCase):
     def test_marked_and_span_roles(self) -> None:
         # 1. Bare marked text
         source = "#text#\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         span = ast["blocks"][0]["inlines"][0]
         self.assertEqual(span["name"], "span")
         self.assertEqual(span["variant"], "mark")
@@ -723,7 +746,7 @@ class TestInlines(unittest.TestCase):
 
         # 2. Single role on marked text
         source = "[.underline]#text#\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         span = ast["blocks"][0]["inlines"][0]
         self.assertEqual(span["name"], "span")
         self.assertEqual(span["variant"], "mark")
@@ -732,20 +755,20 @@ class TestInlines(unittest.TestCase):
 
         # 3. Multiple roles on marked text
         source = "[.role1.role2]#text#\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         span = ast["blocks"][0]["inlines"][0]
         self.assertEqual(span["attributes"]["role"], "role1 role2")
 
         # 4. Role + ID on marked text
         source = "[#myid.highlight]#text#\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         span = ast["blocks"][0]["inlines"][0]
         self.assertEqual(span["attributes"]["id"], "myid")
         self.assertEqual(span["attributes"]["role"], "highlight")
 
         # 5. Unconstrained marked text
         source = "##text##\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         span = ast["blocks"][0]["inlines"][0]
         self.assertEqual(span["name"], "span")
         self.assertEqual(span["variant"], "mark")
@@ -754,7 +777,7 @@ class TestInlines(unittest.TestCase):
 
         # 6. Unconstrained marked text with role
         source = "[.line-through]##struck##\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         span = ast["blocks"][0]["inlines"][0]
         self.assertEqual(span["name"], "span")
         self.assertEqual(span["variant"], "mark")
@@ -763,14 +786,14 @@ class TestInlines(unittest.TestCase):
 
         # 7. Role on bold
         source = "[.important]*bold*\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         span = ast["blocks"][0]["inlines"][0]
         self.assertEqual(span["variant"], "strong")
         self.assertEqual(span["attributes"]["role"], "important")
 
         # 8. Role on italic
         source = "[.cite]_italic_\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         span = ast["blocks"][0]["inlines"][0]
         self.assertEqual(span["variant"], "emphasis")
         self.assertEqual(span["attributes"]["role"], "cite")
@@ -778,14 +801,16 @@ class TestInlines(unittest.TestCase):
         # 9. Inline role attribute preservation on marked and strong spans
         # 9a. Marked text with role
         ast1 = self._strip_locations(
-            parse_to_ast("[.line-through]##struck##\n").to_dict()
+            serialize_to_asg(parse_to_ast("[.line-through]##struck##\n"))
         )
         span1 = ast1["blocks"][0]["inlines"][0]
         self.assertEqual(span1["variant"], "mark")
         self.assertEqual(span1["attributes"]["role"], "line-through")
 
         # 9b. Bold with role
-        ast2 = self._strip_locations(parse_to_ast("[.important]*bold*\n").to_dict())
+        ast2 = self._strip_locations(
+            serialize_to_asg(parse_to_ast("[.important]*bold*\n"))
+        )
         span2 = ast2["blocks"][0]["inlines"][0]
         self.assertEqual(span2["variant"], "strong")
         self.assertEqual(span2["attributes"]["role"], "important")
@@ -1048,48 +1073,48 @@ class TestInlineMacroAttachedToPunctuation(TestInlines):
     def test_word_tokenizer_with_uri_scheme_suffixes(self):
         # Metadata ends in data:
         text1 = "* *Metadata:*"
-        ast1 = self._strip_locations(parse_to_ast(text1).to_dict())
+        ast1 = self._strip_locations(serialize_to_asg(parse_to_ast(text1)))
         self.assertEqual(len(ast1["blocks"]), 1)
 
         text2 = "Subdata: something"
-        ast2 = self._strip_locations(parse_to_ast(text2).to_dict())
+        ast2 = self._strip_locations(serialize_to_asg(parse_to_ast(text2)))
         self.assertEqual(len(ast2["blocks"]), 1)
 
         # Control case
         text3 = "* *Metadat:*"
-        ast3 = self._strip_locations(parse_to_ast(text3).to_dict())
+        ast3 = self._strip_locations(serialize_to_asg(parse_to_ast(text3)))
         self.assertEqual(len(ast3["blocks"]), 1)
 
         # Additional URI schemes: tel:, sms:, mailto:
         text_tel = "* *Cartel:*"
-        ast_tel = self._strip_locations(parse_to_ast(text_tel).to_dict())
+        ast_tel = self._strip_locations(serialize_to_asg(parse_to_ast(text_tel)))
         self.assertEqual(len(ast_tel["blocks"]), 1)
 
         text_sms = "* *Cosms:*"
-        ast_sms = self._strip_locations(parse_to_ast(text_sms).to_dict())
+        ast_sms = self._strip_locations(serialize_to_asg(parse_to_ast(text_sms)))
         self.assertEqual(len(ast_sms["blocks"]), 1)
 
         text_mailto = "* *sendmailto:*"
-        ast_mailto = self._strip_locations(parse_to_ast(text_mailto).to_dict())
+        ast_mailto = self._strip_locations(serialize_to_asg(parse_to_ast(text_mailto)))
         self.assertEqual(len(ast_mailto["blocks"]), 1)
 
         # Ensure valid URI schemes still match properly
         text_uri1 = "data:image/png;base64,iVBORw0KGgo= image"
-        ast_uri1 = self._strip_locations(parse_to_ast(text_uri1).to_dict())
+        ast_uri1 = self._strip_locations(serialize_to_asg(parse_to_ast(text_uri1)))
         ref1 = ast_uri1["blocks"][0]["inlines"][0]
         self.assertEqual(ref1["name"], "ref")
         self.assertEqual(ref1["variant"], "link")
         self.assertEqual(ref1["target"], "data:image/png;base64,iVBORw0KGgo=")
 
         text_uri2 = "Contact mailto:user@example.com for info"
-        ast_uri2 = self._strip_locations(parse_to_ast(text_uri2).to_dict())
+        ast_uri2 = self._strip_locations(serialize_to_asg(parse_to_ast(text_uri2)))
         ref2 = ast_uri2["blocks"][0]["inlines"][1]
         self.assertEqual(ref2["name"], "ref")
         self.assertEqual(ref2["variant"], "link")
         self.assertEqual(ref2["target"], "mailto:user@example.com")
 
         text_uri3 = "Call tel:+123456789 now"
-        ast_uri3 = self._strip_locations(parse_to_ast(text_uri3).to_dict())
+        ast_uri3 = self._strip_locations(serialize_to_asg(parse_to_ast(text_uri3)))
         ref3 = ast_uri3["blocks"][0]["inlines"][1]
         self.assertEqual(ref3["name"], "ref")
         self.assertEqual(ref3["variant"], "link")
@@ -1226,13 +1251,13 @@ class TestInlineParsing(TestInlines):
 
     def test_backslash_preservation(self):
         source = "foo \\ bar\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         self.assertIn("foo \\ bar", paragraph["inlines"][0]["value"])
 
     def test_escaped_formatting_preservation(self):
         source = "\\*bold*\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         paragraph = ast["blocks"][0]
         inlines = paragraph["inlines"]
         for inline in inlines:
@@ -1253,7 +1278,7 @@ class TestInlineParsing(TestInlines):
         ]
         for source, expected_text in cases:
             with self.subTest(source=source):
-                ast = self._strip_locations(parse_to_ast(source).to_dict())
+                ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
                 inlines = ast["blocks"][0]["inlines"]
                 span_nodes = [i for i in inlines if i.get("name") == "span"]
                 self.assertEqual(span_nodes, [], f"Expected no spans in {source}")
@@ -1271,7 +1296,7 @@ class TestInlineParsing(TestInlines):
         ]
         for source, expected_text in cases:
             with self.subTest(source=source):
-                ast = self._strip_locations(parse_to_ast(source).to_dict())
+                ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
                 inlines = ast["blocks"][0]["inlines"]
                 span_nodes = [i for i in inlines if i.get("name") == "span"]
                 self.assertEqual(span_nodes, [], f"Expected no spans in {source}")
@@ -1282,7 +1307,7 @@ class TestInlineParsing(TestInlines):
 
     def test_escaped_formatting_double_backslash_unconstrained(self):
         source = "\\\\__func__\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         inlines = ast["blocks"][0]["inlines"]
         span_nodes = [i for i in inlines if i.get("name") == "span"]
         self.assertEqual(span_nodes, [], f"Expected no spans in {source}")
@@ -1291,7 +1316,7 @@ class TestInlineParsing(TestInlines):
 
     def test_escaped_formatting_double_backslash_constrained(self):
         source = "\\\\*bold*\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         inlines = ast["blocks"][0]["inlines"]
         self.assertEqual(len(inlines), 2)
         self.assertEqual(inlines[0]["name"], "text")
@@ -1302,7 +1327,7 @@ class TestInlineParsing(TestInlines):
 
     def test_escaped_formatting_surrounding_text(self):
         source = "hello \\*bold* world\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         inlines = ast["blocks"][0]["inlines"]
         span_nodes = [i for i in inlines if i.get("name") == "span"]
         self.assertEqual(span_nodes, [], "Expected no spans")
@@ -1311,7 +1336,7 @@ class TestInlineParsing(TestInlines):
 
     def test_escaped_formatting_nested(self):
         source = "\\*bold and _italic_*\n"
-        ast = self._strip_locations(parse_to_ast(source).to_dict())
+        ast = self._strip_locations(serialize_to_asg(parse_to_ast(source)))
         inlines = ast["blocks"][0]["inlines"]
         self.assertEqual(len(inlines), 3)
         self.assertEqual(inlines[0]["name"], "text")
@@ -1324,7 +1349,7 @@ class TestInlineParsing(TestInlines):
 
     def test_anchor_and_bibref_labels(self):
         a1 = self._strip_locations(
-            parse_to_ast("See [[id, Custom Label]] here.\n").to_dict()
+            serialize_to_asg(parse_to_ast("See [[id, Custom Label]] here.\n"))
         )["blocks"][0]["inlines"][1]
         self.assertEqual(a1["variant"], "anchor")
         self.assertEqual(a1["target"], "id")
@@ -1332,15 +1357,15 @@ class TestInlineParsing(TestInlines):
             a1["inlines"], [{"name": "text", "type": "string", "value": "Custom Label"}]
         )
 
-        a2 = self._strip_locations(parse_to_ast("See anchor:id[] here.\n").to_dict())[
-            "blocks"
-        ][0]["inlines"][1]
+        a2 = self._strip_locations(
+            serialize_to_asg(parse_to_ast("See anchor:id[] here.\n"))
+        )["blocks"][0]["inlines"][1]
         self.assertEqual(a2["variant"], "anchor")
         self.assertEqual(a2["target"], "id")
         self.assertEqual(a2.get("inlines", []), [])
 
         a3 = self._strip_locations(
-            parse_to_ast("See anchor:id[Custom, Label] here.\n").to_dict()
+            serialize_to_asg(parse_to_ast("See anchor:id[Custom, Label] here.\n"))
         )["blocks"][0]["inlines"][1]
         self.assertEqual(a3["variant"], "anchor")
         self.assertEqual(a3["target"], "id")
@@ -1350,7 +1375,7 @@ class TestInlineParsing(TestInlines):
         )
 
         b1 = self._strip_locations(
-            parse_to_ast("See [[[pp, Pragmatic Programmer]]] here.\n").to_dict()
+            serialize_to_asg(parse_to_ast("See [[[pp, Pragmatic Programmer]]] here.\n"))
         )["blocks"][0]["inlines"][1]
         self.assertEqual(b1["variant"], "bibref")
         self.assertEqual(b1["target"], "pp")

@@ -9,6 +9,7 @@ import pytest
 from lark import Lark, Token, Tree
 
 import asciidoctrine.earley_optimizer as earley_opt
+from asciidoctrine import serialize_to_asg
 from asciidoctrine.earley_optimizer import optimize_earley_parser
 from asciidoctrine.lark_parser import (
     clear_parser_cache,
@@ -111,7 +112,7 @@ def test_sppf_cst_and_location_parity_with_stock_lark(
 
     assert _cst_with_meta(opt_doc_cst) == _cst_with_meta(stock_doc_cst)
     assert _cst_with_meta(opt_inline_cst) == _cst_with_meta(stock_inline_cst)
-    assert opt_ast.to_dict() == stock_ast.to_dict()
+    assert serialize_to_asg(opt_ast) == serialize_to_asg(stock_ast)
 
 
 def test_sppf_ambiguous_and_priority_resolution_parity() -> None:
@@ -170,12 +171,14 @@ def test_sppf_optimizer_thread_safety() -> None:
     """Concurrent threads sharing cached optimized parsers produce identical results."""
     clear_parser_cache()
     doc = "= Title\n\n* item 1\n* item 2 with *bold* and _italic_\n"
-    expected_ast = parse_to_ast(doc).to_dict()
-    expected_inlines = [n.to_dict() for n in parse_inlines("Hello *world* _test_!")]
+    expected_ast = serialize_to_asg(parse_to_ast(doc))
+    expected_inlines = [
+        serialize_to_asg(n) for n in parse_inlines("Hello *world* _test_!")
+    ]
 
     def _worker(_: int) -> tuple[dict, list[dict]]:
-        ast = parse_to_ast(doc).to_dict()
-        inlines = [n.to_dict() for n in parse_inlines("Hello *world* _test_!")]
+        ast = serialize_to_asg(parse_to_ast(doc))
+        inlines = [serialize_to_asg(n) for n in parse_inlines("Hello *world* _test_!")]
         return ast, inlines
 
     with ThreadPoolExecutor(max_workers=6) as pool:

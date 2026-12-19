@@ -2,7 +2,7 @@
 Local TCK Harness Runner.
 
 Runs every *-input.adoc / *-output.json pair under tests/tck_harness/
-against the parser's AST to_dict() output (with location fields stripped),
+against the parser's serialize_to_asg() output (with location fields stripped),
 mirroring the structure of the official TCK tests in test_tck.py.
 
 The expected output files include ``location`` data as a documentation aid;
@@ -12,31 +12,15 @@ they are removed before comparison so the test focuses on structural accuracy.
 import glob
 import json
 import os
-from typing import Any
+from typing import cast
 
 import pytest
 
-from asciidoctrine import parse_to_ast
+from asciidoctrine import parse_to_ast, resolve_to_ast
+from asciidoctrine.asg_serializer import clean_asg_for_tck, serialize_to_asg
 
 pytestmark = pytest.mark.functional
 HARNESS_DIR = os.path.join("tests", "tck_harness", "tests")
-
-
-def clean_asg_for_tck(obj: Any) -> Any:
-    if isinstance(obj, dict):
-        res = {}
-        for k, v in obj.items():
-            if k in ("location", "index"):
-                continue
-            res[k] = clean_asg_for_tck(v)
-
-        for key in ["blocks", "inlines", "items"]:
-            if key in res and not res[key]:
-                del res[key]
-        return res
-    elif isinstance(obj, list):
-        return [clean_asg_for_tck(i) for i in obj]
-    return obj
 
 
 def get_local_tck_tests() -> list[str]:
@@ -71,10 +55,8 @@ def test_local_tck(adoc_path: str) -> None:
         expected = clean_asg_for_tck(json.load(f))
 
     ast = parse_to_ast(source)
-    from asciidoctrine.resolver import ASGResolver
-
-    resolver = ASGResolver()
-    asg = resolver.resolve(ast)
+    resolve_to_ast(ast)
+    asg = cast(dict, serialize_to_asg(ast))
 
     if parse_type == "inline":
         if asg.get("blocks") and asg["blocks"][0].get("name") == "paragraph":

@@ -6,6 +6,7 @@ import unittest
 
 import pytest
 
+from asciidoctrine import FootnoteEntry, InlineImage, SourceSpan, serialize_to_asg
 from asciidoctrine.nodes import (
     Admonition,
     AttributeEntry,
@@ -74,15 +75,16 @@ class TestNodesUnit(unittest.TestCase):
         self.assertEqual(node.name, "unknown")
         self.assertEqual(node.type, "block")
         self.assertEqual(node.get_child_collections(), {})
+        self.assertFalse(hasattr(node, "children"))
 
         child = Node()
-        node.append(child)
-        self.assertEqual(node.get_child_collections(), {"children": [child]})
+        with self.assertRaises(TypeError):
+            node.append(child)
 
     def test_base_node_walk(self):
-        root = Node()
-        child1 = Node()
-        child2 = Node()
+        root = Document()
+        child1 = Paragraph()
+        child2 = Text("hi")
         root.append(child1)
         child1.append(child2)
 
@@ -132,7 +134,7 @@ class TestNodesUnit(unittest.TestCase):
         # Test dict serialization
         doc.attributes = {"foo": "bar"}
         doc.header = Header(title=Title([Text("Doc Title")]))
-        doc_dict = doc.to_dict()
+        doc_dict = serialize_to_asg(doc)
         self.assertEqual(doc_dict["name"], "document")
         self.assertEqual(doc_dict["attributes"], {"foo": "bar"})
         self.assertIn("header", doc_dict)
@@ -142,7 +144,7 @@ class TestNodesUnit(unittest.TestCase):
         self.assertEqual(title.name, "title")
         self.assertEqual(title.get_child_collections(), {"inlines": title.inlines})
         self.assertEqual(
-            title.to_list(),
+            serialize_to_asg(title),
             [
                 {"name": "text", "type": "string", "value": "Hello"},
                 {"name": "text", "type": "string", "value": " World"},
@@ -152,10 +154,12 @@ class TestNodesUnit(unittest.TestCase):
     def test_author_and_revision(self):
         author = Author([Text("John Doe")])
         self.assertEqual(author.name, "author")
+        self.assertEqual(author.type, "metadata")
         self.assertEqual(author.get_child_collections(), {"inlines": author.inlines})
 
         rev = Revision([Text("v1.0")])
         self.assertEqual(rev.name, "revision")
+        self.assertEqual(rev.type, "metadata")
         self.assertEqual(rev.get_child_collections(), {"inlines": rev.inlines})
         rev.append(Text(" extra"))
         self.assertEqual(len(rev.inlines), 2)
@@ -179,7 +183,7 @@ class TestNodesUnit(unittest.TestCase):
         )
 
         self.assertEqual(header.name, "header")
-        header_dict = header.to_dict()
+        header_dict = serialize_to_asg(header)
         self.assertEqual(
             header_dict["title"],
             [{"name": "text", "type": "string", "value": "My Title"}],
@@ -198,7 +202,7 @@ class TestNodesUnit(unittest.TestCase):
         self.assertEqual(docinfo.head_content, "<meta>")
         self.assertEqual(docinfo.footer_content, "<footer>")
 
-        doc_dict = docinfo.to_dict()
+        doc_dict = serialize_to_asg(docinfo)
         self.assertEqual(doc_dict["name"], "docinfo")
         self.assertEqual(doc_dict["type"], "metadata")
         self.assertEqual(doc_dict["head_content"], "<meta>")
@@ -206,14 +210,14 @@ class TestNodesUnit(unittest.TestCase):
 
         doc = Document()
         doc.docinfo = docinfo
-        serialized_doc = doc.to_dict()
+        serialized_doc = serialize_to_asg(doc)
         self.assertIn("docinfo", serialized_doc)
         self.assertEqual(serialized_doc["docinfo"]["head_content"], "<meta>")
         self.assertEqual(serialized_doc["docinfo"]["footer_content"], "<footer>")
 
         hdr = Header(title=Title([Text("Header Title")]), docinfo=docinfo)
         self.assertEqual(hdr.docinfo, docinfo)
-        serialized_hdr = hdr.to_dict()
+        serialized_hdr = serialize_to_asg(hdr)
         self.assertIn("docinfo", serialized_hdr)
         self.assertEqual(serialized_hdr["docinfo"]["head_content"], "<meta>")
         self.assertEqual(serialized_hdr["docinfo"]["footer_content"], "<footer>")
@@ -254,7 +258,7 @@ class TestNodesUnit(unittest.TestCase):
         self.assertEqual(menu.name, "menu")
         self.assertEqual(menu.menu, "File")
         self.assertEqual(menu.items, ["New", "Project"])
-        self.assertEqual(menu.to_dict()["items"], ["New", "Project"])
+        self.assertEqual(serialize_to_asg(menu)["items"], ["New", "Project"])
 
     def test_callouts_and_stem(self):
         co = Callout(5)
@@ -296,12 +300,19 @@ class TestNodesUnit(unittest.TestCase):
         self.assertEqual(ref.get_child_collections(), {"inlines": ref.inlines})
 
     def test_image_audio_video(self):
-        img = Image(target="img.png", alt="alt txt", type="block")
+        img = Image(target="img.png", alt="alt txt")
         self.assertEqual(img.name, "image")
         self.assertEqual(img.type, "block")
         self.assertEqual(img.target, "img.png")
         self.assertEqual(img.form, "macro")
         self.assertEqual(img.attributes, {"alt": "alt txt"})
+
+        inline_img = InlineImage(target="icon.svg", alt="icon")
+        self.assertEqual(inline_img.name, "image")
+        self.assertEqual(inline_img.type, "inline")
+        self.assertEqual(inline_img.target, "icon.svg")
+        self.assertEqual(inline_img.form, "macro")
+        self.assertEqual(inline_img.attributes, {"alt": "icon"})
 
         audio = Audio(target="sound.mp3")
         self.assertEqual(audio.name, "audio")
@@ -463,10 +474,10 @@ class TestNodesUnit(unittest.TestCase):
         row.append(TableCell())
         self.assertEqual(len(row.cells), 2)
 
-        # TableRow inherits from Node and supports fallback append to self.children
+        # TableRow inherits from Node and rejects non-TableCell appends
         p = Paragraph()
-        row.append(p)
-        self.assertIn(p, row.children)
+        with self.assertRaises(TypeError):
+            row.append(p)
 
         tbl = Table(rows=[row])
         self.assertEqual(tbl.name, "table")
@@ -496,7 +507,7 @@ class TestNodesUnit(unittest.TestCase):
         self.assertEqual(coll.name, "collapsible")
         self.assertEqual(coll.type, "block")
         self.assertEqual(coll.get_child_collections(), {"blocks": coll.blocks})
-        d_coll = coll.to_dict()
+        d_coll = serialize_to_asg(coll)
         self.assertEqual(d_coll["name"], "collapsible")
         self.assertEqual(d_coll["type"], "block")
         self.assertEqual(d_coll["attributes"], {"options": "collapsible"})
@@ -512,7 +523,7 @@ class TestNodesUnit(unittest.TestCase):
         self.assertEqual(idx.name, "indexterm")
         self.assertEqual(idx.type, "inline")
         self.assertEqual(idx.get_child_collections(), {"inlines": idx.inlines})
-        d_idx = idx.to_dict()
+        d_idx = serialize_to_asg(idx)
         self.assertEqual(d_idx["name"], "indexterm")
         self.assertEqual(d_idx["type"], "inline")
         self.assertEqual(d_idx["primary"], "primary")
@@ -555,7 +566,8 @@ class TestNodesUnit(unittest.TestCase):
         t = Title(inlines=[Text("Main Title")])
         self.assertEqual(t.get_child_collections(), {"inlines": t.inlines})
         self.assertEqual(
-            t.to_list(), [{"name": "text", "type": "string", "value": "Main Title"}]
+            serialize_to_asg(t),
+            [{"name": "text", "type": "string", "value": "Main Title"}],
         )
 
         # Author
@@ -571,7 +583,7 @@ class TestNodesUnit(unittest.TestCase):
         # DiscreteHeading
         dh = DiscreteHeading(level=2, title=t)
         self.assertEqual(dh.get_child_collections(), {"inlines": t.inlines})
-        d_dh = dh.to_dict()
+        d_dh = serialize_to_asg(dh)
         self.assertEqual(d_dh["name"], "heading")
         self.assertEqual(d_dh["level"], 2)
         self.assertNotIn("inlines", d_dh)
@@ -579,35 +591,35 @@ class TestNodesUnit(unittest.TestCase):
         # Audio
         audio = Audio(target="music.mp3", attributes={"autoplay": "true"})
         self.assertEqual(audio.get_child_collections(), {})
-        d_audio = audio.to_dict()
+        d_audio = serialize_to_asg(audio)
         self.assertEqual(d_audio["name"], "audio")
         self.assertEqual(d_audio["target"], "music.mp3")
 
         # Video
         video = Video(target="movie.mp4", attributes={"controls": "true"})
         self.assertEqual(video.get_child_collections(), {})
-        d_vid = video.to_dict()
+        d_vid = serialize_to_asg(video)
         self.assertEqual(d_vid["name"], "video")
         self.assertEqual(d_vid["target"], "movie.mp4")
 
         # Button: stores label as self.value, serialized as 'value'
         btn = Button(label="Submit")
         self.assertEqual(btn.get_child_collections(), {})
-        d_btn = btn.to_dict()
+        d_btn = serialize_to_asg(btn)
         self.assertEqual(d_btn["name"], "button")
         self.assertEqual(d_btn["value"], "Submit")
 
         # Kbd: stores keys list as self.value, serialized as 'value'
         kbd = Kbd(keys=["Ctrl", "C"])
         self.assertEqual(kbd.get_child_collections(), {})
-        d_kbd = kbd.to_dict()
+        d_kbd = serialize_to_asg(kbd)
         self.assertEqual(d_kbd["name"], "kbd")
         self.assertEqual(d_kbd["value"], ["Ctrl", "C"])
 
-        # Menu: stores menu name and items separately; has custom to_dict()
+        # Menu: stores menu name and items separately; has custom serialization
         menu = Menu(menu="File", items=["Save", "Save As"])
         self.assertEqual(menu.get_child_collections(), {})
-        d_menu = menu.to_dict()
+        d_menu = serialize_to_asg(menu)
         self.assertEqual(d_menu["name"], "menu")
         self.assertEqual(d_menu["menu"], "File")
         self.assertEqual(d_menu["items"], ["Save", "Save As"])
@@ -616,7 +628,7 @@ class TestNodesUnit(unittest.TestCase):
         v = Verse(blocks=[Paragraph([Text("Stanza line")])])
         self.assertEqual(v.get_child_collections(), {"blocks": v.blocks})
         v.append(Paragraph([Text("Second line")]))
-        d_v = v.to_dict()
+        d_v = serialize_to_asg(v)
         self.assertEqual(d_v["name"], "verse")
 
         # CalloutList & CalloutListItem
@@ -628,7 +640,7 @@ class TestNodesUnit(unittest.TestCase):
             cli.get_child_collections(),
             {"principal": cli.principal, "blocks": cli.blocks},
         )
-        d_cl = cl.to_dict()
+        d_cl = serialize_to_asg(cl)
         self.assertEqual(d_cl["name"], "calloutList")
 
         # Breaks
@@ -638,14 +650,14 @@ class TestNodesUnit(unittest.TestCase):
         self.assertEqual(br.get_child_collections(), {})
         self.assertEqual(pb.get_child_collections(), {})
         self.assertEqual(tb.get_child_collections(), {})
-        self.assertEqual(br.to_dict()["name"], "break")
-        self.assertEqual(pb.to_dict()["name"], "page_break")
-        self.assertEqual(tb.to_dict()["name"], "thematic_break")
+        self.assertEqual(serialize_to_asg(br)["name"], "break")
+        self.assertEqual(serialize_to_asg(pb)["name"], "page_break")
+        self.assertEqual(serialize_to_asg(tb)["name"], "thematic_break")
 
         # Open
         op = Open(blocks=[Paragraph([Text("Open content")])], delimiter="~~")
         self.assertEqual(op.get_child_collections(), {"blocks": op.blocks})
-        d_op = op.to_dict()
+        d_op = serialize_to_asg(op)
         self.assertEqual(d_op["name"], "open")
         self.assertEqual(d_op["delimiter"], "~~")
 
@@ -713,25 +725,26 @@ class TestNodeBase:
     def test_node_append_adds_to_children(self) -> None:
         node = Node()
         child = Node()
-        node.append(child)
-        assert child in node.children
+        assert not hasattr(node, "children")
+        with pytest.raises(TypeError):
+            node.append(child)
 
     def test_node_get_child_collections_empty(self) -> None:
         node = Node()
         assert node.get_child_collections() == {}
 
     def test_node_get_child_collections_with_children(self) -> None:
-        node = Node()
-        child = Node()
-        node.children.append(child)
-        colls = node.get_child_collections()
-        assert "children" in colls
-        assert child in colls["children"]
+        p = Paragraph()
+        child = Text("hi")
+        p.inlines.append(child)
+        colls = p.get_child_collections()
+        assert "inlines" in colls
+        assert child in colls["inlines"]
 
     def test_to_dict_includes_location(self) -> None:
         node = Text("hi")
-        node.location = [{"line": 1, "col": 1}, {"line": 1, "col": 3}]
-        d = node.to_dict()
+        node.location = SourceSpan(1, 1, 1, 3)
+        d = serialize_to_asg(node)
         assert "location" in d
         assert d["location"][0]["line"] == 1
 
@@ -739,29 +752,28 @@ class TestNodeBase:
         p = Paragraph()
         title = Title(inlines=[Text("My Title")])
         p.title = title
-        d = p.to_dict()
+        d = serialize_to_asg(p)
         assert "title" in d
         assert d["title"][0]["value"] == "My Title"
 
     def test_to_dict_title_as_list(self) -> None:
-        """Cover the `isinstance(self.title, list)` branch."""
+        """Cover the sequence normalization branch on title."""
         p = Paragraph()
-        p.title = [Text("Direct List Title")]  # type: ignore[assignment]
-        d = p.to_dict()
+        p.title = [Text("Direct List Title")]
+        d = serialize_to_asg(p)
         assert "title" in d
 
     def test_to_dict_with_attributes(self) -> None:
         p = Paragraph()
         p.attributes = {"role": "lead"}
-        d = p.to_dict()
+        d = serialize_to_asg(p)
         assert d["attributes"]["role"] == "lead"
 
     def test_to_dict_no_attributes_when_disabled(self) -> None:
         doc = Document()
-        # _should_serialize_attributes is False on Document
-        d = doc.to_dict()
-        # attributes key comes from Document.to_dict override, not base
+        d = serialize_to_asg(doc)
         assert "name" in d
+        assert "attributes" not in d
 
 
 # ---------------------------------------------------------------------------
@@ -803,14 +815,14 @@ class TestDocinfo:
 
     def test_to_dict(self) -> None:
         d = Docinfo(head_content="HEAD", footer_content="FOOT")
-        result = d.to_dict()
+        result = serialize_to_asg(d)
         assert result["head_content"] == "HEAD"
         assert result["footer_content"] == "FOOT"
         assert result["name"] == "docinfo"
 
 
 # ---------------------------------------------------------------------------
-# Document.to_dict branches
+# Document serialization branches
 # ---------------------------------------------------------------------------
 
 
@@ -818,28 +830,29 @@ class TestDocumentToDict:
     def test_to_dict_with_list_valued_attributes(self) -> None:
         doc = Document()
         doc.attributes = {"author": [Text("John")], "simple": "plain"}
-        d = doc.to_dict()
+        d = serialize_to_asg(doc)
         assert d["attributes"]["simple"] == "plain"
         assert d["attributes"]["author"] == "John"
 
     def test_to_dict_with_docinfo(self) -> None:
         doc = Document()
         doc.docinfo = Docinfo(head_content="HEAD", footer_content="FOOT")
-        d = doc.to_dict()
+        d = serialize_to_asg(doc)
         assert "docinfo" in d
         assert d["docinfo"]["head_content"] == "HEAD"
 
     def test_to_dict_with_footnotes(self) -> None:
         doc = Document()
-        doc.footnotes = [{"id": None, "index": 1, "text": "A footnote"}]
-        d = doc.to_dict()
+        doc.footnotes = [FootnoteEntry(id=None, index=1, inlines=[Text("A footnote")])]
+        d = serialize_to_asg(doc)
         assert "footnotes" in d
         assert len(d["footnotes"]) == 1
+        assert d["footnotes"][0]["text"] == "A footnote"
 
     def test_to_dict_with_header(self) -> None:
         doc = Document()
         doc.header = Header(title=Title(inlines=[Text("My Doc")]))
-        d = doc.to_dict()
+        d = serialize_to_asg(doc)
         assert "header" in d
         assert d["header"]["title"][0]["value"] == "My Doc"
 
@@ -880,31 +893,31 @@ class TestDiscreteHeading:
 class TestHeaderToDict:
     def test_to_dict_no_content(self) -> None:
         h = Header()
-        assert h.to_dict() == {}
+        assert serialize_to_asg(h) == {}
 
     def test_to_dict_with_title(self) -> None:
         h = Header(title=Title(inlines=[Text("Title")]))
-        d = h.to_dict()
+        d = serialize_to_asg(h)
         assert "title" in d
 
     def test_to_dict_with_authors(self) -> None:
         author = Author(inlines=[Text("Alice")])
         h = Header(authors=[author])
-        d = h.to_dict()
+        d = serialize_to_asg(h)
         assert "authors" in d
         assert d["authors"][0]["fullname"] == "Alice"
 
     def test_to_dict_with_revision(self) -> None:
         rev = Revision(inlines=[Text("v1.0")])
         h = Header(revision=rev)
-        d = h.to_dict()
+        d = serialize_to_asg(h)
         assert "revision" not in d
         assert h.get_implicit_attributes() == {"revnumber": "1.0"}
 
     def test_to_dict_with_docinfo(self) -> None:
         di = Docinfo(head_content="<meta/>")
         h = Header(docinfo=di)
-        d = h.to_dict()
+        d = serialize_to_asg(h)
         assert "docinfo" in d
 
     def test_revision_append(self) -> None:
@@ -1207,14 +1220,14 @@ class TestCollapsible:
 
     def test_to_dict_without_title(self) -> None:
         c = Collapsible(blocks=[Paragraph(inlines=[Text("inner")])])
-        d = c.to_dict()
+        d = serialize_to_asg(c)
         assert d["name"] == "collapsible"
         assert "title" not in d
 
     def test_to_dict_with_title(self) -> None:
         t = Title(inlines=[Text("Collapse Me")])
         c = Collapsible(title=t, blocks=[Paragraph()])
-        d = c.to_dict()
+        d = serialize_to_asg(c)
         assert "title" in d
         assert isinstance(d["title"], list)
         assert d["title"] == [
@@ -1223,21 +1236,21 @@ class TestCollapsible:
 
     def test_to_dict_attributes(self) -> None:
         c1 = Collapsible()
-        assert "attributes" not in c1.to_dict()
+        assert "attributes" not in serialize_to_asg(c1)
 
         c2 = Collapsible(attributes={"options": "collapsible"})
-        assert c2.to_dict()["attributes"] == {"options": "collapsible"}
+        assert serialize_to_asg(c2)["attributes"] == {"options": "collapsible"}
 
 
 # ---------------------------------------------------------------------------
-# Section.to_dict
+# Section serialization
 # ---------------------------------------------------------------------------
 
 
 class TestSectionToDict:
     def test_to_dict_basic(self) -> None:
         sect = Section(level=1)
-        d = sect.to_dict()
+        d = serialize_to_asg(sect)
         assert d["name"] == "section"
         assert d["type"] == "block"
         assert d["level"] == 1
@@ -1250,7 +1263,7 @@ class TestSectionToDict:
         t = Title([Text("Section Title")])
         p = Paragraph([Text("Content")])
         sect = Section(level=2, title=t, blocks=[p])
-        d = sect.to_dict()
+        d = serialize_to_asg(sect)
         assert d["level"] == 2
         assert d["title"] == [
             {"name": "text", "type": "string", "value": "Section Title"}
@@ -1260,26 +1273,26 @@ class TestSectionToDict:
 
     def test_to_dict_with_absolute_level(self) -> None:
         sect = Section(level=2, absolute_level=3)
-        d = sect.to_dict()
+        d = serialize_to_asg(sect)
         assert d["level"] == 2
         assert d["absolute-level"] == 3
 
     def test_to_dict_with_attributes(self) -> None:
         sect = Section(level=1)
         sect.attributes = {"id": "sec-1"}
-        d = sect.to_dict()
+        d = serialize_to_asg(sect)
         assert d["attributes"] == {"id": "sec-1"}
 
 
 # ---------------------------------------------------------------------------
-# ListItem.to_dict
+# ListItem serialization
 # ---------------------------------------------------------------------------
 
 
 class TestListItemToDict:
     def test_to_dict_basic(self) -> None:
         item = ListItem(marker="*", principal=[Text("Item text")])
-        d = item.to_dict()
+        d = serialize_to_asg(item)
         assert d["name"] == "listItem"
         assert d["type"] == "block"
         assert d["marker"] == "*"
@@ -1291,19 +1304,19 @@ class TestListItemToDict:
 
     def test_to_dict_checked_true(self) -> None:
         item = ListItem(marker="*", checked=True)
-        d = item.to_dict()
+        d = serialize_to_asg(item)
         assert d["checked"] is True
 
     def test_to_dict_checked_false(self) -> None:
         item = ListItem(marker="*", checked=False)
-        d = item.to_dict()
+        d = serialize_to_asg(item)
         assert d["checked"] is False
 
     def test_to_dict_with_blocks_and_attributes(self) -> None:
         p = Paragraph([Text("Nested")])
         item = ListItem(marker="*", blocks=[p])
         item.attributes = {"role": "highlight"}
-        d = item.to_dict()
+        d = serialize_to_asg(item)
         assert len(d["blocks"]) == 1
         assert d["attributes"] == {"role": "highlight"}
 
@@ -1371,8 +1384,8 @@ class TestTableNodes:
     def test_tablerow_append_non_cell_fallback(self) -> None:
         row = TableRow()
         p = Paragraph()
-        row.append(p)
-        assert p in row.children
+        with pytest.raises(TypeError):
+            row.append(p)
 
     def test_tablecell_defaults(self) -> None:
         cell = TableCell()
@@ -1450,7 +1463,7 @@ class TestIndexTerm:
 
     def test_to_dict_no_inlines(self) -> None:
         it = IndexTerm(terms=["topic"])
-        d = it.to_dict()
+        d = serialize_to_asg(it)
         assert d["name"] == "indexterm"
         assert d["type"] == "inline"
         assert d["primary"] == "topic"
@@ -1463,7 +1476,7 @@ class TestIndexTerm:
         it = IndexTerm(
             terms=["topic"], variant="flow_double", inlines=[Text("visible")]
         )
-        d = it.to_dict()
+        d = serialize_to_asg(it)
         assert d["primary"] == "topic"
         assert d["visible"] is True
         assert "inlines" in d
@@ -1552,7 +1565,7 @@ class TestMiscInlineNodes:
 
     def test_menu_node_to_dict(self) -> None:
         m = Menu(menu="File", items=["Open", "Save"])
-        d = m.to_dict()
+        d = serialize_to_asg(m)
         assert d["menu"] == "File"
         assert d["items"] == ["Open", "Save"]
 
@@ -1613,12 +1626,18 @@ class TestImageNode:
     def test_image_block(self) -> None:
         img = Image(target="img.png", alt="alt text")
         assert img.name == "image"
+        assert img.type == "block"
         assert img.target == "img.png"
         assert img.attributes["alt"] == "alt text"
+        with pytest.raises(TypeError):
+            Image(target="icon.svg", alt="icon", type="inline")  # type: ignore[call-arg]
 
     def test_image_inline_type(self) -> None:
-        img = Image(target="icon.svg", alt="icon", type="inline")
+        img = InlineImage(target="icon.svg", alt="icon")
+        assert img.name == "image"
         assert img.type == "inline"
+        assert img.target == "icon.svg"
+        assert img.attributes["alt"] == "icon"
 
     def test_image_form(self) -> None:
         img = Image(target="a.png")
@@ -1722,6 +1741,7 @@ def test_task_2_0_universal_attributes_and_container_names() -> None:
         Span("strong", attributes=attrs),
         Ref("link", "https://example.com", attributes=attrs),
         Image("a.png", attributes=attrs),
+        InlineImage("icon.svg", attributes=attrs),
         Audio("a.mp3", attributes=attrs),
         Video("a.mp4", attributes=attrs),
         List("unordered", "*", attributes=attrs),
@@ -1809,7 +1829,7 @@ def test_task_2_0_table_cell_halign() -> None:
     assert cell.halign is None
     assert not hasattr(cell, "align")
     cell.halign = "center"
-    d = cell.to_dict()
+    d = serialize_to_asg(cell)
     assert d["halign"] == "center"
     assert "align" not in d
 
@@ -1854,7 +1874,7 @@ def test_task_4_1_extension_block_and_no_container_name_override() -> None:
     assert ext.name == "extension"
     assert ext.type == "block"
     assert ext.kind == "api_class"
-    d = ext.to_dict()
+    d = serialize_to_asg(ext)
     assert d["name"] == "extension"
     assert d["kind"] == "api_class"
     assert d["attributes"] == {"id": "cls-1"}

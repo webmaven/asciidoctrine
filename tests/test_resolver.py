@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from asciidoctrine import ColumnSpec, FootnoteEntry, serialize_to_asg
 from asciidoctrine.docinfo import resolve_docinfo
 from asciidoctrine.nodes import (
     AttributeEntry,
@@ -355,9 +356,9 @@ class TestFootnoteResolution:
 
         assert len(resolver.footnotes) == 1
         fn = resolver.footnotes[0]
-        assert fn["index"] == 1
-        assert fn["id"] is None
-        assert "First footnote" in fn["text"]
+        assert fn.index == 1
+        assert fn.id is None
+        assert "First footnote" in fn.text
         assert asg["footnotes"][0]["index"] == 1
 
     def test_named_footnote_definition(self) -> None:
@@ -371,8 +372,8 @@ class TestFootnoteResolution:
 
         assert "fn-a" in resolver.footnote_registry.by_id
         fn = resolver.footnote_registry.by_id["fn-a"]
-        assert fn["id"] == "fn-a"
-        assert fn["index"] == 1
+        assert fn.id == "fn-a"
+        assert fn.index == 1
 
     def test_named_footnote_backreference(self) -> None:
         """footnoteref:[id] with no inlines references existing footnote."""
@@ -388,7 +389,7 @@ class TestFootnoteResolution:
         resolver.resolve(doc)
 
         # Both should share the same index
-        assert resolver.footnote_registry.by_id["fn-b"]["index"] == 1
+        assert resolver.footnote_registry.by_id["fn-b"].index == 1
 
     def test_dangling_footnote_ref_creates_placeholder(self) -> None:
         """footnoteref:[id] with no prior definition creates a placeholder entry."""
@@ -401,8 +402,8 @@ class TestFootnoteResolution:
 
         assert "fn-missing" in resolver.footnote_registry.by_id
         fn = resolver.footnote_registry.by_id["fn-missing"]
-        assert fn["text"] == ""
-        assert fn["inlines"] == []
+        assert fn.text == ""
+        assert fn.inlines == []
 
     def test_multiple_auto_footnotes_increment_counter(self) -> None:
         doc = Document()
@@ -415,7 +416,7 @@ class TestFootnoteResolution:
         resolver.resolve(doc)
 
         assert len(resolver.footnotes) == 3
-        assert [fn["index"] for fn in resolver.footnotes] == [1, 2, 3]
+        assert [fn.index for fn in resolver.footnotes] == [1, 2, 3]
 
 
 # ---------------------------------------------------------------------------
@@ -647,7 +648,7 @@ class TestResolverIntegration(unittest.TestCase):
         source = ":my-attr: my-value\n\nThis is a paragraph.\n"
         ast = parse_to_ast(source)
 
-        ast_block_names = [b["name"] for b in ast.to_dict().get("blocks", [])]
+        ast_block_names = [b["name"] for b in serialize_to_asg(ast).get("blocks", [])]
         self.assertIn("attribute_entry", ast_block_names)
 
         asg = ASGResolver().resolve(ast)
@@ -741,8 +742,8 @@ class TestResolverFootnotePaths:
         result = resolver.visit_ref(ref)
         assert result.index == 1
         assert len(resolver.footnotes) == 1
-        assert resolver.footnotes[0]["text"] == "note text"
-        assert resolver.footnotes[0]["id"] is None
+        assert resolver.footnotes[0].text == "note text"
+        assert resolver.footnotes[0].id is None
 
     def test_footnoteref_first_definition_with_inlines(self):
         """footnoteref:[id,text] — first time seen, defines the footnote."""
@@ -752,19 +753,16 @@ class TestResolverFootnotePaths:
         result = resolver.visit_ref(ref)
         assert result.index == 1
         assert "fn1" in resolver.footnote_registry.by_id
-        assert resolver.footnote_registry.by_id["fn1"]["text"] == "footnote body"
+        assert resolver.footnote_registry.by_id["fn1"].text == "footnote body"
 
     def test_footnoteref_second_definition_updates_inlines(self):
         """footnoteref:[id,text] called twice — second call updates text if first had no inlines."""
         resolver = self._make_resolver()
         # First: define a placeholder with empty inlines
         resolver.footnote_registry.counter = 1
-        resolver.footnote_registry.by_id["fn2"] = {
-            "id": "fn2",
-            "index": 1,
-            "text": "",
-            "inlines": [],
-        }
+        resolver.footnote_registry.by_id["fn2"] = FootnoteEntry(
+            id="fn2", index=1, inlines=[]
+        )
         resolver.footnote_registry.footnotes.append(
             resolver.footnote_registry.by_id["fn2"]
         )
@@ -774,18 +772,15 @@ class TestResolverFootnotePaths:
         ref2.inlines = [Text("filled in later")]
         result = resolver.visit_ref(ref2)
         assert result.index == 1  # reuses existing index
-        assert resolver.footnote_registry.by_id["fn2"]["text"] == "filled in later"
+        assert resolver.footnote_registry.by_id["fn2"].text == "filled in later"
 
     def test_footnoteref_back_reference_existing_id(self):
         """footnoteref:[id] with no inlines, id already registered — back-reference."""
         resolver = self._make_resolver()
         resolver.footnote_registry.counter = 1
-        resolver.footnote_registry.by_id["fn3"] = {
-            "id": "fn3",
-            "index": 1,
-            "text": "original",
-            "inlines": [Text("original").to_dict()],
-        }
+        resolver.footnote_registry.by_id["fn3"] = FootnoteEntry(
+            id="fn3", index=1, inlines=[Text("original")]
+        )
         ref = Ref(variant="footnote", target="fn3")
         ref.inlines = []  # no inlines = back-reference
         result = resolver.visit_ref(ref)
@@ -799,7 +794,7 @@ class TestResolverFootnotePaths:
         result = resolver.visit_ref(ref)
         assert result.index == 1
         assert "new-fn" in resolver.footnote_registry.by_id
-        assert resolver.footnote_registry.by_id["new-fn"]["text"] == ""
+        assert resolver.footnote_registry.by_id["new-fn"].text == ""
 
     def test_link_variant_passes_through_generic_visit(self):
         """A Ref with variant='link' (not footnote/xref) hits the generic_visit fallback."""
@@ -870,13 +865,29 @@ class TestTableResolution:
     """Test suite for Table columns resolution in ASGResolver."""
 
     def test_table_node_to_dict_columns(self):
-        """Table.to_dict() includes columns when set, omits when None."""
+        """serialize_to_asg(Table) includes columns when set, omits when None."""
         table_no_cols = Table(
             rows=[TableRow(cells=[TableCell(blocks=[Paragraph(inlines=[Text("A")])])])]
         )
         assert table_no_cols.columns is None
-        assert "columns" not in table_no_cols.to_dict()
+        assert "columns" not in serialize_to_asg(table_no_cols)
 
+        cols_specs = [
+            ColumnSpec(
+                index=0,
+                width="50%",
+                halign="left",
+                valign="top",
+                style="default",
+            ),
+            ColumnSpec(
+                index=1,
+                width="50%",
+                halign="right",
+                valign="middle",
+                style="strong",
+            ),
+        ]
         cols_data = [
             {
                 "index": 0,
@@ -895,10 +906,10 @@ class TestTableResolution:
         ]
         table_with_cols = Table(
             rows=[TableRow(cells=[TableCell(blocks=[Paragraph(inlines=[Text("A")])])])],
-            columns=cols_data,
+            columns=cols_specs,
         )
-        assert table_with_cols.columns == cols_data
-        asg_dict = table_with_cols.to_dict()
+        assert table_with_cols.columns == cols_specs
+        asg_dict = serialize_to_asg(table_with_cols)
         assert "columns" in asg_dict
         assert asg_dict["columns"] == cols_data
 
@@ -1252,8 +1263,8 @@ class TestResolveToAst:
         resolved = resolve_to_ast(doc)
 
         assert len(resolved.footnotes) == 2
-        assert resolved.footnotes[0]["index"] == 1
-        assert resolved.footnotes[1]["index"] == 2
+        assert resolved.footnotes[0].index == 1
+        assert resolved.footnotes[1].index == 2
 
     def test_resolve_to_ast_indexes_references_and_resolves_xref(self) -> None:
         """resolve_to_ast indexes references and resolves internal cross-references in-place."""
@@ -1402,8 +1413,8 @@ def test_resolver_docinfo_loader_error_safe_mode_and_private_footer(tmp_path) ->
         "<footer>priv</footer>", encoding="utf-8"
     )
     doc_priv = Document(base_dir=str(tmp_path))
-    doc_priv.id = "mydoc-custom"
     doc_priv.attributes = {"docinfo": "shared,private"}
+    doc_priv.id = "mydoc-custom"
     head, foot = resolve_docinfo(doc_priv, current_file_id="mydoc.adoc")
     assert head == ""
     assert foot == "<footer>priv</footer>"
@@ -1415,8 +1426,8 @@ def test_resolver_docinfo_loader_error_safe_mode_and_private_footer(tmp_path) ->
     para = Paragraph(inlines=[Text("Hi")])
     para.attributes = {"non_str": 42}
     doc_ast = Document(base_dir=str(doc_dir), blocks=[para])
-    doc_ast.id = "root-override"
     doc_ast.attributes = {"docinfo": "shared"}
+    doc_ast.id = "root-override"
     r = ASGResolver()
     resolved_doc = r.resolve_to_ast(doc_ast)
     assert r.current_file_id == "root-override"
@@ -1434,9 +1445,9 @@ def test_resolver_resolve_uses_doc_id_and_safe_mode_escape(tmp_path) -> None:
     inside.mkdir()
 
     doc = Document(base_dir=str(inside))
-    doc.id = "asg-doc-id"
     doc.safe_mode = 2
     doc.attributes = {"docinfo": "shared", "docinfodir": str(outside)}
+    doc.id = "asg-doc-id"
     r = ASGResolver()
     r.resolve(doc)
     assert r.current_file_id == "asg-doc-id"
@@ -1507,7 +1518,7 @@ def test_resolve_include_locations_false_and_tck_adapter():
     from pathlib import Path
 
     from asciidoctrine import parse_to_ast
-    from asciidoctrine.resolver import clean_asg_for_tck
+    from asciidoctrine.asg_serializer import clean_asg_for_tck
 
     doc = parse_to_ast("Hello *world*.\n")
     asg_no_loc = ASGResolver().resolve(doc, include_locations=False)
@@ -1539,10 +1550,9 @@ def test_task_4_1_macro_handlers_block_and_inline() -> None:
         ExtensionBlock,
         MacroHandler,
         Node,
-        Paragraph,
-        Text,
         parse_to_ast,
     )
+    from asciidoctrine.nodes import Paragraph, Text
 
     assert "MacroHandler" in asciidoctrine.__all__
     assert MacroHandler is not None

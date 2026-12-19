@@ -11,8 +11,8 @@ import os
 import sys
 from typing import Any
 
-from asciidoctrine import parse_to_asg
-from asciidoctrine.resolver import clean_asg_for_tck
+from asciidoctrine import parse_to_ast, resolve_to_ast, serialize_to_asg
+from asciidoctrine.nodes import Paragraph
 
 
 def main() -> None:
@@ -35,21 +35,27 @@ def main() -> None:
         if contents and not contents.endswith("\n"):
             contents += "\n"
 
-        # Parse and resolve directly to ASG
-        asg = parse_to_asg(contents, include_locations=include_locations)
+        # Parse and resolve to Document, then serialize for TCK
+        doc = parse_to_ast(contents)
+        resolve_to_ast(doc)
 
         output: Any
         if parse_type == "inline":
             # For inline type, TCK expects a list of inlines.
-            if asg.get("blocks") and asg["blocks"][0].get("name") == "paragraph":
-                output = clean_asg_for_tck(
-                    asg["blocks"][0]["inlines"], include_locations=include_locations
-                )
+            if doc.blocks and isinstance(doc.blocks[0], Paragraph):
+                output = [
+                    serialize_to_asg(
+                        inline, strict_tck=True, include_locations=include_locations
+                    )
+                    for inline in doc.blocks[0].inlines
+                ]
             else:
                 output = []
         else:
             # Block type
-            output = clean_asg_for_tck(asg, include_locations=include_locations)
+            output = serialize_to_asg(
+                doc, strict_tck=True, include_locations=include_locations
+            )
 
         result_json = json.dumps(output)
 
