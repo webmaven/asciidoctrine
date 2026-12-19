@@ -438,7 +438,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
   - Add `Document.diagnostics: list[AsciiDocDiagnostic]` (`nodes.py`), populated by permissive `parse_ast(..., strict=False)` when syntax errors degrade into paragraphs *and* extended by `ASGResolver.resolve()` so `doc = parse(source)` carries all syntax and semantic diagnostics directly on `doc.diagnostics` without forcing callers to instantiate `ASGResolver` manually. Migrate `ASGResolver.warnings` and `WorkspaceBuilder.warnings` to `list[AsciiDocDiagnostic]`, remove unused `import warnings` in `src/asciidoctrine/auditor.py`, and leave legacy `--` open-block `DeprecationWarning` single-channel via `warnings.warn()`.
   - Unit tests, `.\bin\dev.ps1 verify`, independent reviewer subagent & commit.
 
-- [ ] **Task 8.4 (`asciidoctrine` — Implicit Table Header Row Promotion):**
+- [x] **Task 8.4 (`asciidoctrine` — Implicit Table Header Row Promotion):**
   - Update `BlockTransformer.table` (`src/asciidoctrine/transformers/block_transformer.py`) to follow the AsciiDoc implicit header rule: when the first row begins on the line immediately after the opening `|===` delimiter and is followed by a blank line (and neither `%noheader` nor `options="noheader"` is set), promote `"header"` into the table's options so `table.partition_rows()` emits `<thead><tr><th>` across both `asciidoctype`/`golem` and `sphinx-asciidoctrine` while preserving 100% TCK conformance.
   - Unit + TCK-style regression tests, `.\bin\dev.ps1 verify`, upstream Node.js TCK (13/13), independent reviewer subagent & commit.
 

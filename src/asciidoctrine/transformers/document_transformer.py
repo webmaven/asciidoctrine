@@ -489,6 +489,15 @@ class AsciiDocTransformer(
             except Exception:
                 pass
 
+        if isinstance(block, Table) and getattr(block, "_implicit_header", False):
+            opts = list(block.options)
+            if "noheader" in opts:
+                opts = [o for o in opts if o != "header"]
+                block.attributes["options"] = ",".join(opts)
+            elif "header" not in opts:
+                opts.insert(0, "header")
+                block.attributes["options"] = ",".join(opts)
+
         block = promote_collapsible_and_attribution(block)
 
         return cast(BlockNode, self._set_location_from_children(block, children))

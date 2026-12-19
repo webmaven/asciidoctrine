@@ -2217,3 +2217,55 @@ def test_multiline_attribute_entry_continuations_issue_174():
     doc_trailing = parse_ast(":attr: foo \\\n\nBody\n")
     assert doc_trailing.blocks[0].value == "foo"
     assert [n.value for n in doc_trailing.attributes["attr"]] == ["foo"]
+
+
+def test_implicit_table_header_row_promotion() -> None:
+    """First row immediately after |=== followed by a blank line promotes 'header' option."""
+    from asciidoctrine import parse_ast
+    from asciidoctrine.nodes import Table
+
+    # 1. Implicit header: first row on line after |===, blank line before row 2
+    doc = parse_ast("|===\n| Col A | Col B\n\n| val 1 | val 2\n|===\n")
+    tbl = doc.blocks[0]
+    assert isinstance(tbl, Table)
+    assert tbl.has_option("header")
+    header_rows, body_rows = tbl.partition_rows()
+    assert len(header_rows) == 1
+    assert len(body_rows) == 1
+
+    # 2. No blank line after first row -> no implicit header
+    doc_no_blank = parse_ast("|===\n| Col A | Col B\n| val 1 | val 2\n|===\n")
+    tbl_no_blank = doc_no_blank.blocks[0]
+    assert isinstance(tbl_no_blank, Table)
+    assert not tbl_no_blank.has_option("header")
+
+    # 3. Blank line immediately after |=== -> no implicit header
+    doc_lead_blank = parse_ast("|===\n\n| Col A | Col B\n\n| val 1 | val 2\n|===\n")
+    tbl_lead = doc_lead_blank.blocks[0]
+    assert isinstance(tbl_lead, Table)
+    assert not tbl_lead.has_option("header")
+
+    # 4. Explicit %noheader suppresses implicit header
+    doc_noheader = parse_ast(
+        "[%noheader]\n|===\n| Col A | Col B\n\n| val 1 | val 2\n|===\n"
+    )
+    tbl_nh = doc_noheader.blocks[0]
+    assert isinstance(tbl_nh, Table)
+    assert not tbl_nh.has_option("header")
+
+    # 5. Explicit options="noheader" suppresses implicit header
+    doc_opt_nh = parse_ast(
+        '[options="noheader"]\n|===\n| Col A | Col B\n\n| val 1 | val 2\n|===\n'
+    )
+    tbl_opt_nh = doc_opt_nh.blocks[0]
+    assert isinstance(tbl_opt_nh, Table)
+    assert not tbl_opt_nh.has_option("header")
+
+    # 6. Other options like %autowidth preserve implicit header
+    doc_auto = parse_ast(
+        "[%autowidth]\n|===\n| Col A | Col B\n\n| val 1 | val 2\n|===\n"
+    )
+    tbl_auto = doc_auto.blocks[0]
+    assert isinstance(tbl_auto, Table)
+    assert tbl_auto.has_option("header")
+    assert tbl_auto.has_option("autowidth")

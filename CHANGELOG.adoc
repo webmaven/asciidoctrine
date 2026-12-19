@@ -4,6 +4,8 @@
 == Unreleased
 
 === Changed
+* **Implicit Table Header Row Promotion (Phase 8, Task 8.4):**
+  - Updated `BlockTransformer.table` to promote `"header"` into `Table` options when the first row begins immediately after the opening `|===` delimiter and is followed by a blank line (unless `%noheader` or `options="noheader"` is set).
 * **`AsciiDocError` Hierarchy, `AsciiDocDiagnostic` & `Document.diagnostics` (Phase 8, Task 8.3):**
   - Added root `AsciiDocError` exception parenting `AsciiDocSyntaxError(AsciiDocError, ValueError)`, `AsciiDocConfinementError(AsciiDocError, PermissionError)`, `PreprocessorError(AsciiDocError)`, and `CircularIncludeError(PreprocessorError)`.
   - Added frozen/slotted `AsciiDocDiagnostic` (with single-source `span: SourceSpan | None` and `.file`/`.line`/`.column` properties) and `Document.diagnostics: list[AsciiDocDiagnostic]`, populated by both permissive `parse_ast(strict=False)` and `ASGResolver.resolve()`.

@@ -1048,6 +1048,41 @@ class BlockTransformer(BaseTransformer):
 
         table_node = Table()
         table_node.rows = build_table_rows(cells, num_cols)
+
+        # 3. Implicit header row promotion: first row starts immediately after
+        # opening |=== delimiter and is followed by a blank line before row 2.
+        opening_delim = next(
+            (c for c in children if isinstance(c, Token) and c.type == "TABLE_DELIM"),
+            None,
+        )
+        if (
+            opening_delim is not None
+            and opening_delim.line is not None
+            and len(table_node.rows) >= 2
+            and table_node.rows[0].cells
+            and table_node.rows[1].cells
+        ):
+            r0_cells = table_node.rows[0].cells
+            r1_first = table_node.rows[1].cells[0]
+            r0_start = r0_cells[0].location.start_line if r0_cells[0].location else None
+            r0_content_end = max(
+                (
+                    c.location.start_line + c.plain_text.count("\n")
+                    for c in r0_cells
+                    if c.location is not None
+                ),
+                default=None,
+            )
+            r1_start = r1_first.location.start_line if r1_first.location else None
+            if (
+                r0_start == opening_delim.line + 1
+                and r0_content_end is not None
+                and r1_start is not None
+                and r1_start >= r0_content_end + 2
+            ):
+                table_node.attributes["options"] = "header"
+                table_node._implicit_header = True  # type: ignore[attr-defined]
+
         return cast(Table, self._set_location_from_children(table_node, children))
 
     @v_args(meta=True)
