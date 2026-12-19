@@ -503,7 +503,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
       - Explicit typed signatures on `DocFileSuite(*paths: str | os.PathLike[str], mode: ExecutionMode = "explicit")` and `DocTestSuite(module: str | types.ModuleType, *, mode: ExecutionMode = "explicit")`, and demote internal `load_module_from_path` from top-level `__all__`.
   - Unit tests, `coverage run -m pytest` + `.\bin\verify.ps1`, independent reviewer subagent & commit.
 
-- [ ] **Task 8.7 (`golem` & `sphinx-asciidoctrine` — Pure-`Node` Pipeline, Adopt Upgraded 1.0 Sibling APIs, Delete `dict` Bridges, Align `GolemSpecs` & Wire Template Linting):**
+- [x] **Task 8.7 (`golem` & `sphinx-asciidoctrine` — Pure-`Node` Pipeline, Adopt Upgraded 1.0 Sibling APIs, Delete `dict` Bridges, Align `GolemSpecs` & Wire Template Linting):**
   - **`golem`**:
     - Adopt `parse_ast()` / `parse_ast_file()`, `parse()` / `parse_file()`, `ASGResolver(...).resolve(ast, in_place=True)`, `Node.find_all()`, `Document.diagnostics` / typed `AsciiDocDiagnostic` (`Diagnostic.from_resolver_warning` in `src/golem/diagnostics.py`, deleting defensive dict-probing), `SourceSpan` (`node.location.start_line` in `views.py`), `FootnoteEntry`, `AsciiDocError` / `AsciiDocConfinementError`, `serialize_to_asg()` (used **only** to format JSON text for `views="asg"` in `src/golem/views.py`), `FsLoader(base_dir=self.content_dir, confined=True)` with `PathLike` `base_dir=doc_path.parent` (dropping `safe_mode=20` in `views.py`), `doc.document_title`, and `node.plain_text`.
     - Adopt upgraded sibling contracts from Tasks 8.5B–8.6C: `asciidoctype.ViewSpec` in `src/golem/views.py` / `src/golem/renderer.py`, `asciidocstring.parse(raw, strict=False, style=style)` + unified `DocstringDeprecation` (`doc.deprecated`) in `src/golem/plugins/apidoc/`, and top-level `asciidoctest.extract_blocks()` / `run_blocks()` / `run_docstrings(..., fail_fast=...)` + `TestSuiteResult` attributes in `src/golem/plugins/doctest/runner.py` (removing private `asciidoctest.parser` / `asciidoctest.runner` imports).
@@ -516,11 +516,11 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
 
 #### Tier 3 — Packaging Parity & Gate X Final Release-Train Conformance (-> PAUSE #8)
 
-- [ ] **Task 8.8 (All 7 Repos — `pyproject.toml`, Version Single-Sourcing, `mypy` & Coverage Gate Alignment):**
+- [x] **Task 8.8 (All 7 Repos — `pyproject.toml`, Version Single-Sourcing, `mypy` & Coverage Gate Alignment):**
   - Standardize `requires-python = ">=3.11"` across **all 7 repos** (lowering `golem` from `>=3.12` to `>=3.11` if no 3.12-only features are required), align static `version` + `__version__` single-sourcing (fixing missing static `version` in `asciidocstring/pyproject.toml`), set `coverage` `fail_under` thresholds (`90`–`95%` across all 7 repos, fixing `asciidocstring`'s `fail_under = 100`), and enable strict `mypy` in `asciimath2mathml/pyproject.toml`.
   - Verify `.\bin\dev.ps1 verify` (`asciidoctrine`) and `.\bin\verify.ps1` (all 6 siblings) exit `0` with zero `w/crlf` files.
 
-- [ ] **Task 8.9 — Gate X Execution (7-Repo Conformance, Zero-Leak Public Surface Audit & Benchmark Sanity Check -> PAUSE #8):**
+- [x] **Task 8.9 — Gate X Execution (7-Repo Conformance, Zero-Leak Public Surface Audit & Benchmark Sanity Check -> PAUSE #8):**
   - Audit all 7 repositories to confirm: zero `lark.Lark` or `grammar_file` leaks in public signatures, zero `to_dict()`, `parse_to_ast`, `parse_to_asg`, `resolve_to_ast`, `asg_helpers`, or `Node.children` remnants outside `asg_serializer.py`, zero untyped location/column/footnote/diagnostic/view/test-result dicts (`ViewSpec`, `TestSuiteResult`, `TestFailureDetail`, `DocstringDeprecation`) or `Node | dict` tree unions, keyword-only `*` options across public entry points, and `AsciiDocError` parenting package exceptions across `asciidoctrine`, `asciidoctype`, `asciidocstring`, and `asciidoctest`.
   - Re-run the full 7-repo conformance sweep (LF audit, `coverage run -m pytest -n0` `>= 95%`, 244 `asciidoctrine` doctests + `golem doctest`, upstream Node.js TCK 13/13, strict `mypy` + `ruff`, `sphinx -W` in `sphinx-asciidoctrine`, `golem build --clean` + `golem check --strict`, and `bin/bench.py --tier quick` + `bench_golem.py` sanity check) and pause for Owner approval before merging or cutting releases.
 

@@ -88,12 +88,12 @@ class WorkspaceBuilder:
     Orchestrate multi-pass parsing and semantic resolution for a workspace of AsciiDoc files.
 
     `WorkspaceBuilder` coordinates directory discovery, raw un-mutated AST parsing, global symbol table indexing
-    via `WorkspaceCatalog`, and interdocument reference resolution via `ASGResolver`.
+    via `WorkspaceCatalog`, and interdocument reference resolution via `SemanticResolver`.
 
     *Parameters:*
 
     `workspace_root`:: Canonical path or prefix to the root directory of the AsciiDoc project.
-    `lark_parser_instance`:: Optional custom parser engine instance overriding default `parse_to_ast`.
+    `lark_parser_instance`:: Optional custom parser engine instance overriding default `parse_ast`.
     `loader`:: Optional `FileProvider` (`FsLoader` or `MemoryLoader`) supplying files.
 
     *Attributes:*

@@ -8,7 +8,7 @@ Core features include:
 * `parse_ast()` / `parse_ast_file()`: Parse raw AsciiDoc into an unresolved syntax-level `Document`.
 * `parse_inlines()`: Parse raw inline AsciiDoc source code into a list of inline `Node`s.
 * `FileProvider`, `FsLoader`, `MemoryLoader`: Abstract and virtual filesystem loaders for hermetic parsing.
-* `ASGResolver` / `resolve()`: Resolve AST trees into semantic `Document` trees.
+* `SemanticResolver` / `resolve()`: Resolve AST trees into semantic `Document` trees.
 * `WorkspaceCatalog`: Index symbols and target anchors across multi-document workspaces.
 * `WorkspaceBuilder`: Orchestrate multi-pass directory or in-memory parsing and cross-reference resolution.
 * `clear_caches()`: Clear compiled parser caches.

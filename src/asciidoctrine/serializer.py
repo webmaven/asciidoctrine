@@ -26,10 +26,10 @@ class AsciiDocSerializerVisitor(NodeVisitor):
 
     [source,python]
     ----
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine import parse_ast
     from asciidoctrine.serializer import AsciiDocSerializerVisitor
 
-    doc = parse_to_ast("== Section Title\\n\\nParagraph text.")
+    doc = parse_ast("== Section Title\\n\\nParagraph text.")
     visitor = AsciiDocSerializerVisitor()
     text = visitor.serialize(doc)
     assert "== Section Title" in text
@@ -1145,10 +1145,10 @@ def serialize_to_asciidoc(node: Node) -> str:
 
     [source,python]
     ----
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine import parse_ast
     from asciidoctrine.serializer import serialize_to_asciidoc
 
-    doc = parse_to_ast("= Document Title\\n\\nThis is a *bold* paragraph.")
+    doc = parse_ast("= Document Title\\n\\nThis is a *bold* paragraph.")
     output = serialize_to_asciidoc(doc)
     assert "= Document Title" in output
     ----

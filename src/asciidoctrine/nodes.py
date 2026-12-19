@@ -514,9 +514,9 @@ class Document(BlockNode):
 
     [source,python]
     ----
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine import parse_ast
 
-    doc = parse_to_ast("= My Document\\nAuthor Name\\n\\nFirst paragraph.")
+    doc = parse_ast("= My Document\\nAuthor Name\\n\\nFirst paragraph.")
     assert doc.name == "document"
     assert doc.header is not None
     assert len(doc.blocks) == 1
@@ -917,9 +917,9 @@ class Section(BlockNode):
 
     [source,python]
     ----
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine import parse_ast
 
-    doc = parse_to_ast("== Getting Started\\n\\nFollow these steps.")
+    doc = parse_ast("== Getting Started\\n\\nFollow these steps.")
     section = doc.blocks[0]
     assert section.name == "section"
     assert section.level == 1
@@ -1258,11 +1258,11 @@ class Ref(InlineNode):
     `variant`:: The reference variant (e.g. `"link"`, `"xref"`, `"anchor"`, `"footnote"`).
     `target`:: Raw target string from source (e.g. `"https://asciidoctor.org"`, `"chapter1.adoc#intro"`, `"intro"`).
     `inlines`:: Optional child inline nodes representing custom link or reference label text.
-    `resolved_strategy`:: Set by `ASGResolver` to `"same_file"`, `"cross_file"`, or `"unresolved"`.
-    `resolved_file_target`:: Set by `ASGResolver` to the resolved target file ID.
-    `resolved_anchor_target`:: Set by `ASGResolver` to the resolved target anchor or section ID.
-    `target_node_instance`:: Direct live memory pointer to the resolved target `Node` AST instance. Excluded from `to_dict()` serialization to prevent circular references.
-    `index`:: 1-based sequential numerical index for footnote references set by `ASGResolver`.
+    `resolved_strategy`:: Set by `SemanticResolver` to `"same_file"`, `"cross_file"`, or `"unresolved"`.
+    `resolved_file_target`:: Set by `SemanticResolver` to the resolved target file ID.
+    `resolved_anchor_target`:: Set by `SemanticResolver` to the resolved target anchor or section ID.
+    `target_node_instance`:: Direct live memory pointer to the resolved target `Node` AST instance. Excluded from `serialize_to_asg()` serialization to prevent circular references.
+    `index`:: 1-based sequential numerical index for footnote references set by `SemanticResolver`.
 
     *Example:*
 
@@ -1511,9 +1511,6 @@ class List(BlockNode):
     assert olist.numeration == "loweralpha"
     assert olist.start == 3
     assert olist.reversed is True
-    assert olist.to_dict()["numeration"] == "loweralpha"
-    assert olist.to_dict()["start"] == 3
-    assert olist.to_dict()["reversed"] is True
     ----
     """
 
@@ -1582,7 +1579,6 @@ class ListItem(BlockNode):
     item = ListItem(marker="*", principal=[Text("Task item")], checked=False)
     assert item.name == "listItem"
     assert item.checked is False
-    assert item.to_dict()["checked"] is False
     ----
     """
 
@@ -1792,9 +1788,9 @@ class Listing(VerbatimBlockMixin, BlockNode):
 
     [source,python]
     ----
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine import parse_ast
 
-    doc = parse_to_ast("[source,python]\\n----\\nprint('Hello') <1>\\n----")
+    doc = parse_ast("[source,python]\\n----\\nprint('Hello') <1>\\n----")
     listing = doc.blocks[0]
     assert listing.name == "listing"
     assert listing.language == "python"
@@ -2172,10 +2168,10 @@ class Table(BlockNode):
 
     [source,python]
     ----
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine import parse_ast
 
     p = "|"
-    doc = parse_to_ast(
+    doc = parse_ast(
         f"{p}===\\n{p} Header 1 {p} Header 2\\n{p} Cell 1 {p} Cell 2\\n{p}==="
     )
     table = doc.blocks[0]
@@ -2398,11 +2394,12 @@ class IndexTerm(InlineNode):
 
     [source,python]
     ----
+    from asciidoctrine import serialize_to_asg
     from asciidoctrine.nodes import IndexTerm, Text
 
     # Concealed index term macro
     macro_term = IndexTerm(terms=["AsciiDoc", "syntax"], variant="macro")
-    d = macro_term.to_dict()
+    d = serialize_to_asg(macro_term)
     assert d["primary"] == "AsciiDoc"
     assert d["secondary"] == "syntax"
     assert d["visible"] is False
@@ -2413,7 +2410,7 @@ class IndexTerm(InlineNode):
         variant="flow_double",
         inlines=[Text("indexing")],
     )
-    d2 = flow_term.to_dict()
+    d2 = serialize_to_asg(flow_term)
     assert d2["primary"] == "indexing"
     assert d2["visible"] is True
     assert len(d2["inlines"]) == 1

@@ -42,12 +42,12 @@ __all__ = ["SemanticResolver", "MacroHandler", "resolve"]
 
 class MacroHandler(Protocol):
     """
-    Protocol for custom block and inline macro expansion hooks in `ASGResolver`.
+    Protocol for custom block and inline macro expansion hooks in `SemanticResolver`.
 
     *Parameters:*
 
     `node`:: The macro `Node` (`BlockNode` or `InlineNode`) with `name`, `attributes`, and `location`.
-    `resolver`:: The active `ASGResolver` instance providing `attributes`, `catalog`, and `warnings`.
+    `resolver`:: The active `SemanticResolver` instance providing `attributes`, `catalog`, and `diagnostics`.
 
     *Returns:*
 
