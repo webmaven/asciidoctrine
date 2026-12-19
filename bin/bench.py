@@ -23,9 +23,9 @@ if str(SRC_DIR) not in sys.path:
 
 from asciidoctrine.auditor import ASTSyntaxAuditor  # noqa: E402
 from asciidoctrine.lark_parser import (  # noqa: E402
-    clear_parser_cache,
-    get_document_parser,
-    get_inline_parser,
+    _get_document_parser,
+    _get_inline_parser,
+    clear_caches,
     parse_inlines,
 )
 from asciidoctrine.list_continuations import resolve_list_continuations  # noqa: E402
@@ -279,11 +279,11 @@ def _normalize_source(source: str) -> str:
 
 def benchmark_cold_compile() -> dict[str, float]:
     """Measures cold Lark Earley grammar compilation for document and inline parsers."""
-    clear_parser_cache()
+    clear_caches()
     t0 = time.perf_counter()
-    get_document_parser()
+    _get_document_parser()
     t1 = time.perf_counter()
-    get_inline_parser()
+    _get_inline_parser()
     t2 = time.perf_counter()
     return {
         "doc_grammar_compile_ms": round((t1 - t0) * 1000, 2),
@@ -304,7 +304,7 @@ def measure_document_case(
 ) -> dict[str, Any]:
     """Runs timed stage splits, optional GC/heap checks, and deterministic Earley chart counters."""
     norm = _normalize_source(source)
-    parser = get_document_parser()
+    parser = _get_document_parser()
 
     for _ in range(warmup):
         pre = Preprocessor(None, strict=True)
@@ -418,7 +418,7 @@ def measure_document_case(
 def measure_inline_case(
     name: str, text: str, *, warmup: int = 2, rounds: int = 10
 ) -> dict[str, Any]:
-    parser = get_inline_parser()
+    parser = _get_inline_parser()
     for _ in range(warmup):
         parse_inlines(text)
 

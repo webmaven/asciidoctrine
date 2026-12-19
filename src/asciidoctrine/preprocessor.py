@@ -82,8 +82,7 @@ class Preprocessor:
 
     def __init__(
         self,
-        base_dir: str | None = None,
-        safe_mode: bool | int = True,
+        base_dir: str | os.PathLike[str] | None = None,
         preprocess_directives: bool = True,
         attributes: dict[str, str] | None = None,
         strict: bool = True,
@@ -94,9 +93,7 @@ class Preprocessor:
 
         `base_dir`::
           The base directory for resolving include paths.
-          Defaults to the current working directory.
-        `safe_mode`::
-          If True (or non-zero), prevents including files outside base_dir.
+          Defaults to `loader.base_dir` when a loader is provided, or the current working directory.
         `preprocess_directives`::
           If True, processes AsciiDoc preprocessing directives like include::.
         `attributes`::
@@ -109,16 +106,16 @@ class Preprocessor:
         if loader is not None:
             self.loader: FileProvider = loader
             raw_base = (
-                base_dir
+                os.fspath(base_dir)
                 if base_dir is not None
                 else getattr(loader, "base_dir", os.getcwd())
             )
             self.base_dir = loader.resolve_path(str(raw_base))
-            self.safe_mode = getattr(loader, "safe_mode", bool(safe_mode))
         else:
-            self.base_dir = os.path.abspath(base_dir) if base_dir else os.getcwd()
-            self.safe_mode = bool(safe_mode)
-            self.loader = FsLoader(base_dir=self.base_dir, safe_mode=self.safe_mode)
+            self.base_dir = (
+                os.path.abspath(os.fspath(base_dir)) if base_dir else os.getcwd()
+            )
+            self.loader = FsLoader(base_dir=self.base_dir, confined=True)
 
         self.preprocess_directives = preprocess_directives
         self.attributes = attributes or {}

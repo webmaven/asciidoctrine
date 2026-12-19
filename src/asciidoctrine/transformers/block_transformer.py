@@ -1080,10 +1080,10 @@ class BlockTransformer(BaseTransformer):
                     except Exception:
                         blocks = [Paragraph(inlines=[Text(content_str)])]
             else:
-                from asciidoctrine.lark_parser import parse_to_ast
+                from asciidoctrine.lark_parser import parse_ast
 
                 try:
-                    nested_doc = parse_to_ast(content_str)
+                    nested_doc = parse_ast(content_str)
                     blocks = nested_doc.blocks
                 except Exception:
                     blocks = [Paragraph(inlines=[Text(content_str)])]

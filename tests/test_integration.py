@@ -1,6 +1,7 @@
 import pytest
 
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine.asg_serializer import serialize_to_asg
+from asciidoctrine.lark_parser import parse_ast
 from asciidoctrine.resolver import ASGResolver
 
 pytestmark = pytest.mark.integration
@@ -13,9 +14,10 @@ def test_full_pipeline_with_locations():
 
 Hello {name}!
 """
-    ast = parse_to_ast(source)
+    ast = parse_ast(source)
     resolver = ASGResolver()
-    resolved = resolver.resolve(ast)
+    resolved_doc = resolver.resolve(ast)
+    resolved = serialize_to_asg(resolved_doc)
 
     assert resolved["name"] == "document"
     assert resolved["header"]["title"][0]["value"] == "Title"
@@ -35,15 +37,16 @@ Hello {name}!
 
 
 def test_resolver_non_destructive():
-    """Resolving an AST to ASG must not mutate the original AST."""
+    """Resolving an AST must not mutate the original AST by default."""
     source = ":my-attr: my-value\n\n[my-block-attribute=my-val]\nThis is a paragraph.\n"
-    ast = parse_to_ast(source)
+    ast = parse_ast(source)
 
     ast_blocks_before = [b.name for b in ast.blocks]
     assert "attribute_entry" in ast_blocks_before
 
     resolver = ASGResolver()
-    asg = resolver.resolve(ast)
+    resolved_doc = resolver.resolve(ast)
+    asg = serialize_to_asg(resolved_doc)
     assert asg.get("name") == "document"
 
     ast_blocks_after = [b.name for b in ast.blocks]

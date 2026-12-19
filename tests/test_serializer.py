@@ -4,7 +4,7 @@ import warnings
 
 import pytest
 
-from asciidoctrine import parse_to_ast, serialize_to_asciidoc, serialize_to_asg
+from asciidoctrine import parse_ast, serialize_to_asciidoc, serialize_to_asg
 from asciidoctrine.loader import FileProvider, MemoryLoader
 
 pytestmark = pytest.mark.integration
@@ -30,7 +30,7 @@ class TestAsciiDocSerializer(unittest.TestCase):
         if loader is None:
             loader = MemoryLoader({"otherfile.adoc": "This is include content."})
         # Parse original source
-        ast_original = parse_to_ast(source, loader=loader)
+        ast_original = parse_ast(source, loader=loader)
         dict_original = serialize_to_asg(ast_original)
 
         # Serialize
@@ -38,7 +38,7 @@ class TestAsciiDocSerializer(unittest.TestCase):
 
         # Re-parse serialized source
         try:
-            ast_serialized = parse_to_ast(serialized, loader=loader)
+            ast_serialized = parse_ast(serialized, loader=loader)
             dict_serialized = serialize_to_asg(ast_serialized)
         except Exception as e:
             print("\n--- Failed to re-parse serialized text ---")
@@ -173,19 +173,19 @@ toc::[]
     def test_trailing_newline_roundtrip(self):
         # Case 1: No trailing newline
         source1 = "Hello world! This is a simple paragraph."
-        ast1 = parse_to_ast(source1)
+        ast1 = parse_ast(source1)
         serialized1 = serialize_to_asciidoc(ast1)
         self.assertEqual(serialized1, source1)
 
         # Case 2: Standard trailing newline
         source2 = "Hello world! This is a simple paragraph.\n"
-        ast2 = parse_to_ast(source2)
+        ast2 = parse_ast(source2)
         serialized2 = serialize_to_asciidoc(ast2)
         self.assertEqual(serialized2, source2)
 
         # Case 3: Multiple trailing newlines (normalized to a single trailing newline by serializer)
         source3 = "Hello world! This is a simple paragraph.\n\n"
-        ast3 = parse_to_ast(source3)
+        ast3 = parse_ast(source3)
         serialized3 = serialize_to_asciidoc(ast3)
         self.assertEqual(serialized3, "Hello world! This is a simple paragraph.\n")
 
@@ -200,7 +200,7 @@ toc::[]
 
         for name, source in combinations.items():
             with self.subTest(combination=name):
-                ast = parse_to_ast(source)
+                ast = parse_ast(source)
                 serialized = serialize_to_asciidoc(ast)
                 self.assertEqual(serialized, source)
 
@@ -211,7 +211,7 @@ toc::[]
             + "\n".join([f"Pasted line {i}" for i in range(50)])
             + "\n"
         )
-        ast = parse_to_ast(source)
+        ast = parse_ast(source)
         serialized = serialize_to_asciidoc(ast)
 
         # The entire serialized output should use CRLF
@@ -225,13 +225,13 @@ toc::[]
         source1 = (
             "This is a paragraph with footnote:[Auto-numbered footnote content].\n"
         )
-        ast1 = parse_to_ast(source1)
+        ast1 = parse_ast(source1)
         serialized1 = serialize_to_asciidoc(ast1)
         self.assertEqual(serialized1, source1)
 
         # 2. Named footnote definition and subsequent reference
         source2 = "Define here footnoteref:[my-custom-id, Named footnote content], and reference again footnoteref:[my-custom-id].\n"
-        ast2 = parse_to_ast(source2)
+        ast2 = parse_ast(source2)
         serialized2 = serialize_to_asciidoc(ast2)
         self.assertEqual(serialized2, source2)
 
@@ -239,7 +239,7 @@ toc::[]
         # Create a document, manually set is_preprocessed = True on it,
         # and verify serialize_to_asciidoc raises a UserWarning.
         source = "This is a simple paragraph.\n"
-        ast = parse_to_ast(source)
+        ast = parse_ast(source)
         ast.is_preprocessed = True
 
         with warnings.catch_warnings(record=True) as w:
@@ -359,7 +359,7 @@ print("inner")
 """
         # Parse with preprocess_directives=False
         loader = MemoryLoader({"otherfile.adoc": "This is include content."})
-        ast_original = parse_to_ast(source, preprocess_directives=False, loader=loader)
+        ast_original = parse_ast(source, preprocess_directives=False, loader=loader)
         self.assertFalse(ast_original.is_preprocessed)
 
         # Serialize
@@ -565,12 +565,12 @@ It should roundtrip.
 
     def test_parse_and_serialize_api(self):
         source = "= My Document\n\nFirst paragraph.\n"
-        doc = parse_to_ast(source)
+        doc = parse_ast(source)
         self.assertEqual(doc.name, "document")
         out = serialize_to_asciidoc(doc)
         self.assertIn("= My Document", out)
         self.assertIn("First paragraph.", out)
-        doc2 = parse_to_ast(out)
+        doc2 = parse_ast(out)
         self.assertEqual(doc2.name, "document")
         self.assertEqual(len(doc2.blocks), 1)
 
@@ -632,9 +632,9 @@ It should roundtrip.
         if os.path.exists(corpus_path):
             with open(corpus_path, encoding="utf-8") as f:
                 content = f.read()
-            doc = parse_to_ast(content)
+            doc = parse_ast(content)
             serialized = serialize_to_asciidoc(doc)
-            doc2 = parse_to_ast(serialized)
+            doc2 = parse_ast(serialized)
             self.assertEqual(doc2.name, doc.name)
             self.assertEqual(len(doc2.blocks), len(doc.blocks))
 
@@ -645,9 +645,9 @@ It should roundtrip.
                 content = f.read()
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", category=DeprecationWarning)
-                doc = parse_to_ast(content)
+                doc = parse_ast(content)
                 serialized = serialize_to_asciidoc(doc)
-                doc2 = parse_to_ast(serialized)
+                doc2 = parse_ast(serialized)
             self.assertEqual(doc2.name, doc.name)
             self.assertEqual(len(doc2.blocks), len(doc.blocks))
 
@@ -677,7 +677,7 @@ It should roundtrip.
         )
 
         # Parsed section round-trip must not emit duplicate .Title line
-        parsed_sec = parse_to_ast("== Section Title\n\nBody.\n")
+        parsed_sec = parse_ast("== Section Title\n\nBody.\n")
         self.assertEqual(
             serialize_to_asciidoc(parsed_sec), "== Section Title\n\nBody.\n"
         )
@@ -756,7 +756,7 @@ It should roundtrip.
             "See anchor:id[Custom, Label] here.\n",
         ):
             with self.subTest(source=src):
-                ast = parse_to_ast(src)
+                ast = parse_ast(src)
                 serialized = serialize_to_asciidoc(ast)
                 self.assertEqual(serialized, src)
                 self._assert_roundtrip(src)
@@ -769,7 +769,7 @@ It should roundtrip.
             ".Sidebar Title\n[sidebar]\n====\nWith title.\n====\n",
         ):
             with self.subTest(source=src):
-                ast = parse_to_ast(src)
+                ast = parse_ast(src)
                 self.assertEqual(ast.blocks[0].name, "sidebar")
                 serialized = serialize_to_asciidoc(ast)
                 self.assertEqual(serialized, src)
@@ -784,6 +784,6 @@ It should roundtrip.
         )
         for src, expected_names in cases:
             with self.subTest(source=src):
-                ast = parse_to_ast(src)
+                ast = parse_ast(src)
                 self.assertEqual([b.name for b in ast.blocks], expected_names)
                 self._assert_roundtrip(src)

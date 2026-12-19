@@ -6,7 +6,8 @@ import unittest
 
 import pytest
 
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine import serialize_to_asg
+from asciidoctrine.lark_parser import parse_ast
 from asciidoctrine.nodes import DescriptionList, List, Sidebar
 from asciidoctrine.resolver import ASGResolver
 from asciidoctrine.serializer import serialize_to_asciidoc
@@ -23,7 +24,7 @@ class TestConsecutiveLists(unittest.TestCase):
 [returns]
 `bool`:: True if successful.
 """
-        doc = parse_to_ast(src)
+        doc = parse_ast(src)
         self.assertEqual(len(doc.blocks), 2)
         self.assertIsInstance(doc.blocks[0], DescriptionList)
         self.assertIsInstance(doc.blocks[1], DescriptionList)
@@ -36,7 +37,7 @@ class TestConsecutiveLists(unittest.TestCase):
 
         # ASG resolution check
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
         self.assertEqual(len(asg.get("blocks", [])), 2)
         self.assertEqual(
             asg["blocks"][0].get("attributes", {}).get("style"), "parameters"
@@ -50,7 +51,7 @@ term 1:: def 1
 .Outputs
 term 2:: def 2
 """
-        doc = parse_to_ast(src)
+        doc = parse_ast(src)
         self.assertEqual(len(doc.blocks), 2)
         self.assertIsInstance(doc.blocks[0], DescriptionList)
         self.assertIsInstance(doc.blocks[1], DescriptionList)
@@ -68,7 +69,7 @@ term 2:: def 2
 * c
 * d
 """
-        doc = parse_to_ast(src)
+        doc = parse_ast(src)
         self.assertEqual(len(doc.blocks), 2)
         self.assertIsInstance(doc.blocks[0], List)
         self.assertIsInstance(doc.blocks[1], List)
@@ -86,7 +87,7 @@ term 2:: def 2
 `b`:: description b
 ****
 """
-        doc = parse_to_ast(src)
+        doc = parse_ast(src)
         self.assertEqual(len(doc.blocks), 1)
         sidebar = doc.blocks[0]
         self.assertIsInstance(sidebar, Sidebar)
@@ -101,7 +102,7 @@ term 2:: def 2
 
 * item 2
 """
-        doc = parse_to_ast(src)
+        doc = parse_ast(src)
         self.assertEqual(len(doc.blocks), 1)
         self.assertIsInstance(doc.blocks[0], List)
         self.assertEqual(len(doc.blocks[0].items), 2)
@@ -113,7 +114,7 @@ term 2:: def 2
 [returns]
 `bool`:: True.
 """
-        doc = parse_to_ast(src)
+        doc = parse_ast(src)
         serialized = serialize_to_asciidoc(doc)
         self.assertIn("[parameters]", serialized)
         self.assertIn("[returns]", serialized)

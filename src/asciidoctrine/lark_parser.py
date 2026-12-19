@@ -7,9 +7,9 @@ from __future__ import annotations
 import os
 import tempfile
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import platformdirs
 from lark import Lark
@@ -18,7 +18,7 @@ from lark.exceptions import UnexpectedInput, VisitError
 from . import auditor, errors, grammar, list_continuations
 from .earley_optimizer import optimize_earley_parser
 from .loader import FileProvider
-from .nodes import Document, Node, Text
+from .nodes import Document, Node, SourceSpan, Text
 from .preprocessor import Preprocessor
 from .transformers import document_transformer
 
@@ -27,12 +27,12 @@ if TYPE_CHECKING:
     from .workspace import WorkspaceCatalog
 
 __all__ = [
-    "clear_parser_cache",
-    "get_document_parser",
-    "get_inline_parser",
+    "clear_caches",
+    "parse",
+    "parse_ast",
+    "parse_ast_file",
+    "parse_file",
     "parse_inlines",
-    "parse_to_asg",
-    "parse_to_ast",
 ]
 
 _PARSER_LOCK = threading.RLock()
@@ -65,14 +65,14 @@ def _get_cache_dir() -> Path:
         return Path(tempfile.gettempdir())
 
 
-def clear_parser_cache() -> None:
-    """Clear all cached compiled Lark parser instances."""
+def clear_caches() -> None:
+    """Clear all cached compiled parser instances."""
     with _PARSER_LOCK:
         _DOCUMENT_PARSERS.clear()
         _INLINE_PARSERS.clear()
 
 
-def get_document_parser(
+def _get_document_parser(
     grammar_file: str = grammar.DEFAULT_GRAMMAR,
     extra_authority_schemes: tuple[str, ...] | None = None,
     extra_opaque_schemes: tuple[str, ...] | None = None,
@@ -117,7 +117,7 @@ def get_document_parser(
         return parser
 
 
-def get_inline_parser(
+def _get_inline_parser(
     grammar_file: str = grammar.DEFAULT_GRAMMAR,
     extra_authority_schemes: tuple[str, ...] | None = None,
     extra_opaque_schemes: tuple[str, ...] | None = None,
@@ -165,16 +165,43 @@ def get_inline_parser(
         return parser
 
 
-def _parse_to_ast_impl(
+def _stamp_file_on_spans(doc: Document, filepath: str) -> None:
+    def _stamp_node(node: Node) -> None:
+        if node.location is not None and node.location.file is None:
+            loc = node.location
+            node.location = SourceSpan(
+                start_line=loc.start_line,
+                start_col=loc.start_col,
+                end_line=loc.end_line,
+                end_col=loc.end_col,
+                file=filepath,
+            )
+        if node.title is not None:
+            for t_node in node.title.walk():
+                _stamp_node(t_node)
+
+    for node in doc.walk():
+        _stamp_node(node)
+    if doc.header is not None:
+        _stamp_node(doc.header)
+        for author in doc.header.authors:
+            for a_node in author.walk():
+                _stamp_node(a_node)
+        if doc.header.revision is not None:
+            for r_node in doc.header.revision.walk():
+                _stamp_node(r_node)
+
+
+def _parse_ast_impl(
     source: str,
-    grammar_file: str = grammar.DEFAULT_GRAMMAR,
-    base_dir: str | None = None,
-    safe_mode: int | bool = 0,
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
     preprocess_directives: bool = True,
     strict: bool = True,
-    extra_authority_schemes: list[str] | None = None,
-    extra_opaque_schemes: list[str] | None = None,
+    extra_authority_schemes: Sequence[str] | None = None,
+    extra_opaque_schemes: Sequence[str] | None = None,
     loader: FileProvider | None = None,
+    filepath: str | None = None,
 ) -> Document:
     first_lf = source.find("\n")
     if first_lf != -1 and first_lf > 0 and source[first_lf - 1] == "\r":
@@ -190,10 +217,9 @@ def _parse_to_ast_impl(
     if source and not source.endswith("\n"):
         source += "\n"
 
-    safe_mode_int = int(safe_mode)
+    base_dir_str = os.fspath(base_dir) if base_dir is not None else None
     preprocessor = Preprocessor(
-        base_dir,
-        safe_mode=safe_mode_int,
+        base_dir_str,
         preprocess_directives=preprocess_directives,
         strict=strict,
         loader=loader,
@@ -203,15 +229,16 @@ def _parse_to_ast_impl(
     if strict:
         if getattr(preprocessor, "root_in_verbatim", None) is not None:
             raise errors.AsciiDocSyntaxError(
-                f"Syntax error: Unclosed verbatim block '{preprocessor.root_in_verbatim}'."
+                f"Syntax error: Unclosed verbatim block '{preprocessor.root_in_verbatim}'.",
+                filepath=filepath,
             )
         if getattr(preprocessor, "root_delimiter_stack", None):
             raise errors.AsciiDocSyntaxError(
-                f"Syntax error: Unclosed block delimiter '{preprocessor.root_delimiter_stack[-1]}'."
+                f"Syntax error: Unclosed block delimiter '{preprocessor.root_delimiter_stack[-1]}'.",
+                filepath=filepath,
             )
 
-    parser = get_document_parser(
-        grammar_file=grammar_file,
+    parser = _get_document_parser(
         extra_authority_schemes=tuple(extra_authority_schemes or ()),
         extra_opaque_schemes=tuple(extra_opaque_schemes or ()),
     )
@@ -220,6 +247,8 @@ def _parse_to_ast_impl(
     except UnexpectedInput as e:
         context = e.get_context(processed_source)
         origin_file, origin_line = preprocessor.line_map.get(e.line, (None, e.line))
+        if (origin_file is None or origin_file == "<root>") and filepath is not None:
+            origin_file = filepath
         expected_str = errors._format_expected_terminals(e)
         context_display = f"{context}\n{expected_str}" if expected_str else context
         message = (
@@ -227,9 +256,14 @@ def _parse_to_ast_impl(
         )
         if origin_file and origin_file != "<root>":
             message = f"Syntax error in {os.path.basename(origin_file)} at line {origin_line}, column {e.column}.\n{context_display}"
-        errors._check_unclosed_inline_footnote(
-            processed_source, preprocessor.line_map, e
-        )
+        try:
+            errors._check_unclosed_inline_footnote(
+                processed_source, preprocessor.line_map, e
+            )
+        except errors.AsciiDocSyntaxError as fn_err:
+            if fn_err.filepath is None and filepath is not None:
+                fn_err.filepath = filepath
+            raise
         raise errors.AsciiDocSyntaxError(
             message,
             line=origin_line,
@@ -240,16 +274,22 @@ def _parse_to_ast_impl(
     try:
         ast_root = document_transformer.AsciiDocTransformer(
             strict=strict,
-            grammar_file=grammar_file,
             extra_authority_schemes=tuple(extra_authority_schemes or ()),
             extra_opaque_schemes=tuple(extra_opaque_schemes or ()),
-            inline_parser_factory=get_inline_parser,
+            inline_parser_factory=_get_inline_parser,
         ).transform(tree)
     except VisitError as e:
         if isinstance(e.orig_exc, errors.AsciiDocSyntaxError):
-            errors._check_unclosed_inline_footnote(
-                processed_source, preprocessor.line_map, e.orig_exc
-            )
+            try:
+                errors._check_unclosed_inline_footnote(
+                    processed_source, preprocessor.line_map, e.orig_exc
+                )
+            except errors.AsciiDocSyntaxError as fn_err:
+                if fn_err.filepath is None and filepath is not None:
+                    fn_err.filepath = filepath
+                raise
+            if e.orig_exc.filepath is None and filepath is not None:
+                e.orig_exc.filepath = filepath
             raise e.orig_exc from e
         raise
     if not isinstance(ast_root, Document):
@@ -259,15 +299,22 @@ def _parse_to_ast_impl(
     ast_root.line_ending = line_ending
     ast_root.is_preprocessed = preprocessor.is_preprocessed
     ast_root.included_files = sorted(list(preprocessor.included_files_set))
-    ast_root.base_dir = base_dir
-    ast_root.safe_mode = safe_mode_int
-    ast_root.loader = loader
+    ast_root.base_dir = preprocessor.base_dir
+    ast_root.loader = preprocessor.loader
+
+    if filepath is not None:
+        _stamp_file_on_spans(ast_root, filepath)
 
     source_lines = processed_source.splitlines()
     if strict:
-        auditor.ASTSyntaxAuditor(source_lines, line_map=preprocessor.line_map).visit(
-            ast_root
-        )
+        try:
+            auditor.ASTSyntaxAuditor(
+                source_lines, line_map=preprocessor.line_map
+            ).visit(ast_root)
+        except errors.AsciiDocSyntaxError as aud_err:
+            if aud_err.filepath is None and filepath is not None:
+                aud_err.filepath = filepath
+            raise
     else:
         auditor.PermissiveSyntaxWarningAuditor(
             source_lines, line_map=preprocessor.line_map
@@ -276,60 +323,22 @@ def _parse_to_ast_impl(
     return ast_root
 
 
-def parse_to_ast(
+def parse_ast(
     source: str,
-    grammar_file: str = grammar.DEFAULT_GRAMMAR,
-    base_dir: str | None = None,
-    safe_mode: int | bool = 0,
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
     preprocess_directives: bool = True,
     strict: bool = True,
-    extra_authority_schemes: list[str] | None = None,
-    extra_opaque_schemes: list[str] | None = None,
+    extra_authority_schemes: Sequence[str] | None = None,
+    extra_opaque_schemes: Sequence[str] | None = None,
     loader: FileProvider | None = None,
 ) -> Document:
     """
-    Parse raw AsciiDoc source text into a structured, spec-aligned AST `Document`.
-
-    *Parameters:*
-
-    `source`::
-      The complete raw AsciiDoc input string to parse.
-    `grammar_file`::
-      File path to the Lark EBNF grammar authority. Defaults to package internal `grammar.lark`.
-    `base_dir`::
-      Base directory for resolving relative `include::` paths. Defaults to current working directory.
-    `safe_mode`::
-      Security confinement mode (`0` / `False` = unsafe, `1` / `True` = safe, `2` = server).
-    `preprocess_directives`::
-      If True, expands AsciiDoc preprocessing directives (`include::`, `ifdef`, `ifndef`, `ifeval`).
-    `strict`::
-      If True, raises `AsciiDocSyntaxError` upon syntax or structural anomalies; if False, degrades gracefully.
-    `extra_authority_schemes`::
-      Additional URI scheme prefixes with authority syntax (e.g. `["custom"]`).
-    `extra_opaque_schemes`::
-      Additional URI scheme prefixes with opaque syntax (e.g. `["urn"]`).
-    `loader`::
-      Optional `FileProvider` instance (`FsLoader` or `MemoryLoader`) for resolving and loading included resources.
-
-    *Returns:*
-
-    A root `Document` AST node instance.
-
-    *Example:*
-
-    [source,python]
-    ----
-    from asciidoctrine import parse_to_ast
-
-    doc = parse_to_ast("= Hello\\n\\nThis is a *bold* paragraph.")
-    assert len(doc.blocks) == 1
-    ----
+    Parse raw AsciiDoc source text into an unresolved syntax-level `Document` AST.
     """
-    return _parse_to_ast_impl(
+    return _parse_ast_impl(
         source=source,
-        grammar_file=grammar_file,
         base_dir=base_dir,
-        safe_mode=safe_mode,
         preprocess_directives=preprocess_directives,
         strict=strict,
         extra_authority_schemes=extra_authority_schemes,
@@ -338,66 +347,53 @@ def parse_to_ast(
     )
 
 
-def parse_to_asg(
-    source: str,
-    grammar_file: str = grammar.DEFAULT_GRAMMAR,
-    base_dir: str | None = None,
-    safe_mode: int | bool = 0,
+def parse_ast_file(
+    path: str | os.PathLike[str],
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
     preprocess_directives: bool = True,
     strict: bool = True,
-    extra_authority_schemes: list[str] | None = None,
-    extra_opaque_schemes: list[str] | None = None,
+    extra_authority_schemes: Sequence[str] | None = None,
+    extra_opaque_schemes: Sequence[str] | None = None,
+    loader: FileProvider | None = None,
+) -> Document:
+    """Read a UTF-8 AsciiDoc file from `path` and parse it into an unresolved `Document`."""
+    file_path = Path(path)
+    source = file_path.read_text(encoding="utf-8")
+    effective_base = base_dir if base_dir is not None else file_path.parent
+    return _parse_ast_impl(
+        source=source,
+        base_dir=effective_base,
+        preprocess_directives=preprocess_directives,
+        strict=strict,
+        extra_authority_schemes=extra_authority_schemes,
+        extra_opaque_schemes=extra_opaque_schemes,
+        loader=loader,
+        filepath=str(file_path),
+    )
+
+
+def parse(
+    source: str,
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+    preprocess_directives: bool = True,
+    strict: bool = True,
+    extra_authority_schemes: Sequence[str] | None = None,
+    extra_opaque_schemes: Sequence[str] | None = None,
     loader: FileProvider | None = None,
     catalog: WorkspaceCatalog | None = None,
     current_file_id: str = "root",
     macro_handlers: Mapping[str, MacroHandler] | None = None,
-    include_locations: bool = True,
-) -> dict[str, Any]:
+) -> Document:
     """
-    Parse raw AsciiDoc source text directly into a resolved ASG dictionary.
-
-    Combines `parse_to_ast()` and `ASGResolver.resolve()` in a single call.
-
-    *Parameters:*
-
-    `source`::
-      The complete raw AsciiDoc input string to parse.
-    `grammar_file`::
-      File path to the Lark EBNF grammar authority. Defaults to package internal `grammar.lark`.
-    `base_dir`::
-      Base directory for resolving relative `include::` paths. Defaults to current working directory.
-    `safe_mode`::
-      Security confinement mode (`0` / `False` = unsafe, `1` / `True` = safe, `2` = server).
-    `preprocess_directives`::
-      If True, expands AsciiDoc preprocessing directives (`include::`, `ifdef`, `ifndef`, `ifeval`).
-    `strict`::
-      If True, raises `AsciiDocSyntaxError` upon syntax or structural anomalies; if False, degrades gracefully.
-    `extra_authority_schemes`::
-      Additional URI scheme prefixes with authority syntax (e.g. `["custom"]`).
-    `extra_opaque_schemes`::
-      Additional URI scheme prefixes with opaque syntax (e.g. `["urn"]`).
-    `loader`::
-      Optional `FileProvider` instance (`FsLoader` or `MemoryLoader`) for resolving and loading included resources.
-    `catalog`::
-      Optional `WorkspaceCatalog` for multi-file workspace cross-reference resolution.
-    `current_file_id`::
-      Relative file ID of the document being resolved (defaults to `"root"`).
-    `macro_handlers`::
-      Optional mapping of macro names to `MacroHandler` callables for expanding custom block and inline macros.
-    `include_locations`::
-      When `True` (default), preserve `location` metadata in the returned ASG dictionary.
-
-    *Returns:*
-
-    A spec-compliant Abstract Semantic Graph (ASG) dictionary.
+    Parse raw AsciiDoc source text and resolve it into a semantic `Document`.
     """
     from .resolver import ASGResolver
 
-    doc = parse_to_ast(
-        source=source,
-        grammar_file=grammar_file,
+    doc = parse_ast(
+        source,
         base_dir=base_dir,
-        safe_mode=safe_mode,
         preprocess_directives=preprocess_directives,
         strict=strict,
         extra_authority_schemes=extra_authority_schemes,
@@ -408,34 +404,65 @@ def parse_to_asg(
         catalog=catalog,
         current_file_id=current_file_id,
         macro_handlers=macro_handlers,
-    ).resolve(doc, include_locations=include_locations)
+    ).resolve(doc, in_place=True)
+
+
+def parse_file(
+    path: str | os.PathLike[str],
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+    preprocess_directives: bool = True,
+    strict: bool = True,
+    extra_authority_schemes: Sequence[str] | None = None,
+    extra_opaque_schemes: Sequence[str] | None = None,
+    loader: FileProvider | None = None,
+    catalog: WorkspaceCatalog | None = None,
+    current_file_id: str | None = None,
+    macro_handlers: Mapping[str, MacroHandler] | None = None,
+) -> Document:
+    """Read a UTF-8 AsciiDoc file from `path` and parse + resolve it into a semantic `Document`."""
+    from .resolver import ASGResolver
+
+    file_path = Path(path)
+    doc = parse_ast_file(
+        file_path,
+        base_dir=base_dir,
+        preprocess_directives=preprocess_directives,
+        strict=strict,
+        extra_authority_schemes=extra_authority_schemes,
+        extra_opaque_schemes=extra_opaque_schemes,
+        loader=loader,
+    )
+    return ASGResolver(
+        catalog=catalog,
+        current_file_id=current_file_id
+        if current_file_id is not None
+        else file_path.name,
+        macro_handlers=macro_handlers,
+    ).resolve(doc, in_place=True)
 
 
 def parse_inlines(
     source: str,
-    grammar_file: str = grammar.DEFAULT_GRAMMAR,
+    *,
+    extra_authority_schemes: Sequence[str] | None = None,
+    extra_opaque_schemes: Sequence[str] | None = None,
 ) -> list[Node]:
     """
     Parse a string containing only inline formatting directly into a list of AST inline nodes.
-
-    *Parameters:*
-
-    `source`::
-      AsciiDoc inline formatting string (e.g. `"*bold* and _italic_"`).
-    `grammar_file`::
-      File path to the Lark EBNF grammar authority.
-
-    *Returns:*
-
-    List of `Node` AST inline instances.
     """
     if not source:
         return []
 
-    if not document_transformer._INLINE_TRIGGER_RE.search(source):
+    if not document_transformer._INLINE_TRIGGER_RE.search(source) and not (
+        (extra_authority_schemes or extra_opaque_schemes) and ":" in source
+    ):
         return [Text(source)]
 
-    parser = get_inline_parser(grammar_file=grammar_file)
+    parser = _get_inline_parser(
+        extra_authority_schemes=tuple(extra_authority_schemes or ()),
+        extra_opaque_schemes=tuple(extra_opaque_schemes or ()),
+    )
     try:
         tree = parser.parse(source)
     except UnexpectedInput as e:
@@ -450,7 +477,7 @@ def parse_inlines(
         ) from e
     try:
         result = document_transformer.AsciiDocTransformer(
-            inline_parser_factory=get_inline_parser
+            inline_parser_factory=_get_inline_parser
         ).transform(tree)
     except VisitError as e:
         if isinstance(e.orig_exc, errors.AsciiDocSyntaxError):

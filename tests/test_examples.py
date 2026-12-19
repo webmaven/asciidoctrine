@@ -3,7 +3,7 @@ import os
 import pytest
 
 from asciidoctrine import serialize_to_asg
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine.lark_parser import parse_ast
 
 pytestmark = pytest.mark.integration
 
@@ -27,7 +27,7 @@ def test_example_file_parses(filepath):
         source = f.read()
 
     # We just want to ensure it doesn't raise an exception
-    ast = serialize_to_asg(parse_to_ast(source))
+    ast = serialize_to_asg(parse_ast(source))
     assert ast is not None
     assert "name" in ast
     assert ast["name"] == "document"

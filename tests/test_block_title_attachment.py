@@ -1,6 +1,6 @@
 import pytest
 
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine.lark_parser import parse_ast
 
 pytestmark = pytest.mark.unit
 
@@ -15,7 +15,7 @@ def test_block_title_attaches_after_paragraph():
         "----\n"
     )
 
-    doc = parse_to_ast(source, strict=False)
+    doc = parse_ast(source, strict=False)
 
     # Expect two top-level blocks: a Paragraph and the Listing that follows.
     # Note: the bug occurred when the following block had no title if the previous
@@ -48,7 +48,7 @@ def test_block_title_attaches_when_preceded_by_titled_block():
         "----\n"
     )
 
-    doc = parse_to_ast(source, strict=False)
+    doc = parse_ast(source, strict=False)
 
     # Expect two listings; both should have titles attached
     listings = [

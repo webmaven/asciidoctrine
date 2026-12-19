@@ -7,19 +7,19 @@ from pathlib import Path
 import pytest
 
 import asciidoctrine.earley_optimizer as earley_opt
-from asciidoctrine import parse_to_ast
+from asciidoctrine import parse_ast
 from asciidoctrine.grammar import (
     get_grammar_mtime,
     load_block_grammar,
     load_inline_grammar,
 )
-from asciidoctrine.lark_parser import get_inline_parser
+from asciidoctrine.lark_parser import _get_inline_parser, clear_caches
 
 pytestmark = pytest.mark.unit
 
 
 def test_inline_parser_excludes_block_only_terminals() -> None:
-    inline_parser = get_inline_parser()
+    inline_parser = _get_inline_parser()
     term_names = {t.name for t in inline_parser.terminals}
     for forbidden_prefix in ("TABLE_", "LISTING_", "OUTER_", "DLIST_MARKER_"):
         leaked = [n for n in term_names if n.startswith(forbidden_prefix)]
@@ -29,31 +29,27 @@ def test_inline_parser_excludes_block_only_terminals() -> None:
 def test_earley_optimizer_falls_back_cleanly_when_item_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from asciidoctrine.lark_parser import clear_parser_cache
-
-    clear_parser_cache()
+    clear_caches()
     monkeypatch.setattr(earley_opt, "Item", None)
     try:
         with pytest.warns(RuntimeWarning, match="Earley optimizer disabled"):
-            doc = parse_to_ast("= Hello\n\n*Bold* paragraph.\n")
+            doc = parse_ast("= Hello\n\n*Bold* paragraph.\n")
         assert doc.header is not None
         assert "Bold" in doc.plain_text
     finally:
-        clear_parser_cache()
+        clear_caches()
 
 
 def test_earley_optimizer_respects_no_opt_env_var(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from asciidoctrine.lark_parser import clear_parser_cache
-
-    clear_parser_cache()
+    clear_caches()
     monkeypatch.setenv("ASCIIDOCTRINE_NO_EARLEY_OPT", "1")
     try:
-        doc = parse_to_ast("Hello *world*.\n")
+        doc = parse_ast("Hello *world*.\n")
         assert "Hello world." in doc.plain_text
     finally:
-        clear_parser_cache()
+        clear_caches()
 
 
 def test_custom_single_file_grammar_fallbacks(tmp_path: Path) -> None:

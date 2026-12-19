@@ -1,5 +1,6 @@
 import pytest
 
+from asciidoctrine.asg_serializer import serialize_to_asg
 from asciidoctrine.nodes import Document, Paragraph, Ref, Section
 from asciidoctrine.resolver import ASGResolver
 from asciidoctrine.workspace import WorkspaceCatalog
@@ -29,7 +30,8 @@ def test_cross_reference_resolution() -> None:
 
     # Resolve Doc B, explicitly passing its current_file_id
     resolver = ASGResolver(catalog=catalog, current_file_id="doc_b.adoc")
-    asg = resolver.resolve(doc_b)
+    resolved = resolver.resolve(doc_b)
+    asg = serialize_to_asg(resolved)
 
     # Check resolved ref properties
     resolved_p = asg["blocks"][0]

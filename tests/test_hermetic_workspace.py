@@ -1,6 +1,7 @@
 import pytest
 
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine import serialize_to_asg
+from asciidoctrine.lark_parser import parse_ast
 from asciidoctrine.loader import MemoryLoader
 from asciidoctrine.nodes import Document
 from asciidoctrine.preprocessor import CircularIncludeError
@@ -48,7 +49,7 @@ def test_hermetic_workspace_multifile_cross_refs():
     assert "api_ref.adoc" in graphs
 
     # 1. Inspect index.adoc resolved references
-    index_asg = graphs["index.adoc"]
+    index_asg = serialize_to_asg(graphs["index.adoc"])
     index_para = index_asg["blocks"][0]
     index_refs = [i for i in index_para["inlines"] if i.get("name") == "ref"]
     assert len(index_refs) == 2
@@ -64,7 +65,7 @@ def test_hermetic_workspace_multifile_cross_refs():
     assert ref_api["resolved_anchor_target"] == "core-parser"
 
     # 2. Inspect getting_started.adoc backlink to index document root
-    gs_asg = graphs["getting_started.adoc"]
+    gs_asg = serialize_to_asg(graphs["getting_started.adoc"])
     gs_sec = gs_asg["blocks"][0]
     gs_para = gs_sec["blocks"][1]
     gs_ref = next(i for i in gs_para["inlines"] if i.get("name") == "ref")
@@ -91,14 +92,14 @@ def test_hermetic_nested_includes_in_memory():
     }
 
     loader = MemoryLoader(files, base_dir="/workspace")
-    ast = parse_to_ast(files["book.adoc"], base_dir="/workspace", loader=loader)
+    ast = parse_ast(files["book.adoc"], base_dir="/workspace", loader=loader)
 
     assert isinstance(ast, Document)
     assert ast.is_preprocessed is True
     assert len(ast.included_files) == 3
 
     resolver = ASGResolver()
-    asg = resolver.resolve(ast)
+    asg = serialize_to_asg(resolver.resolve(ast))
 
     # Check sections
     sec1 = asg["blocks"][0]
@@ -123,7 +124,7 @@ def test_hermetic_circular_include_diagnostics():
     loader = MemoryLoader(files, base_dir="/workspace")
 
     with pytest.raises(CircularIncludeError) as exc_info:
-        parse_to_ast(files["a.adoc"], base_dir="/workspace", loader=loader)
+        parse_ast(files["a.adoc"], base_dir="/workspace", loader=loader)
 
     err_msg = str(exc_info.value)
     assert "Circular include detected" in err_msg
@@ -143,7 +144,7 @@ def test_hermetic_docinfo_resolution_in_memory():
     }
 
     loader = MemoryLoader(files, base_dir="/workspace")
-    ast = parse_to_ast(files["index.adoc"], base_dir="/workspace", loader=loader)
+    ast = parse_ast(files["index.adoc"], base_dir="/workspace", loader=loader)
 
     from asciidoctrine.docinfo import resolve_docinfo
 

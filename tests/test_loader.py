@@ -13,7 +13,7 @@ def test_memory_loader_basic_crud():
         "chapter1.adoc": "== Chapter 1\n\nContent here.",
         "subdir/nested.adoc": "== Nested\n\nDeep content.",
     }
-    loader = MemoryLoader(files, base_dir="/my/workspace", safe_mode=True)
+    loader = MemoryLoader(files, base_dir="/my/workspace", confined=True)
 
     assert loader.exists("main.adoc")
     assert loader.is_file("main.adoc")
@@ -55,8 +55,8 @@ def test_memory_loader_put_and_find_files():
     assert "/workspace/sub/doc2.adoc" in sub_adoc_files
 
 
-def test_memory_loader_safe_mode_confinement():
-    loader = MemoryLoader(base_dir="/workspace", safe_mode=True)
+def test_memory_loader_confined():
+    loader = MemoryLoader(base_dir="/workspace", confined=True)
     loader.put("allowed.adoc", "Allowed")
 
     # Traversal out of base_dir should raise PermissionError
@@ -76,7 +76,7 @@ def test_fs_loader_real_disk(tmp_path: Path):
     doc2 = sub_dir / "doc2.adoc"
     doc2.write_text("Nested Disk", encoding="utf-8")
 
-    loader = FsLoader(base_dir=str(tmp_path), safe_mode=True)
+    loader = FsLoader(base_dir=str(tmp_path), confined=True)
 
     assert loader.exists("doc1.adoc")
     assert loader.is_file("doc1.adoc")
@@ -95,22 +95,22 @@ def test_fs_loader_real_disk(tmp_path: Path):
         loader.read_text("../outside.adoc")
 
 
-def test_fs_loader_safe_mode_disabled(tmp_path: Path):
+def test_fs_loader_unconfined(tmp_path: Path):
     doc = tmp_path / "outside.adoc"
     doc.write_text("Unsafe Content", encoding="utf-8")
 
     sub_dir = tmp_path / "sub"
     sub_dir.mkdir()
 
-    loader = FsLoader(base_dir=str(sub_dir), safe_mode=False)
-    # With safe_mode=False, accessing parent path is permitted
+    loader = FsLoader(base_dir=str(sub_dir), confined=False)
+    # With confined=False, accessing parent path is permitted
     assert loader.exists(str(doc))
     assert loader.is_file(str(doc))
     assert loader.read_text(str(doc)) == "Unsafe Content"
 
 
 def test_fs_loader_find_files_empty_and_missing(tmp_path: Path):
-    loader = FsLoader(base_dir=str(tmp_path), safe_mode=True)
+    loader = FsLoader(base_dir=str(tmp_path), confined=True)
     assert loader.find_files("*.adoc") == []
     assert loader.find_files("*.adoc", base_dir="nonexistent_subdir") == []
 
@@ -123,14 +123,14 @@ def test_fs_loader_default_cwd():
 
 
 def test_fs_loader_exists_and_is_file_permission_error(tmp_path: Path):
-    loader = FsLoader(base_dir=str(tmp_path), safe_mode=True)
+    loader = FsLoader(base_dir=str(tmp_path), confined=True)
     # Traversal returns False instead of crashing for exists() and is_file()
     assert not loader.exists("../outside.adoc")
     assert not loader.is_file("../outside.adoc")
 
 
-def test_memory_loader_safe_mode_disabled():
-    loader = MemoryLoader(base_dir="/workspace", safe_mode=False)
+def test_memory_loader_unconfined():
+    loader = MemoryLoader(base_dir="/workspace", confined=False)
     loader.put("/outside/doc.adoc", "Outside Content")
 
     assert loader.exists("/outside/doc.adoc")
@@ -139,7 +139,7 @@ def test_memory_loader_safe_mode_disabled():
 
 
 def test_memory_loader_windows_path_normalization():
-    loader = MemoryLoader(base_dir=r"C:\workspace", safe_mode=False)
+    loader = MemoryLoader(base_dir=r"C:\workspace", confined=False)
     loader.put(r"subdir\file.adoc", "Normalized")
 
     assert loader.exists("subdir/file.adoc")
@@ -147,6 +147,6 @@ def test_memory_loader_windows_path_normalization():
 
 
 def test_memory_loader_exists_and_is_file_permission_error():
-    loader = MemoryLoader(base_dir="/workspace", safe_mode=True)
+    loader = MemoryLoader(base_dir="/workspace", confined=True)
     assert not loader.exists("../outside.adoc")
     assert not loader.is_file("../outside.adoc")

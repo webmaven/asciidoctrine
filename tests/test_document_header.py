@@ -1,6 +1,6 @@
 import pytest
 
-from asciidoctrine import parse_to_ast, serialize_to_asg
+from asciidoctrine import parse_ast, serialize_to_asg
 
 pytestmark = pytest.mark.integration
 
@@ -19,7 +19,7 @@ def _strip_locations(node):
 
 def test_document_title():
     source = "= My Document Title\n\n"
-    ast = _strip_locations(serialize_to_asg(parse_to_ast(source)))
+    ast = _strip_locations(serialize_to_asg(parse_ast(source)))
     assert ast["name"] == "document"
     assert "header" in ast
     assert ast["header"]["title"][0]["value"] == "My Document Title"
@@ -31,7 +31,7 @@ def test_document_title_with_author():
 John Doe
 
 """
-    ast = _strip_locations(serialize_to_asg(parse_to_ast(source)))
+    ast = _strip_locations(serialize_to_asg(parse_ast(source)))
     assert ast["name"] == "document"
     assert "header" in ast
     header = ast["header"]
@@ -46,7 +46,7 @@ John Doe
 v1.0, 2023-01-01
 
 """
-    ast = _strip_locations(serialize_to_asg(parse_to_ast(source)))
+    ast = _strip_locations(serialize_to_asg(parse_ast(source)))
     assert ast["name"] == "document"
     assert "header" in ast
     header = ast["header"]
@@ -74,7 +74,7 @@ def test_header_multiple_authors_email_compound_and_revision_remark():
         "v2.1, 2024-01-15: Initial release\n\n"
         "Body.\n"
     )
-    doc = parse_to_ast(source)
+    doc = parse_ast(source)
     asg = _strip_locations(serialize_to_asg(doc))
     header = asg["header"]
     assert "revision" not in header
@@ -125,7 +125,7 @@ def test_header_with_attributes():
 
 This is a paragraph.
 """
-    ast = _strip_locations(serialize_to_asg(parse_to_ast(source)))
+    ast = _strip_locations(serialize_to_asg(parse_ast(source)))
     assert ast["name"] == "document"
     assert "header" in ast
 
@@ -142,7 +142,7 @@ def test_header_only_attributes():
 
 This is a paragraph.
 """
-    ast = _strip_locations(serialize_to_asg(parse_to_ast(source)))
+    ast = _strip_locations(serialize_to_asg(parse_ast(source)))
     assert ast["name"] == "document"
     assert "header" not in ast
     assert ast["blocks"][0]["name"] == "attribute_entry"
@@ -151,7 +151,7 @@ This is a paragraph.
 
 def test_no_header():
     source = "Just a paragraph.\n"
-    ast = _strip_locations(serialize_to_asg(parse_to_ast(source)))
+    ast = _strip_locations(serialize_to_asg(parse_ast(source)))
     assert ast["name"] == "document"
     assert "header" not in ast
     assert ast["blocks"][0]["name"] == "paragraph"
@@ -162,7 +162,7 @@ def test_header_followed_by_section():
 
 == Section 1
 """
-    ast = _strip_locations(serialize_to_asg(parse_to_ast(source)))
+    ast = _strip_locations(serialize_to_asg(parse_ast(source)))
     assert ast["name"] == "document"
     assert "header" in ast
     assert "blocks" in ast and len(ast["blocks"]) == 1
@@ -227,7 +227,7 @@ def test_header_followed_by_section():
 def test_header_author_middle_and_hyphenated_names(author_line, expected_author):
     """Middle names, hyphenated first/last names, and combinations parse cleanly (#142)."""
     source = f"= Doc Title\n{author_line}\n\nBody.\n"
-    asg = _strip_locations(serialize_to_asg(parse_to_ast(source)))
+    asg = _strip_locations(serialize_to_asg(parse_ast(source)))
     assert asg["header"]["authors"] == [expected_author]
     attrs = asg["attributes"]
     assert attrs["author"] == expected_author["fullname"]

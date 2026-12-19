@@ -30,7 +30,7 @@ pytestmark = pytest.mark.unit
 
 def test_package_init_exports():
     assert hasattr(asciidoctrine, "__version__")
-    assert hasattr(asciidoctrine, "parse_to_ast")
+    assert hasattr(asciidoctrine, "parse_ast")
     assert hasattr(asciidoctrine, "serialize_to_asciidoc")
     assert hasattr(asciidoctrine, "MemoryLoader")
     assert hasattr(asciidoctrine, "FsLoader")

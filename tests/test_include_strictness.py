@@ -1,7 +1,8 @@
 import pytest
 
 from asciidoctrine.errors import AsciiDocSyntaxError
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine.lark_parser import parse_ast
+from asciidoctrine.loader import FsLoader
 from asciidoctrine.nodes import Document
 from asciidoctrine.serializer import serialize_to_asciidoc
 
@@ -30,20 +31,20 @@ def test_error_in_main_with_includes(test_env, strict):
 
     if strict:
         with pytest.raises(AsciiDocSyntaxError) as exc_info:
-            parse_to_ast(
+            parse_ast(
                 main_adoc.read_text(encoding="utf-8"),
                 base_dir=str(tmp_path),
-                safe_mode=False,
+                loader=FsLoader(tmp_path, confined=False),
                 strict=strict,
             )
         assert exc_info.value.line in (4, 5)
         assert exc_info.value.filepath in (str(main_adoc), "<root>", None)
     else:
         # In permissive mode, the malformed attribute list degrades to a paragraph
-        doc = parse_to_ast(
+        doc = parse_ast(
             main_adoc.read_text(encoding="utf-8"),
             base_dir=str(tmp_path),
-            safe_mode=False,
+            loader=FsLoader(tmp_path, confined=False),
             strict=strict,
         )
         assert isinstance(doc, Document)
@@ -59,19 +60,19 @@ def test_error_in_included_fragment(test_env, strict):
 
     if strict:
         with pytest.raises(AsciiDocSyntaxError) as exc_info:
-            parse_to_ast(
+            parse_ast(
                 main_adoc.read_text(encoding="utf-8"),
                 base_dir=str(tmp_path),
-                safe_mode=False,
+                loader=FsLoader(tmp_path, confined=False),
                 strict=strict,
             )
         assert exc_info.value.line == 3
         assert exc_info.value.filepath == str(sub_adoc)
     else:
-        doc = parse_to_ast(
+        doc = parse_ast(
             main_adoc.read_text(encoding="utf-8"),
             base_dir=str(tmp_path),
-            safe_mode=False,
+            loader=FsLoader(tmp_path, confined=False),
             strict=strict,
         )
         assert isinstance(doc, Document)
@@ -83,10 +84,10 @@ def test_serialize_without_includes_preprocessor_off(test_env, strict):
     tmp_path, sub_adoc, sub_valid_adoc = test_env
     source = "Hello\n\ninclude::sub_valid.adoc[]\n\nWorld\n"
 
-    doc = parse_to_ast(
+    doc = parse_ast(
         source,
         base_dir=str(tmp_path),
-        safe_mode=False,
+        loader=FsLoader(tmp_path, confined=False),
         strict=strict,
         preprocess_directives=False,
     )
@@ -102,10 +103,10 @@ def test_serialize_with_includes_preprocessor_on(test_env, strict):
     tmp_path, sub_adoc, sub_valid_adoc = test_env
     source = "Hello\n\ninclude::sub_valid.adoc[]\n\nWorld\n"
 
-    doc = parse_to_ast(
+    doc = parse_ast(
         source,
         base_dir=str(tmp_path),
-        safe_mode=False,
+        loader=FsLoader(tmp_path, confined=False),
         strict=strict,
         preprocess_directives=True,
     )
@@ -134,10 +135,10 @@ def test_error_in_main_preprocessor_off(test_env, strict):
 
     if strict:
         with pytest.raises(AsciiDocSyntaxError) as exc_info:
-            parse_to_ast(
+            parse_ast(
                 main_adoc.read_text(encoding="utf-8"),
                 base_dir=str(tmp_path),
-                safe_mode=False,
+                loader=FsLoader(tmp_path, confined=False),
                 strict=strict,
                 preprocess_directives=False,
             )
@@ -146,10 +147,10 @@ def test_error_in_main_preprocessor_off(test_env, strict):
         assert exc_info.value.line in (4, 5)
         assert exc_info.value.filepath in (str(main_adoc), "<root>", None)
     else:
-        doc = parse_to_ast(
+        doc = parse_ast(
             main_adoc.read_text(encoding="utf-8"),
             base_dir=str(tmp_path),
-            safe_mode=False,
+            loader=FsLoader(tmp_path, confined=False),
             strict=strict,
             preprocess_directives=False,
         )

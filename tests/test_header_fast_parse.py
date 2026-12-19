@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 import asciidoctrine
-from asciidoctrine import DocumentHeaderInfo, parse_header, parse_to_ast
+from asciidoctrine import DocumentHeaderInfo, parse_ast, parse_header
 
 pytestmark = pytest.mark.unit
 
@@ -73,7 +73,7 @@ def test_parse_header_multiline_attribute_continuation() -> None:
     """Multiline attribute continuations match full-parse semantics."""
     source = "= Doc\n:description: First line \\\nsecond line\n\nBody.\n"
     info = parse_header(source)
-    full = parse_to_ast(source)
+    full = parse_ast(source)
     assert info.title == (
         full.header.title.plain_text if full.header and full.header.title else None
     )

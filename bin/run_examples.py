@@ -1,8 +1,7 @@
 import json
 import os
 
-from asciidoctrine import serialize_to_asg
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine import parse_ast, serialize_to_asg
 
 
 def run_examples():
@@ -19,7 +18,7 @@ def run_examples():
                 source = f.read()
 
             try:
-                ast = parse_to_ast(source)
+                ast = parse_ast(source)
                 print(json.dumps(serialize_to_asg(ast), indent=2))
             except Exception as e:
                 print(f"Error parsing {filename}: {e}")

@@ -12,11 +12,11 @@ import asciidoctrine.earley_optimizer as earley_opt
 from asciidoctrine import serialize_to_asg
 from asciidoctrine.earley_optimizer import optimize_earley_parser
 from asciidoctrine.lark_parser import (
-    clear_parser_cache,
-    get_document_parser,
-    get_inline_parser,
+    _get_document_parser,
+    _get_inline_parser,
+    clear_caches,
+    parse_ast,
     parse_inlines,
-    parse_to_ast,
 )
 
 pytestmark = pytest.mark.unit
@@ -57,11 +57,11 @@ def _cst_with_meta(node: object) -> object:
 
 def test_sppf_optimizer_flag_active() -> None:
     """Optimized document and inline parsers mark SPPF fast-path active."""
-    clear_parser_cache()
+    clear_caches()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", RuntimeWarning)
-        doc_parser = get_document_parser()
-        inline_parser = get_inline_parser()
+        doc_parser = _get_document_parser()
+        inline_parser = _get_inline_parser()
 
     runtime_warnings = [w for w in caught if issubclass(w.category, RuntimeWarning)]
     assert not runtime_warnings
@@ -95,20 +95,20 @@ def test_sppf_cst_and_location_parity_with_stock_lark(
         "Text with *bold _nested_* and https://example.com[a link] and `code`."
     )
 
-    clear_parser_cache()
-    opt_doc_cst = get_document_parser().parse(doc_sample)
-    opt_inline_cst = get_inline_parser().parse(inline_sample)
-    opt_ast = parse_to_ast(doc_sample)
+    clear_caches()
+    opt_doc_cst = _get_document_parser().parse(doc_sample)
+    opt_inline_cst = _get_inline_parser().parse(inline_sample)
+    opt_ast = parse_ast(doc_sample)
 
     monkeypatch.setenv("ASCIIDOCTRINE_NO_EARLEY_OPT", "1")
-    clear_parser_cache()
+    clear_caches()
     try:
-        stock_doc_cst = get_document_parser().parse(doc_sample)
-        stock_inline_cst = get_inline_parser().parse(inline_sample)
-        stock_ast = parse_to_ast(doc_sample)
+        stock_doc_cst = _get_document_parser().parse(doc_sample)
+        stock_inline_cst = _get_inline_parser().parse(inline_sample)
+        stock_ast = parse_ast(doc_sample)
     finally:
         monkeypatch.delenv("ASCIIDOCTRINE_NO_EARLEY_OPT", raising=False)
-        clear_parser_cache()
+        clear_caches()
 
     assert _cst_with_meta(opt_doc_cst) == _cst_with_meta(stock_doc_cst)
     assert _cst_with_meta(opt_inline_cst) == _cst_with_meta(stock_inline_cst)
@@ -169,15 +169,15 @@ def test_sppf_cyclic_grammar_handling() -> None:
 
 def test_sppf_optimizer_thread_safety() -> None:
     """Concurrent threads sharing cached optimized parsers produce identical results."""
-    clear_parser_cache()
+    clear_caches()
     doc = "= Title\n\n* item 1\n* item 2 with *bold* and _italic_\n"
-    expected_ast = serialize_to_asg(parse_to_ast(doc))
+    expected_ast = serialize_to_asg(parse_ast(doc))
     expected_inlines = [
         serialize_to_asg(n) for n in parse_inlines("Hello *world* _test_!")
     ]
 
     def _worker(_: int) -> tuple[dict, list[dict]]:
-        ast = serialize_to_asg(parse_to_ast(doc))
+        ast = serialize_to_asg(parse_ast(doc))
         inlines = [serialize_to_asg(n) for n in parse_inlines("Hello *world* _test_!")]
         return ast, inlines
 
@@ -193,28 +193,28 @@ def test_sppf_optimizer_no_opt_env_and_missing_internals(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """ASCIIDOCTRINE_NO_EARLEY_OPT=1 and missing earley_forest internals fall back cleanly."""
-    clear_parser_cache()
+    clear_caches()
     monkeypatch.setenv("ASCIIDOCTRINE_NO_EARLEY_OPT", "1")
     try:
-        dp = get_document_parser()
+        dp = _get_document_parser()
         assert (
             getattr(dp.parser.parser, "_asciidoctrine_sppf_optimized", False) is False
         )
     finally:
         monkeypatch.delenv("ASCIIDOCTRINE_NO_EARLEY_OPT", raising=False)
-        clear_parser_cache()
+        clear_caches()
 
     monkeypatch.setattr(earley_opt, "ForestToParseTree", None)
     try:
         with pytest.warns(RuntimeWarning, match="SPPF"):
-            dp = get_document_parser()
+            dp = _get_document_parser()
         assert (
             getattr(dp.parser.parser, "_asciidoctrine_sppf_optimized", False) is False
         )
-        ast = parse_to_ast("Hello *world*.\n")
+        ast = parse_ast("Hello *world*.\n")
         assert "Hello world." in ast.plain_text
     finally:
-        clear_parser_cache()
+        clear_caches()
 
 
 def test_sppf_capability_checks_missing_node_attrs(

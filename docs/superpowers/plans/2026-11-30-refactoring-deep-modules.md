@@ -418,7 +418,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
   - Update `bin/tck-adapter.py`, `tests/test_local_tck.py`, and ASG-JSON unit tests to call `serialize_to_asg(..., strict_tck=True)` explicitly.
   - Unit tests, `.\bin\dev.ps1 verify`, upstream Node.js TCK (13/13), independent reviewer subagent & commit.
 
-- [ ] **Task 8.2 (`asciidoctrine` — Engine-Agnostic `parse()` / `parse_ast()` / `resolve()` API, Hide Lark Internals & `Loader.confined`):**
+- [x] **Task 8.2 (`asciidoctrine` — Engine-Agnostic `parse()` / `parse_ast()` / `resolve()` API, Hide Lark Internals & `Loader.confined`):**
   - **Demote Lark internals from public surface:** Rename `get_document_parser` -> `_get_document_parser` and `get_inline_parser` -> `_get_inline_parser` (removing both from `asciidoctrine.__all__`), rename `clear_parser_cache()` -> `clear_caches()` (engine-neutral), and remove `grammar_file` from public `parse()`, `parse_ast()`, and `parse_inlines()` signatures so `1.0` never exposes `lark.Lark` or `.lark` file internals (preserving freedom for future linear-time inline scanners or native accelerators).
   - Replace `parse_to_ast` and `parse_to_asg` in `src/asciidoctrine/lark_parser.py` (and `asciidoctrine.__all__`) with:
     - `parse_ast(source: str, *, ...) -> Document`: unresolved syntax-level `Document` for round-trip serialization, linters, and pre-resolution inspection (all optional arguments keyword-only after `source` so a future `cache: ASTCache | None = None` parameter is 100% additive).

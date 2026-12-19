@@ -507,7 +507,6 @@ class Document(BlockNode):
         self,
         blocks: Sequence[Node] | None = None,
         base_dir: str | None = None,
-        safe_mode: int = 0,
         attributes: dict[str, Any] | None = None,
     ):
         super().__init__(attributes=attributes)
@@ -521,7 +520,6 @@ class Document(BlockNode):
         self.is_preprocessed: bool = False
         self.included_files: list[str] = []
         self.base_dir: str | None = base_dir
-        self.safe_mode: int = safe_mode
         self.footnotes: list[FootnoteEntry] = []
         self.loader: FileProvider | None = None
 

@@ -13,10 +13,10 @@ from asciidoctrine.earley_optimizer import (
     regex_first_chars,
 )
 from asciidoctrine.lark_parser import (
-    clear_parser_cache,
-    get_document_parser,
-    get_inline_parser,
-    parse_to_ast,
+    _get_document_parser,
+    _get_inline_parser,
+    clear_caches,
+    parse_ast,
 )
 
 pytestmark = pytest.mark.unit
@@ -24,11 +24,11 @@ pytestmark = pytest.mark.unit
 
 def test_earley_optimization_tripwire_active_and_no_fallback_warnings() -> None:
     """Tripwire: fail CI if Lark/Python changes silently disable Earley optimization or FIRST1."""
-    clear_parser_cache()
+    clear_caches()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", RuntimeWarning)
-        doc_parser = get_document_parser()
-        inline_parser = get_inline_parser()
+        doc_parser = _get_document_parser()
+        inline_parser = _get_inline_parser()
 
     runtime_warnings = [w for w in caught if issubclass(w.category, RuntimeWarning)]
     assert not runtime_warnings, (
@@ -41,7 +41,7 @@ def test_earley_optimization_tripwire_active_and_no_fallback_warnings() -> None:
     assert getattr(doc_impl, "_asciidoctrine_optimized", False) is True
     assert getattr(inline_impl, "_asciidoctrine_optimized", False) is True
 
-    ast = parse_to_ast("= Title\n\nA paragraph with *bold* and `code`.\n")
+    ast = parse_ast("= Title\n\nA paragraph with *bold* and `code`.\n")
     assert ast is not None
     assert getattr(doc_impl, "_asciidoctrine_lookahead_hits", 0) > 0
     assert getattr(inline_impl, "_asciidoctrine_lookahead_hits", 0) > 0
@@ -58,14 +58,14 @@ def test_earley_optimization_env_kill_switch(monkeypatch: pytest.MonkeyPatch) ->
     """ASCIIDOCTRINE_NO_EARLEY_OPT=1 disables optimization cleanly while preserving AST parity."""
     sample = "= Title\n\nHello *world* and `code`.\n"
 
-    clear_parser_cache()
-    ast_opt = parse_to_ast(sample)
+    clear_caches()
+    ast_opt = parse_ast(sample)
 
     monkeypatch.setenv("ASCIIDOCTRINE_NO_EARLEY_OPT", "1")
-    clear_parser_cache()
+    clear_caches()
     try:
-        doc_parser = get_document_parser()
-        inline_parser = get_inline_parser()
+        doc_parser = _get_document_parser()
+        inline_parser = _get_inline_parser()
         assert (
             getattr(doc_parser.parser.parser, "_asciidoctrine_optimized", False)
             is False
@@ -75,11 +75,11 @@ def test_earley_optimization_env_kill_switch(monkeypatch: pytest.MonkeyPatch) ->
             is False
         )
 
-        ast_stock = parse_to_ast(sample)
+        ast_stock = parse_ast(sample)
         assert serialize_to_asg(ast_stock) == serialize_to_asg(ast_opt)
     finally:
         monkeypatch.delenv("ASCIIDOCTRINE_NO_EARLEY_OPT", raising=False)
-        clear_parser_cache()
+        clear_caches()
 
 
 def test_earley_capability_mismatch_warns_and_falls_back() -> None:
@@ -126,18 +126,18 @@ def test_earley_capability_mismatch_warns_and_falls_back() -> None:
 
 def test_earley_optimization_concurrent_threads() -> None:
     """Thread-safety: concurrent parses sharing cached Earley parsers produce identical ASTs."""
-    clear_parser_cache()
+    clear_caches()
     samples = [
         "= Doc A\n\n* item 1\n* item 2\n\nParagraph with *bold* and `code`.\n",
         "= Doc B\n\n== Section\n\n[source,python]\n----\ndef f(): pass\n----\n",
         "|===\n| A | B\n| 1 | 2\n|===\n",
         "Term:: Definition with _italic_ and https://example.com[link].\n",
     ]
-    expected = [serialize_to_asg(parse_to_ast(s)) for s in samples]
+    expected = [serialize_to_asg(parse_ast(s)) for s in samples]
 
     def _worker(idx: int) -> tuple[int, dict]:
         s = samples[idx % len(samples)]
-        return idx % len(samples), serialize_to_asg(parse_to_ast(s))
+        return idx % len(samples), serialize_to_asg(parse_ast(s))
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(_worker, range(32)))

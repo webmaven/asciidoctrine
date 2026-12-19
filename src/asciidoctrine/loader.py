@@ -103,23 +103,25 @@ class FsLoader(FileProvider):
 
     def __init__(
         self,
-        base_dir: str | Path | None = None,
-        safe_mode: bool | int = True,
+        base_dir: str | os.PathLike[str] | None = None,
+        confined: bool = True,
     ) -> None:
         """
         Initializes the filesystem loader.
 
         `base_dir`::
           Root directory against which relative paths are resolved. Defaults to current working directory.
-        `safe_mode`::
-          If True (or integer >= 1), restricts file access to paths strictly contained inside `base_dir`.
+        `confined`::
+          If True, restricts file access to paths strictly contained inside `base_dir`.
         """
-        self.base_dir = os.path.abspath(str(base_dir)) if base_dir else os.getcwd()
-        self.safe_mode = bool(safe_mode)
+        self.base_dir = (
+            os.path.abspath(os.fspath(base_dir)) if base_dir else os.getcwd()
+        )
+        self.confined = bool(confined)
 
     def _validate_safe_path(self, target_abs_path: str) -> None:
-        """Enforces that target_abs_path resides within base_dir under safe_mode."""
-        if not self.safe_mode:
+        """Enforces that target_abs_path resides within base_dir when confined."""
+        if not self.confined:
             return
         try:
             common = os.path.commonpath([target_abs_path, self.base_dir])
@@ -199,8 +201,8 @@ class MemoryLoader(FileProvider):
     def __init__(
         self,
         files: dict[str, str] | None = None,
-        base_dir: str = "/workspace",
-        safe_mode: bool | int = True,
+        base_dir: str | os.PathLike[str] = "/workspace",
+        confined: bool = True,
     ) -> None:
         """
         Initializes the in-memory loader.
@@ -209,11 +211,11 @@ class MemoryLoader(FileProvider):
           Dictionary mapping relative path strings to source text strings.
         `base_dir`::
           Canonical root prefix for virtual file resolution (e.g. `"/workspace"`).
-        `safe_mode`::
+        `confined`::
           If True, restricts virtual file resolution to within `base_dir`.
         """
-        self.base_dir = self._normalize_posix_path(base_dir)
-        self.safe_mode = bool(safe_mode)
+        self.base_dir = self._normalize_posix_path(os.fspath(base_dir))
+        self.confined = bool(confined)
         self._files: dict[str, str] = {}
         if files:
             for k, v in files.items():
@@ -248,7 +250,7 @@ class MemoryLoader(FileProvider):
             root = self._normalize_posix_path(base_dir or self.base_dir)
             resolved = posixpath.normpath(posixpath.join(root, p_str))
 
-        if self.safe_mode:
+        if self.confined:
             prefix = (
                 self.base_dir if self.base_dir.endswith("/") else self.base_dir + "/"
             )

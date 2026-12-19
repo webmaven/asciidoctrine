@@ -7,7 +7,7 @@ and the text node it contains.
 
 import pytest
 
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine.lark_parser import parse_ast
 from asciidoctrine.nodes import Listing, Literal, SourceSpan
 
 pytestmark = pytest.mark.integration
@@ -63,7 +63,7 @@ LOCATION_CASES = [
 def test_verbatim_block_coordinates(
     source, node_type, block_start, block_end, text_start, text_end
 ):
-    ast = parse_to_ast(source)
+    ast = parse_ast(source)
     node = ast.blocks[0]
 
     assert isinstance(node, node_type)
@@ -79,13 +79,13 @@ def test_verbatim_block_coordinates(
 
 def test_discrete_heading_and_section_end_location():
     """DiscreteHeading and Section locations span through the heading title line (#144)."""
-    doc = parse_to_ast("[#float-id.lead, float]\n== Floating Heading\n")
+    doc = parse_ast("[#float-id.lead, float]\n== Floating Heading\n")
     assert doc.location == SourceSpan(1, 1, 2, 19)
     heading = doc.blocks[0]
     assert heading.name == "heading"
     assert heading.location == SourceSpan(1, 1, 2, 19)
 
-    sec_doc = parse_to_ast("== Section\n")
+    sec_doc = parse_ast("== Section\n")
     assert sec_doc.blocks[0].location == SourceSpan(1, 1, 1, 10)
 
 
@@ -101,7 +101,7 @@ def test_discrete_heading_and_section_end_location():
 )
 def test_outer_verbatim_block_end_column(source, expected_end_line, expected_end_col):
     """Outer verbatim blocks report the real delimiter end column, not synthetic marker length (#145)."""
-    doc = parse_to_ast(source)
+    doc = parse_ast(source)
     assert doc.location is not None
     assert (doc.location.end_line, doc.location.end_col) == (
         expected_end_line,

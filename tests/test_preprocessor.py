@@ -1225,7 +1225,7 @@ def test_verbatim_listing_with_bracketed_lines_no_warning():
 def test_verbatim_listing_ast_with_bracketed_lines():
     import warnings
 
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine.lark_parser import parse_ast
     from asciidoctrine.preprocessor import PreprocessorWarning
 
     source = (
@@ -1238,7 +1238,7 @@ def test_verbatim_listing_ast_with_bracketed_lines():
     )
     with warnings.catch_warnings(record=True) as recorded_warnings:
         warnings.simplefilter("always")
-        doc = parse_to_ast(source)
+        doc = parse_ast(source)
         preprocessor_warnings = [
             w for w in recorded_warnings if issubclass(w.category, PreprocessorWarning)
         ]

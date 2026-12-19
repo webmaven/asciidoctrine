@@ -1836,17 +1836,17 @@ def test_task_2_0_table_cell_halign() -> None:
 
 def test_task_4_1_listing_code_line() -> None:
     """Listing.code_line returns exact 1-based line of first content line (#185)."""
-    from asciidoctrine import parse_to_ast
+    from asciidoctrine import parse_ast
 
     src = "= Doc\n\n.Example Title\n[source,python]\n----\nx = 1\ny = 2\n----\n"
-    doc = parse_to_ast(src)
+    doc = parse_ast(src)
     listing = doc.blocks[0]
     assert isinstance(listing, Listing)
     assert listing.code_line == 6
 
     # Callout-bearing listing also tracks code_line accurately
     src_callout = "[source,python]\n----\nprint(1) # <1>\n----\n"
-    doc_c = parse_to_ast(src_callout)
+    doc_c = parse_ast(src_callout)
     listing_c = doc_c.blocks[0]
     assert isinstance(listing_c, Listing)
     assert listing_c.code_line == 3

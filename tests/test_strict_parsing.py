@@ -12,7 +12,7 @@ import warnings
 
 import pytest
 
-from asciidoctrine import AsciiDocSyntaxError, parse_to_ast
+from asciidoctrine import AsciiDocSyntaxError, parse_ast
 
 pytestmark = pytest.mark.integration
 
@@ -97,12 +97,12 @@ STRICT_CASES = [
 def test_strict_raises_permissive_succeeds(source, strict_msg, permissive_names):
     """strict=True raises AsciiDocSyntaxError; strict=False parses successfully."""
     with pytest.raises(AsciiDocSyntaxError) as exc_info:
-        parse_to_ast(source, strict=True)
+        parse_ast(source, strict=True)
     assert strict_msg in str(exc_info.value)
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)
-        doc = parse_to_ast(source, strict=False)
+        doc = parse_ast(source, strict=False)
     if permissive_names is not None:
         assert [b.name for b in doc.blocks] == permissive_names
 
@@ -115,7 +115,7 @@ def test_strict_raises_permissive_succeeds(source, strict_msg, permissive_names)
 def test_valid_description_list_term_level3():
     """A valid triple-colon term is a dlist even in strict mode."""
     source = "term:::\n"
-    doc = parse_to_ast(source, strict=True)
+    doc = parse_ast(source, strict=True)
     assert doc.blocks[0].name == "descriptionList"
 
 
@@ -130,7 +130,7 @@ def test_unclosed_inline_footnote_always_raises():
     source = "This is a footnote:[some footnote text"
     for strict in (True, False):
         with pytest.raises(AsciiDocSyntaxError) as exc_info:
-            parse_to_ast(source, strict=strict)
+            parse_ast(source, strict=strict)
         assert "Unclosed inline footnote" in str(exc_info.value), (
             f"Expected 'Unclosed inline footnote' in error (strict={strict}), "
             f"got: {exc_info.value}"
@@ -148,22 +148,22 @@ def test_unclosed_inline_footnote_always_raises():
 def test_bullet_prefixed_description_list_term_has_actionable_diagnostics(source):
     """Both recovery and strict errors must explain how to fix either form."""
     with pytest.raises(AsciiDocSyntaxError) as exc_info:
-        parse_to_ast(source, strict=True)
+        parse_ast(source, strict=True)
     assert "Remove the leading bullet" in str(exc_info.value)
     assert "list continuation (+)" in str(exc_info.value)
 
     with pytest.warns(SyntaxWarning) as caught:
-        doc = parse_to_ast(source, strict=False)
+        doc = parse_ast(source, strict=False)
     assert doc.blocks[0].name == "descriptionList"
     assert "Remove the leading bullet" in str(caught[0].message)
     assert "list continuation (+)" in str(caught[0].message)
 
 
 def test_strict_default_behavior():
-    """parse_to_ast() defaults to strict=True."""
+    """parse_ast() defaults to strict=True."""
     source = "image::logo.png\n"
     with pytest.raises(AsciiDocSyntaxError):
-        parse_to_ast(source)
+        parse_ast(source)
 
 
 def test_legacy_open_block_strict_mode_never_errors():
@@ -177,7 +177,7 @@ def test_legacy_open_block_strict_mode_never_errors():
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        doc = parse_to_ast(source, strict=True)
+        doc = parse_ast(source, strict=True)
     assert doc.blocks[0].name == "open"
     assert doc.blocks[0].delimiter == "--"
     deprecation_warnings = [
@@ -188,7 +188,7 @@ def test_legacy_open_block_strict_mode_never_errors():
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        doc_permissive = parse_to_ast(source, strict=False)
+        doc_permissive = parse_ast(source, strict=False)
     assert doc_permissive.blocks[0].name == "open"
     deprecation_warnings_permissive = [
         w for w in caught if issubclass(w.category, DeprecationWarning)

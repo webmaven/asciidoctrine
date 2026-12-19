@@ -16,7 +16,7 @@ from typing import cast
 
 import pytest
 
-from asciidoctrine import parse_to_ast, resolve_to_ast
+from asciidoctrine import parse_ast, resolve
 from asciidoctrine.asg_serializer import clean_asg_for_tck, serialize_to_asg
 
 pytestmark = pytest.mark.functional
@@ -54,9 +54,9 @@ def test_local_tck(adoc_path: str) -> None:
     with open(output_path, encoding="utf-8") as f:
         expected = clean_asg_for_tck(json.load(f))
 
-    ast = parse_to_ast(source)
-    resolve_to_ast(ast)
-    asg = cast(dict, serialize_to_asg(ast))
+    ast = parse_ast(source)
+    resolved = resolve(ast)
+    asg = cast(dict, serialize_to_asg(resolved))
 
     if parse_type == "inline":
         if asg.get("blocks") and asg["blocks"][0].get("name") == "paragraph":

@@ -1,20 +1,74 @@
+from pathlib import Path
+
 import pytest
 
-from asciidoctrine import parse_to_ast
+from asciidoctrine import parse_ast, parse_ast_file, parse_file
+from asciidoctrine.loader import FsLoader
 
 pytestmark = pytest.mark.integration
 
 
-def test_parse_to_ast_attaches_base_dir_and_safe_mode():
-    doc = parse_to_ast("Hello World\n", base_dir="/custom/path", safe_mode=2)
-    assert doc.base_dir == "/custom/path"
-    assert doc.safe_mode == 2
+def test_parse_ast_attaches_base_dir_and_loader(tmp_path: Path):
+    doc = parse_ast("Hello World\n", base_dir=str(tmp_path))
+    assert doc.base_dir == str(tmp_path.resolve())
+    assert isinstance(doc.loader, FsLoader)
+    assert doc.loader.confined is True
 
 
-def test_parse_to_ast_default_base_dir_and_safe_mode():
-    doc = parse_to_ast("Hello World\n")
-    assert doc.base_dir is None
-    assert doc.safe_mode == 0
+def test_parse_ast_accepts_pathlike_base_dir(tmp_path: Path):
+    inc = tmp_path / "inc.adoc"
+    inc.write_text("Included line.\n", encoding="utf-8")
+    doc = parse_ast("include::inc.adoc[]\n", base_dir=tmp_path)
+    assert doc.base_dir == str(tmp_path.resolve())
+    assert doc.is_preprocessed is True
+    assert doc.blocks[0].inlines[0].value == "Included line."
+
+
+def test_parse_ast_default_base_dir_and_loader():
+    doc = parse_ast("Hello World\n")
+    assert doc.base_dir == str(Path.cwd().resolve())
+    assert isinstance(doc.loader, FsLoader)
+    assert doc.loader.confined is True
+
+
+def test_parse_ast_file_and_parse_file(tmp_path: Path):
+    inc_dir = tmp_path / "includes"
+    inc_dir.mkdir()
+    (inc_dir / "part.adoc").write_text("From {who}.\n", encoding="utf-8")
+
+    doc_file = tmp_path / "guide.adoc"
+    doc_file.write_text(
+        "= Guide\n:who: World\n\n:body-attr: hi\n\ninclude::includes/part.adoc[]\n",
+        encoding="utf-8",
+    )
+
+    ast_doc = parse_ast_file(doc_file)
+    assert ast_doc.base_dir == str(tmp_path.resolve())
+    assert ast_doc.location is not None
+    assert ast_doc.location.file == str(doc_file)
+    assert isinstance(ast_doc.attributes.get("who"), list)
+    assert any(b.name == "attribute_entry" for b in ast_doc.blocks)
+
+    resolved_doc = parse_file(str(doc_file))
+    assert resolved_doc.header is not None
+    assert resolved_doc.attributes.get("who") == "World"
+    assert any(b.name == "attributes" for b in resolved_doc.blocks)
+    assert not any(b.name == "attribute_entry" for b in resolved_doc.blocks)
+    para = next(b for b in resolved_doc.blocks if b.name == "paragraph")
+    assert para.inlines[0].value == "From World."
+
+    # Explicit PathLike base_dir overrides file_path.parent
+    alt_base = tmp_path / "alt"
+    alt_base.mkdir()
+    (alt_base / "part.adoc").write_text("Alt {who}.\n", encoding="utf-8")
+    other_file = tmp_path / "other.adoc"
+    other_file.write_text(":who: Mars\n\ninclude::part.adoc[]\n", encoding="utf-8")
+    resolved_override = parse_file(
+        other_file, base_dir=alt_base, current_file_id="custom.adoc"
+    )
+    assert resolved_override.base_dir == str(alt_base.resolve())
+    override_para = next(b for b in resolved_override.blocks if b.name == "paragraph")
+    assert override_para.inlines[0].value == "Alt Mars."
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +153,7 @@ def test_parse_inlines_empty_and_raw_inline_edge_cases():
 
 
 def test_header_multiple_authors_and_negated_attribute_entry():
-    doc = parse_to_ast(
+    doc = parse_ast(
         "= Doc Title\nAlice <a@example.com>; Bob <b@example.com>\n\n:foo: bar\n:!foo:\n"
     )
     assert doc.header is not None
@@ -148,7 +202,7 @@ def test_attributed_block_variants_roles_styles_options_cols_and_macros():
         "----\n\n"
         "custom::my-target[a=1]\n"
     )
-    doc = parse_to_ast(src)
+    doc = parse_ast(src)
     assert doc.blocks[0].attributes["role"] == "first second"
     assert doc.blocks[1].attributes["style"] == "discrete"
     assert (
@@ -175,10 +229,10 @@ def test_attributed_block_variants_roles_styles_options_cols_and_macros():
     assert doc.blocks[7].attributes["target"] == "my-target"
 
     # [cols=...] invalid patterns, Text node, list[Node], and bad absolute-level
-    doc_cols_star = parse_to_ast('[cols="bad*"]\n|===\n| a\n|===\n')
+    doc_cols_star = parse_ast('[cols="bad*"]\n|===\n| a\n|===\n')
     assert isinstance(doc_cols_star.blocks[0], Table)
 
-    doc_cols = parse_to_ast(
+    doc_cols = parse_ast(
         '[cols="notanint"]\n|===\n| b\n|===\n\n'
         '[options="reversed,compact"]\n. first\n\n'
         "[absolute-level=2]\nPlain para.\n"
@@ -188,8 +242,8 @@ def test_attributed_block_variants_roles_styles_options_cols_and_macros():
     assert doc_cols.blocks[2].attributes["absolute-level"] == "2"
 
     with pytest.raises(AsciiDocSyntaxError, match="Invalid absolute-level"):
-        parse_to_ast("[absolute-level=bad]\n== Sec\n", strict=True)
-    doc_lenient = parse_to_ast("[absolute-level=bad]\n== Sec\n", strict=False)
+        parse_ast("[absolute-level=bad]\n== Sec\n", strict=True)
+    doc_lenient = parse_ast("[absolute-level=bad]\n== Sec\n", strict=False)
     assert isinstance(doc_lenient.blocks[0], Section)
 
     # [discrete] on Section -> DiscreteHeading, and [stem] with non-list stem attribute
@@ -250,7 +304,7 @@ def test_syntax_auditor_malformed_macro_footnote_and_cell_spec():
 
     # Malformed block macro without brackets
     with pytest.raises(AsciiDocSyntaxError, match="Malformed block macro"):
-        parse_to_ast("image::missing_brackets.png\n", strict=True)
+        parse_ast("image::missing_brackets.png\n", strict=True)
 
     # Direct ASTSyntaxAuditor checks for unclosed footnote and malformed table cell specs
     para = Paragraph(inlines=[Text("See footnote:[unclosed")])
@@ -382,9 +436,9 @@ def test_earley_helpers_and_cache_fallback(monkeypatch, tmp_path):
     eo.optimize_earley_parser(FakeLark())  # type: ignore[arg-type]
 
     # optimize_earley_parser defensive check: already-optimized parser is a no-op
-    doc_parser = lp.get_document_parser()
+    doc_parser = lp._get_document_parser()
     eo.optimize_earley_parser(doc_parser)
-    lp.clear_parser_cache()
+    lp.clear_caches()
 
 
 def test_lark_parser_remaining_branches(monkeypatch):
@@ -453,7 +507,7 @@ def test_lark_parser_remaining_branches(monkeypatch):
     loader = MemoryLoader({"bad_inc.adoc": "footnote:[unclosed"})
 
     with pytest.raises(AsciiDocSyntaxError, match="Unclosed inline footnote"):
-        parse_to_ast(
+        parse_ast(
             "include::bad_inc.adoc[]\n",
             loader=loader,
             base_dir=".",

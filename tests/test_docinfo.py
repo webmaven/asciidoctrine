@@ -3,7 +3,9 @@ import tempfile
 
 import pytest
 
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine import serialize_to_asg
+from asciidoctrine.lark_parser import parse_ast
+from asciidoctrine.loader import FsLoader
 from asciidoctrine.resolver import ASGResolver
 
 pytestmark = pytest.mark.integration
@@ -19,8 +21,8 @@ def test_docinfo_shared_files():
             f.write("<script>console.log('footer');</script>\n")
 
         doc_source = ":docinfo: shared\n\nHello World\n"
-        doc = parse_to_ast(doc_source, base_dir=tmpdir)
-        asg = ASGResolver().resolve(doc)
+        doc = parse_ast(doc_source, base_dir=tmpdir)
+        asg = serialize_to_asg(ASGResolver().resolve(doc))
 
         assert "docinfo" in asg
         assert asg["docinfo"]["name"] == "docinfo"
@@ -41,8 +43,8 @@ def test_docinfo_private_files():
             f.write("<style>body { color: red; }</style>\n")
 
         doc_source = ":docname: testdoc\n:docinfo: private\n\nHello World\n"
-        doc = parse_to_ast(doc_source, base_dir=tmpdir)
-        asg = ASGResolver(current_file_id="testdoc.adoc").resolve(doc)
+        doc = parse_ast(doc_source, base_dir=tmpdir)
+        asg = serialize_to_asg(ASGResolver(current_file_id="testdoc.adoc").resolve(doc))
 
         assert "docinfo" in asg
         assert "<style>body { color: red; }</style>" in asg["docinfo"]["head_content"]
@@ -55,8 +57,8 @@ def test_docinfo_attribute_substitution():
             f.write('<meta name="author" content="{author}">\n')
 
         doc_source = ":docinfo: shared\n:author: Jane Doe\n\nHello World\n"
-        doc = parse_to_ast(doc_source, base_dir=tmpdir)
-        asg = ASGResolver().resolve(doc)
+        doc = parse_ast(doc_source, base_dir=tmpdir)
+        asg = serialize_to_asg(ASGResolver().resolve(doc))
 
         assert "docinfo" in asg
         assert (
@@ -64,7 +66,7 @@ def test_docinfo_attribute_substitution():
         )
 
 
-def test_docinfo_safe_mode_traversal_prevention():
+def test_docinfo_confined_traversal_prevention():
     with tempfile.TemporaryDirectory() as tmpdir:
         sub_dir = os.path.join(tmpdir, "sub")
         os.makedirs(sub_dir)
@@ -73,13 +75,14 @@ def test_docinfo_safe_mode_traversal_prevention():
             f.write('<meta name="secret" content="leaked">\n')
 
         doc_source = ":docinfo: shared\n:docinfodir: ..\n\nHello World\n"
-        # safe_mode >= 2 should block reading outside sub_dir
-        doc = parse_to_ast(doc_source, base_dir=sub_dir, safe_mode=2)
-        asg = ASGResolver().resolve(doc)
-
-        # docinfo should either be missing or not contain secret_path content
-        if "docinfo" in asg:
-            assert "leaked" not in asg["docinfo"]["head_content"]
+        # confined=True should block reading outside sub_dir
+        doc = parse_ast(
+            doc_source,
+            base_dir=sub_dir,
+            loader=FsLoader(sub_dir, confined=True),
+        )
+        with pytest.raises(PermissionError):
+            ASGResolver().resolve(doc)
 
 
 def test_docinfo_asg_resolution():
@@ -92,8 +95,8 @@ def test_docinfo_asg_resolution():
             f.write("<script>console.log('footer-rendered');</script>\n")
 
         doc_source = ":docinfo: shared\n\nHello World\n"
-        ast = parse_to_ast(doc_source, base_dir=tmpdir)
-        asg = ASGResolver().resolve(ast)
+        ast = parse_ast(doc_source, base_dir=tmpdir)
+        asg = serialize_to_asg(ASGResolver().resolve(ast))
 
         assert "custom-docinfo" in asg["docinfo"]["head_content"]
         assert "footer-rendered" in asg["docinfo"]["footer_content"]

@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from .lark_parser import parse_to_ast
+from .lark_parser import parse_ast
 from .loader import FileProvider, FsLoader, MemoryLoader
 from .nodes import Document, Node
 
@@ -111,12 +111,12 @@ class WorkspaceBuilder:
         else:
             self.workspace_root = Path(workspace_root).resolve()
             self.workspace_root_str = str(self.workspace_root)
-            self.loader = FsLoader(base_dir=self.workspace_root, safe_mode=False)
+            self.loader = FsLoader(base_dir=self.workspace_root, confined=True)
 
         self.parser = lark_parser_instance
         self.catalog = WorkspaceCatalog()
         self.raw_documents: dict[str, Document] = {}
-        self.resolved_asg_graphs: dict[str, dict[str, Any]] = {}
+        self.resolved_documents: dict[str, Document] = {}
         self.warnings: list[dict[str, Any]] = []
 
     def _get_file_id(self, path_str: str | Path) -> str:
@@ -153,7 +153,7 @@ class WorkspaceBuilder:
             if self.parser and hasattr(self.parser, "parse"):
                 ast_root = self.parser.parse(raw_content)
             else:
-                ast_root = parse_to_ast(
+                ast_root = parse_ast(
                     raw_content,
                     base_dir=parent_dir,
                     loader=self.loader,
@@ -173,13 +173,13 @@ class WorkspaceBuilder:
 
         for file_id, ast_tree in self.raw_documents.items():
             resolver = ASGResolver(catalog=self.catalog, current_file_id=file_id)
-            self.resolved_asg_graphs[file_id] = resolver.resolve(ast_tree)
+            self.resolved_documents[file_id] = resolver.resolve(ast_tree)
             self.warnings.extend(resolver.warnings)
 
-    def build(self) -> dict[str, dict[str, Any]]:
-        """Run Pass 1 -> Pass 2 -> Pass 3 and return resolved ASG dictionaries keyed by file ID."""
+    def build(self) -> dict[str, Document]:
+        """Run Pass 1 -> Pass 2 -> Pass 3 and return resolved `Document` nodes keyed by file ID."""
         self.warnings = []
         self.discover_and_parse_project()
         self.index_workspace_symbols()
         self.resolve_workspace_semantics()
-        return self.resolved_asg_graphs
+        return self.resolved_documents

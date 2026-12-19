@@ -10,8 +10,8 @@ from asciidoctrine import (
     Document,
     Node,
     WorkspaceCatalog,
-    parse_to_asg,
-    parse_to_ast,
+    parse,
+    parse_ast,
     serialize_to_asg,
 )
 from asciidoctrine.nodes import (
@@ -41,7 +41,8 @@ def test_task_8_1_exports_in_all() -> None:
         "ColumnSpec",
         "FootnoteEntry",
         "serialize_to_asg",
-        "parse_to_asg",
+        "parse",
+        "parse_ast",
     )
     for name in expected_present:
         assert name in asciidoctrine.__all__
@@ -61,7 +62,7 @@ def test_task_8_1_exports_in_all() -> None:
 
 def test_document_title_property() -> None:
     """Document.document_title extracts title from header.title or fallback title."""
-    ast = parse_to_ast("= My _Awesome_ Guide\n\nBody.\n")
+    ast = parse_ast("= My _Awesome_ Guide\n\nBody.\n")
     assert ast.document_title == "My Awesome Guide"
 
     assert Document().document_title is None
@@ -76,7 +77,7 @@ def test_document_title_property() -> None:
 
 def test_table_partition_rows() -> None:
     """Table.partition_rows() splits header and body rows without mutating the Table."""
-    ast = parse_to_ast('[options="header"]\n|===\n| H1 | H2\n| C1 | C2\n|===\n')
+    ast = parse_ast('[options="header"]\n|===\n| H1 | H2\n| C1 | C2\n|===\n')
     table = ast.blocks[0]
     assert isinstance(table, Table)
 
@@ -86,7 +87,7 @@ def test_table_partition_rows() -> None:
     assert body[0].cells[0].plain_text == "C1"
     assert len(table.rows) == 2
 
-    plain_ast = parse_to_ast("|===\n| A | B\n|===\n")
+    plain_ast = parse_ast("|===\n| A | B\n|===\n")
     plain_table = plain_ast.blocks[0]
     assert isinstance(plain_table, Table)
     h_plain, b_plain = plain_table.partition_rows()
@@ -124,7 +125,7 @@ def test_node_id_and_role_properties() -> None:
 
 def test_description_list_item_plain_text() -> None:
     """DescriptionListItem.plain_text joins terms and description blocks."""
-    ast = parse_to_ast("CPU:: Central Processing Unit\nRAM:: Random Access Memory\n")
+    ast = parse_ast("CPU:: Central Processing Unit\nRAM:: Random Access Memory\n")
     dlist = ast.blocks[0]
     assert isinstance(dlist, DescriptionList)
 
@@ -138,7 +139,7 @@ def test_description_list_item_plain_text() -> None:
 
 def test_node_find_all_and_find_first() -> None:
     """Node.find_all() and Node.find_first() filter by node type(s) and optional role."""
-    ast = parse_to_ast("= Doc\n\n== Sec\n\n[.lead]#First *bold*#\n\n[.note]#second#\n")
+    ast = parse_ast("= Doc\n\n== Sec\n\n[.lead]#First *bold*#\n\n[.note]#second#\n")
 
     all_spans = ast.find_all(Span)
     assert len(all_spans) == 3
@@ -161,7 +162,7 @@ def test_node_find_all_and_find_first() -> None:
 
 def test_node_pretty() -> None:
     """Node.pretty() produces indented tree outline with optional locations."""
-    ast = parse_to_ast("Hello *world*.\n")
+    ast = parse_ast("Hello *world*.\n")
 
     outline = ast.pretty()
     lines = outline.splitlines()
@@ -204,7 +205,7 @@ def test_node_getattr_diagnostics() -> None:
 
 def test_serialize_to_asg() -> None:
     """serialize_to_asg serializes Nodes and Titles with optional locations and strict_tck."""
-    ast = parse_to_ast("= Doc Title\n\nHello *bold*.\n")
+    ast = parse_ast("= Doc Title\n\nHello *bold*.\n")
 
     asg = serialize_to_asg(ast)
     assert isinstance(asg, dict)
@@ -228,29 +229,32 @@ def test_serialize_to_asg() -> None:
     assert title_asg == [{"name": "text", "type": "string", "value": "My Title"}]
 
 
-def test_parse_to_asg_exported_and_resolves() -> None:
-    """parse_to_asg() resolves attributes, locations, catalog, and macros."""
+def test_parse_exported_and_resolves() -> None:
+    """parse() resolves attributes, locations, catalog, and macros on a Document."""
     source = "= Doc Title\n:greeting: Hello\n\n{greeting} *world*.\n"
-    asg_with_loc = parse_to_asg(source)
+    doc_resolved = parse(source)
+    assert isinstance(doc_resolved, Document)
+    asg_with_loc = serialize_to_asg(doc_resolved)
     assert asg_with_loc["name"] == "document"
     assert asg_with_loc["attributes"]["greeting"] == "Hello"
     assert "location" in asg_with_loc
 
-    ast_resolved = ASGResolver().resolve_to_ast(parse_to_ast(source))
+    ast_resolved = ASGResolver().resolve(parse_ast(source))
     assert ast_resolved.blocks[0].plain_text == "Hello world."
 
-    asg_no_loc = parse_to_asg(source, include_locations=False)
+    asg_no_loc = serialize_to_asg(doc_resolved, include_locations=False)
     assert "location" not in asg_no_loc
     assert "location" not in asg_no_loc["blocks"][0]
 
     catalog = WorkspaceCatalog()
-    target_doc = parse_to_ast("[[sec-a]]\n== Target Section\n\nBody.\n")
+    target_doc = parse_ast("[[sec-a]]\n== Target Section\n\nBody.\n")
     catalog.index_document("other.adoc", target_doc)
-    asg_xref = parse_to_asg(
+    doc_xref = parse(
         "See <<other.adoc#sec-a,Other>>.\n",
         catalog=catalog,
         current_file_id="index.adoc",
     )
+    asg_xref = serialize_to_asg(doc_xref)
     ref_node = asg_xref["blocks"][0]["inlines"][1]
     assert ref_node["name"] == "ref"
     assert ref_node["resolved_strategy"] == "cross_file"
@@ -258,8 +262,9 @@ def test_parse_to_asg_exported_and_resolves() -> None:
     def badge_handler(node: Node, resolver: ASGResolver) -> Text:
         return Text("[BADGE]")
 
-    asg_macro = parse_to_asg(
+    doc_macro = parse(
         "Status: badge:ok[]\n",
         macro_handlers={"badge": badge_handler},
     )
+    asg_macro = serialize_to_asg(doc_macro)
     assert asg_macro["blocks"][0]["inlines"][1]["value"] == "[BADGE]"

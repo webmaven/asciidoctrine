@@ -3,7 +3,7 @@ import unittest
 import pytest
 
 from asciidoctrine import serialize_to_asg
-from asciidoctrine.lark_parser import parse_to_ast
+from asciidoctrine.lark_parser import parse_ast
 
 pytestmark = pytest.mark.integration
 
@@ -15,7 +15,7 @@ class TestDocBuildDiscoveries(unittest.TestCase):
         This verifies the fix for the behavior discovered in index.adoc.
         """
         source = "own `asciidoctrine.sphinx_ext` plugin!\n"
-        ast = serialize_to_asg(parse_to_ast(source))
+        ast = serialize_to_asg(parse_ast(source))
         paragraph = ast["blocks"][0]
         span = paragraph["inlines"][1]
         self.assertEqual(span["variant"], "code")
@@ -32,7 +32,7 @@ class TestDocBuildDiscoveries(unittest.TestCase):
         Unconstrained monospace backticks (``) should also be literal.
         """
         source = "``*bold* _italic_``\n"
-        ast = serialize_to_asg(parse_to_ast(source))
+        ast = serialize_to_asg(parse_ast(source))
         paragraph = ast["blocks"][0]
         span = paragraph["inlines"][0]
         self.assertEqual(span["variant"], "code")
@@ -61,7 +61,7 @@ This is a *bold* word in a paragraph.
 ast = parse_to_ast(source)
 ----
 """
-        ast = serialize_to_asg(parse_to_ast(source))
+        ast = serialize_to_asg(parse_ast(source))
         self.assertEqual(len(ast["blocks"]), 1)
         block = ast["blocks"][0]
         self.assertEqual(block["name"], "listing")
@@ -83,7 +83,7 @@ ast = parse_to_ast(source)
 | link:vendor/asciidoc-lang/spec/outline.adoc[Standardized]
 |===
 """
-        ast = serialize_to_asg(parse_to_ast(source))
+        ast = serialize_to_asg(parse_ast(source))
         self.assertEqual(len(ast["blocks"]), 1)
         self.assertEqual(ast["blocks"][0]["name"], "table")
 
@@ -93,7 +93,7 @@ ast = parse_to_ast(source)
         fully parsed as a Ref inline node, with no leading plain text link: prefix.
         """
         source = "== link:https://pypi.org/project/asciidoctrine/0.1.0a3/[0.1.0a3] - 2026-07-11\n"
-        ast = serialize_to_asg(parse_to_ast(source))
+        ast = serialize_to_asg(parse_ast(source))
         header = ast["blocks"][0]
         self.assertEqual(header["name"], "section")
 

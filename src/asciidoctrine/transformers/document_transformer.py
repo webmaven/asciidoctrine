@@ -169,9 +169,9 @@ class AsciiDocTransformer(
         middle = raw[p_end:s_start]
         factory = self._inline_parser_factory
         if factory is None:
-            from asciidoctrine.lark_parser import get_inline_parser
+            from asciidoctrine.lark_parser import _get_inline_parser
 
-            factory = get_inline_parser
+            factory = _get_inline_parser
         parser = factory(
             grammar_file=self._grammar_file,
             extra_authority_schemes=self._extra_authority_schemes,

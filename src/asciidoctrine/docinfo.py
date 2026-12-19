@@ -79,12 +79,6 @@ def resolve_docinfo(
             target_dir = base_dir_path
         target_dir_str = str(target_dir)
 
-    if getattr(doc, "safe_mode", 0) >= 2 and doc_loader is None:
-        try:
-            target_dir.relative_to(base_dir_path)
-        except ValueError:
-            return ("", "")
-
     head_contents: list[str] = []
     footer_contents: list[str] = []
 
@@ -102,11 +96,6 @@ def resolve_docinfo(
         file_path = target_dir / rel_filename
         if not file_path.is_file():
             return ""
-        if getattr(doc, "safe_mode", 0) >= 2:
-            try:
-                file_path.resolve().relative_to(base_dir_path)
-            except ValueError:
-                return ""
         try:
             return file_path.read_text(encoding="utf-8")
         except Exception:

@@ -11,7 +11,7 @@ import os
 import sys
 from typing import Any
 
-from asciidoctrine import parse_to_ast, resolve_to_ast, serialize_to_asg
+from asciidoctrine import parse, serialize_to_asg
 from asciidoctrine.nodes import Paragraph
 
 
@@ -36,8 +36,7 @@ def main() -> None:
             contents += "\n"
 
         # Parse and resolve to Document, then serialize for TCK
-        doc = parse_to_ast(contents)
-        resolve_to_ast(doc)
+        doc = parse(contents)
 
         output: Any
         if parse_type == "inline":

@@ -8,10 +8,9 @@ import copy
 import os
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, TypeVar, cast
 
 from . import workspace
-from .asg_serializer import serialize_to_asg
 from .attributes import resolve_attribute_map, substitute_attributes
 from .columns import parse_cols
 from .docinfo import resolve_docinfo
@@ -31,7 +30,9 @@ from .nodes import (
     Text,
 )
 
-__all__ = ["ASGResolver", "MacroHandler", "resolve_to_ast"]
+NodeT = TypeVar("NodeT", bound=Node)
+
+__all__ = ["ASGResolver", "MacroHandler", "resolve"]
 
 
 class MacroHandler(Protocol):
@@ -136,83 +137,56 @@ class ASGResolver(NodeTransformer):
         """Return collected footnote entries from the active resolution pass."""
         return self.footnote_registry.footnotes
 
-    def resolve(self, node: Node, *, include_locations: bool = True) -> dict[str, Any]:
+    def resolve(self, node: NodeT, *, in_place: bool = False) -> NodeT:
         """
-        Convert an AST node tree to a resolved ASG dictionary without mutating `node`.
+        Resolve semantic elements, attributes, and cross-references on `node`.
 
-        Performs a deep copy before applying transformations so the syntax-level
-        AST remains unmutated for coordinate tracking and serialization.
+        Pure by default (`in_place=False` deep-copies `node` before mutating);
+        pass `in_place=True` to mutate `node` directly.
 
         *Parameters:*
 
         `node`:: Root AST node (typically a `Document`) to resolve.
-        `include_locations`:: When ``False``, recursively strip ``location`` keys
-            from the returned ASG dictionary.
+        `in_place`:: When `True`, mutate `node` in-place; when `False`, deep-copy first.
 
         *Returns:*
 
-        A spec-compliant Abstract Semantic Graph (ASG) dictionary.
+        The resolved `Node` instance (of the same type as `node`).
         """
-        copied_node = copy.deepcopy(node)
-        if isinstance(copied_node, Document):
-            resolved_doc = self.resolve_to_ast(copied_node)
-            asg = cast(
-                dict[str, Any],
-                serialize_to_asg(resolved_doc, include_locations=include_locations),
+        target = node if in_place else copy.deepcopy(node)
+        if isinstance(target, Document):
+            self.attributes = getattr(target, "attributes", {})
+            self.resolved_attributes = resolve_attribute_map(self.attributes)
+            doc_id = target.id
+            if self.current_file_id == "root" and doc_id is not None:
+                self.current_file_id = str(doc_id)
+
+            if f"{self.current_file_id}#" not in self.catalog.by_fqid:
+                self.catalog.index_document(self.current_file_id, target)
+
+            head_content, footer_content = resolve_docinfo(
+                target,
+                resolved_attributes=self.resolved_attributes,
+                current_file_id=self.current_file_id,
             )
-            if asg.get("name") == "document" and "attributes" in asg:
-                asg["attributes"] = self.resolved_attributes
+            if head_content or footer_content:
+                target.docinfo = Docinfo(
+                    head_content=head_content, footer_content=footer_content
+                )
+
+            self.footnote_registry.reset()
+            self.warnings = []
+
+            self.visit(target)
+
+            target.footnotes = self.footnote_registry.footnotes
+            target.attributes = cast(dict[str, Any], self.resolved_attributes)
         else:
             self.footnote_registry.reset()
             self.warnings = []
-            self.visit(copied_node)
-            asg = cast(
-                dict[str, Any],
-                serialize_to_asg(copied_node, include_locations=include_locations),
-            )
+            self.visit(target)
 
-        return asg
-
-    def resolve_to_ast(self, doc: Document) -> Document:
-        """
-        Resolve semantic elements, attributes, and cross-references in-place on `doc`.
-
-        *Parameters:*
-
-        `doc`:: Root `Document` AST node instance to resolve in-place.
-
-        *Returns:*
-
-        The resolved `Document` AST instance (the same object as `doc`).
-        """
-        self.attributes = getattr(doc, "attributes", {})
-        self.resolved_attributes = resolve_attribute_map(self.attributes)
-        doc_id = getattr(doc, "id", None)
-        if self.current_file_id == "root" and doc_id is not None:
-            self.current_file_id = str(doc_id)
-
-        if f"{self.current_file_id}#" not in self.catalog.by_fqid:
-            self.catalog.index_document(self.current_file_id, doc)
-
-        head_content, footer_content = resolve_docinfo(
-            doc,
-            resolved_attributes=self.resolved_attributes,
-            current_file_id=self.current_file_id,
-        )
-        if head_content or footer_content:
-            doc.docinfo = Docinfo(
-                head_content=head_content, footer_content=footer_content
-            )
-
-        self.footnote_registry.reset()
-        self.warnings = []
-
-        self.visit(doc)
-
-        doc.footnotes = self.footnote_registry.footnotes
-        doc.attributes = cast(dict[str, Any], self.resolved_attributes)
-
-        return doc
+        return target
 
     def generic_visit(self, node: Node, **kwargs: Any) -> Node:
         """
@@ -463,20 +437,21 @@ class ASGResolver(NodeTransformer):
         return self.generic_visit(node, **kwargs)
 
 
-def resolve_to_ast(
-    doc: Document,
+def resolve(
+    node: NodeT,
+    *,
+    catalog: workspace.WorkspaceCatalog | None = None,
+    current_file_id: str = "root",
     macro_handlers: Mapping[str, MacroHandler] | None = None,
-) -> Document:
+    in_place: bool = False,
+) -> NodeT:
     """
-    Resolve semantic elements and attributes in-place on a `Document` AST.
+    Resolve semantic elements, attributes, and cross-references on `node`.
 
-    *Parameters:*
-
-    `doc`:: Root `Document` AST node instance to resolve in-place.
-    `macro_handlers`:: Optional mapping of custom macro names to `MacroHandler` callables.
-
-    *Returns:*
-
-    The resolved `Document` AST instance.
+    Thin delegate to `ASGResolver(...).resolve(node, in_place=in_place)`.
     """
-    return ASGResolver(macro_handlers=macro_handlers).resolve_to_ast(doc)
+    return ASGResolver(
+        catalog=catalog,
+        current_file_id=current_file_id,
+        macro_handlers=macro_handlers,
+    ).resolve(node, in_place=in_place)

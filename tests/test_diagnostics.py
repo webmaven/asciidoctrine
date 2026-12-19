@@ -4,14 +4,15 @@ from unittest.mock import MagicMock
 import pytest
 from lark.exceptions import UnexpectedInput, UnexpectedToken
 
+from asciidoctrine import serialize_to_asg
 from asciidoctrine.errors import (
     _TERMINAL_NAMES,
     AsciiDocSyntaxError,
     _format_expected_terminals,
 )
 from asciidoctrine.lark_parser import (
+    parse_ast,
     parse_inlines,
-    parse_to_ast,
 )
 from asciidoctrine.loader import MemoryLoader
 from asciidoctrine.nodes import Document, Paragraph, Ref
@@ -70,10 +71,10 @@ def test_syntax_error_human_readable_tokens() -> None:
     assert "Expected one of:" in err_msg
 
 
-def test_parse_to_ast_unexpected_token_translation(
+def test_parse_ast_unexpected_token_translation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify parse_to_ast formats UnexpectedToken with human-readable expected terminals."""
+    """Verify parse_ast formats UnexpectedToken with human-readable expected terminals."""
     from asciidoctrine import lark_parser
 
     # Create a mock UnexpectedToken exception
@@ -91,12 +92,12 @@ def test_parse_to_ast_unexpected_token_translation(
     def fake_parse(_text: str, *args: Any, **kwargs: Any) -> None:
         raise exc
 
-    # Patch parser.parse in get_document_parser
-    parser_instance = lark_parser.get_document_parser()
+    # Patch parser.parse in _get_document_parser
+    parser_instance = lark_parser._get_document_parser()
     monkeypatch.setattr(parser_instance, "parse", fake_parse)
 
     with pytest.raises(AsciiDocSyntaxError) as exc_info:
-        parse_to_ast("dummy content")
+        parse_ast("dummy content")
 
     err = exc_info.value
     err_str = str(err)
@@ -120,7 +121,7 @@ def test_unresolved_cross_reference_graceful_handling() -> None:
 
     resolver = ASGResolver(catalog=catalog, current_file_id="main.adoc")
     # Must not raise KeyError!
-    asg = resolver.resolve(doc2)
+    asg = serialize_to_asg(resolver.resolve(doc2))
 
     # Check warnings were recorded in resolver.warnings
     assert len(resolver.warnings) == 2
@@ -152,7 +153,7 @@ def test_workspace_builder_unresolved_xref_graceful() -> None:
     builder = WorkspaceBuilder("/workspace", loader=loader)
     graphs = builder.build()
     assert "intro.adoc" in graphs
-    intro_asg = graphs["intro.adoc"]
+    intro_asg = serialize_to_asg(graphs["intro.adoc"])
     para = intro_asg["blocks"][0]
     ref_node = para["inlines"][1]  # index 1 after "See "
     assert ref_node["resolved_strategy"] == "unresolved"

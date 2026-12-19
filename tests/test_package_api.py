@@ -16,10 +16,10 @@ pytestmark = pytest.mark.unit
 class TestPackageImports:
     """All symbols in __all__ must be importable from the package root."""
 
-    def test_parse_to_ast_importable(self) -> None:
-        from asciidoctrine import parse_to_ast  # noqa: F401
+    def test_parse_ast_importable(self) -> None:
+        from asciidoctrine import parse_ast  # noqa: F401
 
-        assert callable(parse_to_ast)
+        assert callable(parse_ast)
 
     def test_parse_inlines_importable(self) -> None:
         from asciidoctrine import parse_inlines  # noqa: F401
@@ -41,10 +41,10 @@ class TestPackageImports:
 
         assert callable(serialize_to_asg)
 
-    def test_parse_to_asg_importable(self) -> None:
-        from asciidoctrine import parse_to_asg  # noqa: F401
+    def test_parse_importable(self) -> None:
+        from asciidoctrine import parse  # noqa: F401
 
-        assert callable(parse_to_asg)
+        assert callable(parse)
 
     def test_node_importable(self) -> None:
         from asciidoctrine import Node  # noqa: F401
@@ -160,8 +160,8 @@ class TestPackageMetadata:
         assert callable(resolve_list_continuations)
         assert AsciiDocTransformer is not None
 
-        doc = asciidoctrine.parse_to_ast("= Title\n\nBody.\n", safe_mode=True)
-        assert doc.safe_mode == 1
+        doc = asciidoctrine.parse_ast("= Title\n\nBody.\n")
+        assert doc.name == "document"
 
     def test_version_is_string(self) -> None:
         import asciidoctrine
@@ -192,33 +192,34 @@ class TestPackageMetadata:
 class TestPackageEndToEnd:
     """Light end-to-end smoke tests exercising the public API."""
 
-    def test_parse_to_ast_returns_document(self) -> None:
-        from asciidoctrine import Document, parse_to_ast
+    def test_parse_ast_returns_document(self) -> None:
+        from asciidoctrine import Document, parse_ast
 
-        doc = parse_to_ast("= Hello\n\nWorld.")
+        doc = parse_ast("= Hello\n\nWorld.")
         assert isinstance(doc, Document)
 
     def test_asg_resolver_round_trip(self) -> None:
-        from asciidoctrine import ASGResolver, parse_to_ast
+        from asciidoctrine import ASGResolver, parse_ast, serialize_to_asg
 
-        doc = parse_to_ast("= Title\n\nParagraph text.")
+        doc = parse_ast("= Title\n\nParagraph text.")
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        resolved = resolver.resolve(doc)
+        asg = serialize_to_asg(resolved)
         assert asg["name"] == "document"
 
     def test_serialize_to_asciidoc_round_trip(self) -> None:
-        from asciidoctrine import parse_to_ast, serialize_to_asciidoc
+        from asciidoctrine import parse_ast, serialize_to_asciidoc
 
         src = "= Simple\n\nA paragraph.\n"
-        doc = parse_to_ast(src)
+        doc = parse_ast(src)
         out = serialize_to_asciidoc(doc)
         assert isinstance(out, str)
         assert len(out) > 0
 
     def test_workspace_catalog_basic(self) -> None:
-        from asciidoctrine import WorkspaceCatalog, parse_to_ast
+        from asciidoctrine import WorkspaceCatalog, parse_ast
 
         catalog = WorkspaceCatalog()
-        doc = parse_to_ast("= Doc\n\nContent.")
+        doc = parse_ast("= Doc\n\nContent.")
         catalog.index_document("doc.adoc", doc)
         assert "doc.adoc#" in catalog.by_fqid

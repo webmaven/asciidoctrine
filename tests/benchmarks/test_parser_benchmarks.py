@@ -20,10 +20,10 @@ from bench import (  # noqa: E402
 )
 
 from asciidoctrine.lark_parser import (  # noqa: E402
-    get_document_parser,
-    get_inline_parser,
+    _get_document_parser,
+    _get_inline_parser,
+    parse_ast,
     parse_inlines,
-    parse_to_ast,
 )
 from asciidoctrine.preprocessor import Preprocessor  # noqa: E402
 from asciidoctrine.transformers import AsciiDocTransformer  # noqa: E402
@@ -34,7 +34,7 @@ def _measure_earley_items(source: str) -> tuple[int, int, int]:
     if norm and not norm.endswith("\n"):
         norm += "\n"
     processed = Preprocessor(None, strict=True).process(norm)
-    parser = get_document_parser()
+    parser = _get_document_parser()
     with probe_earley_chart(parser) as stats:
         parser.parse(processed)
     return stats.active_columns, stats.cumulative_items, stats.max_sppf_cached_nodes
@@ -94,8 +94,8 @@ class TestParserBenchmarks:
         if case_name not in corpus:
             pytest.skip(f"Fixture {case_name} not present")
         source = corpus[case_name]
-        get_document_parser()  # warm cache outside timed loop
-        doc = benchmark(parse_to_ast, source)
+        _get_document_parser()  # warm cache outside timed loop
+        doc = benchmark(parse_ast, source)
         assert doc is not None
 
     @pytest.mark.parametrize(
@@ -112,8 +112,8 @@ class TestParserBenchmarks:
     )
     def test_synthetic_scaling_cases(self, benchmark, case_name: str) -> None:
         _, _, source = build_scaling_corpus()[case_name]
-        get_document_parser()
-        doc = benchmark(parse_to_ast, source)
+        _get_document_parser()
+        doc = benchmark(parse_ast, source)
         assert doc is not None
 
     def test_isolated_lark_parse_stage(self, benchmark) -> None:
@@ -123,7 +123,7 @@ class TestParserBenchmarks:
             or build_scaling_corpus()["many_paragraphs_200B"][2]
         )
         processed = Preprocessor(None, strict=True).process(source)
-        parser = get_document_parser()
+        parser = _get_document_parser()
         tree = benchmark(parser.parse, processed)
         assert tree is not None
 
@@ -134,7 +134,7 @@ class TestParserBenchmarks:
             or build_scaling_corpus()["many_paragraphs_200B"][2]
         )
         processed = Preprocessor(None, strict=True).process(source)
-        tree = get_document_parser().parse(processed)
+        tree = _get_document_parser().parse(processed)
         doc = benchmark(lambda: AsciiDocTransformer(strict=True).transform(tree))
         assert doc is not None
 
@@ -144,6 +144,6 @@ class TestParserBenchmarks:
     )
     def test_parse_inlines(self, benchmark, inline_case: str) -> None:
         text = build_inline_corpus()[inline_case]
-        get_inline_parser()
+        _get_inline_parser()
         nodes = benchmark(parse_inlines, text)
         assert isinstance(nodes, list)

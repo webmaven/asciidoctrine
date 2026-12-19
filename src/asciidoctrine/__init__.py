@@ -4,16 +4,15 @@ AsciiDoctrine: High-performance, pure-Python AsciiDoc parser and semantic proces
 AsciiDoctrine provides a structured, type-safe representation of AsciiDoc documents.
 Core features include:
 
-* `parse_to_ast()`: Parse raw AsciiDoc source code into a syntax-level AST.
-* `parse_to_asg()`: Parse raw AsciiDoc source code directly into a resolved ASG dictionary.
-* `parse_inlines()`: Parse raw inline AsciiDoc source code into a syntax-level AST.
+* `parse()` / `parse_file()`: Parse and semantically resolve AsciiDoc into a `Document`.
+* `parse_ast()` / `parse_ast_file()`: Parse raw AsciiDoc into an unresolved syntax-level `Document`.
+* `parse_inlines()`: Parse raw inline AsciiDoc source code into a list of inline `Node`s.
 * `FileProvider`, `FsLoader`, `MemoryLoader`: Abstract and virtual filesystem loaders for hermetic parsing.
-* `ASGResolver`: Resolve AST trees into spec-compliant Abstract Semantic Graphs (ASG).
-* `resolve_to_ast()`: Resolve semantic elements and attributes in-place on an AST Document.
+* `ASGResolver` / `resolve()`: Resolve AST trees into semantic `Document` trees.
 * `WorkspaceCatalog`: Index symbols and target anchors across multi-document workspaces.
 * `WorkspaceBuilder`: Orchestrate multi-pass directory or in-memory parsing and cross-reference resolution.
-* `clear_parser_cache()`: Clear compiled Lark parser instances.
-* `serialize_to_asciidoc()`: Losslessly serialize AST nodes back to AsciiDoc text.
+* `clear_caches()`: Clear compiled parser caches.
+* `serialize_to_asciidoc()` / `serialize_to_asg()`: Serialize `Node` trees to AsciiDoc text or ASG JSON dicts.
 """
 
 from .asg_serializer import serialize_to_asg
@@ -23,12 +22,12 @@ from .errors import AsciiDocSyntaxError
 from .footnotes import FootnoteEntry, FootnoteRegistry
 from .header import DocumentHeaderInfo, parse_header
 from .lark_parser import (
-    clear_parser_cache,
-    get_document_parser,
-    get_inline_parser,
+    clear_caches,
+    parse,
+    parse_ast,
+    parse_ast_file,
+    parse_file,
     parse_inlines,
-    parse_to_asg,
-    parse_to_ast,
 )
 from .loader import FileProvider, FsLoader, MemoryLoader
 from .nodes import (
@@ -45,7 +44,7 @@ from .nodes import (
 from .resolver import (
     ASGResolver,
     MacroHandler,
-    resolve_to_ast,
+    resolve,
 )
 from .serializer import serialize_to_asciidoc
 from .workspace import WorkspaceBuilder, WorkspaceCatalog
@@ -55,12 +54,12 @@ __version__ = "0.3.0a1"
 
 __all__ = [
     "__version__",
-    "parse_to_ast",
-    "parse_to_asg",
+    "parse",
+    "parse_ast",
+    "parse_file",
+    "parse_ast_file",
     "parse_inlines",
-    "get_document_parser",
-    "get_inline_parser",
-    "clear_parser_cache",
+    "clear_caches",
     "AsciiDocSyntaxError",
     "serialize_to_asciidoc",
     "serialize_to_asg",
@@ -81,7 +80,7 @@ __all__ = [
     "NodeTransformer",
     "ASGResolver",
     "MacroHandler",
-    "resolve_to_ast",
+    "resolve",
     "resolve_docinfo",
     "FootnoteRegistry",
     "parse_cols",

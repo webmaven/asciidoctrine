@@ -4,6 +4,11 @@
 == Unreleased
 
 === Changed
+* **Engine-Agnostic Public Parse/Resolve API & `Loader.confined` (Phase 8, Task 8.2):**
+  - Demoted Lark internals (`_get_document_parser`, `_get_inline_parser`), renamed `clear_parser_cache()` -> `clear_caches()`, and removed `grammar_file` from public parse signatures.
+  - Replaced `parse_to_ast()` / `parse_to_asg()` with keyword-only `parse_ast()`, `parse()`, `parse_ast_file()`, `parse_file()`, and `parse_inlines()` with `os.PathLike` `base_dir` support everywhere.
+  - Unified `ASGResolver.resolve(node, *, in_place=False) -> NodeT` and module-level `resolve(node, *, ..., in_place=False) -> NodeT` (retiring `resolve_to_ast()`), and updated `WorkspaceBuilder.build() -> dict[str, Document]`.
+  - Replaced `safe_mode` across `parse_ast()` / `parse()` / `Preprocessor` / `Document` with `FsLoader(..., confined=True)` and `MemoryLoader(..., confined=True)`.
 * **Unified `Node` Architecture & `asg_serializer` Extraction (Phase 8, Task 8.1):**
   - Replaced untyped dict islands on `Node` with frozen/slotted dataclasses: `SourceSpan` (`Node.location`), `ColumnSpec` (`parse_cols()`, `Table.columns`), and `FootnoteEntry` (`FootnoteRegistry`, `Document.footnotes`).
   - Split inline images/icons into `InlineImage(InlineNode)` (`type="inline"`), keeping `Image(BlockNode)` strictly block-level; moved `Author` and `Revision` onto `Node` (`type="metadata"`); removed vestigial `Node.children`.

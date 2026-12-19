@@ -39,9 +39,10 @@ def test_resolver():
 
     resolver = ASGResolver()
     resolved = resolver.resolve(doc)
+    asg = serialize_to_asg(resolved)
 
     expected_text = "Hello World!"
-    actual_text = resolved["blocks"][0]["inlines"][0]["value"]
+    actual_text = asg["blocks"][0]["inlines"][0]["value"]
 
     print(f"Actual text: {actual_text}")
     assert actual_text == expected_text
@@ -79,7 +80,7 @@ def test_resolver_block_attribute_cleaning_and_comment_removal():
     doc.blocks.extend([p_with_attrs, p_with_only_positional, comment_node])
 
     resolver = ASGResolver()
-    asg = resolver.resolve(doc)
+    asg = serialize_to_asg(resolver.resolve(doc))
 
     # 1. Verify comment block is removed
     asg_block_names = [b["name"] for b in asg.get("blocks", [])]
@@ -184,9 +185,10 @@ class TestWorkspaceBuilder:
     def test_build_single_file(self) -> None:
         tmpdir = self._create_workspace({"doc.adoc": "= Hello\n\nParagraph."})
         builder = WorkspaceBuilder(tmpdir)
-        graphs = builder.build()
-        assert "doc.adoc" in graphs
-        assert graphs["doc.adoc"]["name"] == "document"
+        docs = builder.build()
+        assert "doc.adoc" in docs
+        assert isinstance(docs["doc.adoc"], Document)
+        assert docs["doc.adoc"].name == "document"
 
     def test_discover_and_parse_populates_raw_documents(self) -> None:
         tmpdir = self._create_workspace(
@@ -210,7 +212,7 @@ class TestWorkspaceBuilder:
         builder.discover_and_parse_project()
         builder.index_workspace_symbols()
         builder.resolve_workspace_semantics()
-        assert "doc.adoc" in builder.resolved_asg_graphs
+        assert "doc.adoc" in builder.resolved_documents
 
     def test_get_file_id_is_posix(self) -> None:
         tmpdir = self._create_workspace({"sub/doc.adoc": ""})
@@ -320,19 +322,28 @@ class TestResolveDocinfoFiles:
             head, _ = resolve_docinfo(doc)
             assert "Version: 2.0" in head
 
-    def test_safe_mode_blocks_escape(self) -> None:
-        """safe_mode >= 2 should block escape from base_dir."""
+    def test_confined_loader_blocks_escape(self) -> None:
+        """confined=True on FsLoader should block escape from base_dir."""
         from asciidoctrine.docinfo import resolve_docinfo
+        from asciidoctrine.loader import FsLoader
 
         with tempfile.TemporaryDirectory() as tmpdir:
             outside = tempfile.mkdtemp()
-            (Path(outside) / "docinfo.html").write_text("<outside/>", encoding="utf-8")
-            doc = self._make_doc(
+            outside_file = Path(outside) / "docinfo.html"
+            outside_file.write_text("<outside/>", encoding="utf-8")
+            doc_files = self._make_doc(
+                {"docinfofiles": str(outside_file)}, base_dir=tmpdir
+            )
+            doc_files.loader = FsLoader(base_dir=tmpdir, confined=True)
+            head, _ = resolve_docinfo(doc_files)
+            assert head == ""
+
+            doc_dir = self._make_doc(
                 {"docinfo": "shared", "docinfodir": outside}, base_dir=tmpdir
             )
-            doc.safe_mode = 2
-            head, _ = resolve_docinfo(doc)
-            assert head == ""
+            doc_dir.loader = FsLoader(base_dir=tmpdir, confined=True)
+            with pytest.raises(PermissionError):
+                resolve_docinfo(doc_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +354,7 @@ class TestResolveDocinfoFiles:
 class TestFootnoteResolution:
     def _resolve_doc(self, doc: Document) -> dict[str, Any]:
         resolver = ASGResolver()
-        return resolver.resolve(doc)
+        return serialize_to_asg(resolver.resolve(doc))
 
     def test_auto_numbered_footnote(self) -> None:
         doc = Document()
@@ -352,7 +363,7 @@ class TestFootnoteResolution:
         doc.blocks.append(Paragraph(inlines=[footnote_ref]))
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         assert len(resolver.footnotes) == 1
         fn = resolver.footnotes[0]
@@ -445,10 +456,11 @@ class TestXrefResolution:
         doc2.blocks.append(Paragraph(inlines=[xref]))
 
         resolver = ASGResolver(catalog=catalog, current_file_id="other.adoc")
-        resolver.resolve(doc2)
+        resolved_doc = resolver.resolve(doc2)
+        resolved_xref = resolved_doc.blocks[0].inlines[0]
 
         # Resolve succeeded if no exception
-        assert xref.resolved_strategy in ("same_file", "cross_file", None)
+        assert resolved_xref.resolved_strategy in ("same_file", "cross_file", None)
 
     def test_xref_tier2_local_anchor(self) -> None:
         catalog = WorkspaceCatalog()
@@ -466,7 +478,7 @@ class TestXrefResolution:
         catalog.index_document("curr.adoc", doc)
 
         resolver = ASGResolver(catalog=catalog, current_file_id="curr.adoc")
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
         assert asg["name"] == "document"
 
     def test_xref_tier3_global_lookup(self) -> None:
@@ -483,7 +495,7 @@ class TestXrefResolution:
         catalog.index_document("b.adoc", doc_b)
 
         resolver = ASGResolver(catalog=catalog, current_file_id="b.adoc")
-        asg = resolver.resolve(doc_b)
+        asg = serialize_to_asg(resolver.resolve(doc_b))
         assert asg["name"] == "document"
 
     def test_xref_missing_raises_key_error(self) -> None:
@@ -497,7 +509,7 @@ class TestXrefResolution:
         doc2.blocks.append(Paragraph(inlines=[xref]))
 
         resolver = ASGResolver(catalog=catalog, current_file_id="only.adoc")
-        asg = resolver.resolve(doc2)
+        asg = serialize_to_asg(resolver.resolve(doc2))
         assert len(resolver.warnings) == 1
         assert resolver.warnings[0]["type"] == "unresolved_xref"
         assert resolver.warnings[0]["target"] == "nonexistent#anchor"
@@ -515,7 +527,7 @@ class TestXrefResolution:
         catalog.index_document("src.adoc", doc_src)
 
         resolver = ASGResolver(catalog=catalog, current_file_id="src.adoc")
-        asg = resolver.resolve(doc_src)
+        asg = serialize_to_asg(resolver.resolve(doc_src))
         assert asg["name"] == "document"
 
 
@@ -533,7 +545,7 @@ class TestResolverVisitorMethods:
         doc.blocks.append(Comment(value="this is a comment"))
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         names = [b["name"] for b in asg["blocks"]]
         assert "comment" not in names
@@ -546,7 +558,7 @@ class TestResolverVisitorMethods:
         doc.blocks.append(p)
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         assert asg["blocks"][0]["inlines"][0]["value"] == "Language: Python"
 
@@ -577,7 +589,7 @@ class TestAttributeEntryGrouping:
         doc.blocks.append(Paragraph(inlines=[Text("text")]))
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         names = [b["name"] for b in asg["blocks"]]
         assert "attributes" in names
@@ -591,7 +603,7 @@ class TestAttributeEntryGrouping:
         doc.blocks.append(AttributeEntry("b", "2"))
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         blocks = asg["blocks"]
         names = [b["name"] for b in blocks]
@@ -632,7 +644,7 @@ class TestResolverCurrentFileId:
 
 # ---------------------------------------------------------------------------
 # Integration tests relocated from test_integration.py / test_workspace_builder.py
-# These require parse_to_ast so they stay marked unit=False; they live here
+# These require parse_ast so they stay marked unit=False; they live here
 # because their subject matter is the resolver/workspace layer.
 # ---------------------------------------------------------------------------
 
@@ -643,15 +655,15 @@ class TestResolverIntegration(unittest.TestCase):
 
     def test_attribute_entry_consumed_into_asg(self):
         """parse + resolve: attribute_entry nodes are consumed; ASG gains an 'attributes' block."""
-        from asciidoctrine.lark_parser import parse_to_ast
+        from asciidoctrine.lark_parser import parse_ast
 
         source = ":my-attr: my-value\n\nThis is a paragraph.\n"
-        ast = parse_to_ast(source)
+        ast = parse_ast(source)
 
         ast_block_names = [b["name"] for b in serialize_to_asg(ast).get("blocks", [])]
         self.assertIn("attribute_entry", ast_block_names)
 
-        asg = ASGResolver().resolve(ast)
+        asg = serialize_to_asg(ASGResolver().resolve(ast))
         asg_block_names = [b["name"] for b in asg.get("blocks", [])]
         self.assertNotIn("attribute_entry", asg_block_names)
         self.assertIn("attributes", asg_block_names)
@@ -681,12 +693,12 @@ class TestWorkspaceBuilderIntegration(unittest.TestCase):
     def test_cross_file_xref_resolution(self):
         """WorkspaceBuilder resolves cross-file xrefs with correct strategy and targets."""
         builder = WorkspaceBuilder(self.tmp_dir)
-        graphs = builder.build()
+        docs = builder.build()
 
-        self.assertIn("doc1.adoc", graphs)
-        self.assertIn("subdir/doc2.adoc", graphs)
+        self.assertIn("doc1.adoc", docs)
+        self.assertIn("subdir/doc2.adoc", docs)
 
-        doc2_asg = graphs["subdir/doc2.adoc"]
+        doc2_asg = serialize_to_asg(docs["subdir/doc2.adoc"])
         ref = doc2_asg["blocks"][0]["inlines"][1]  # <<../doc1.adoc#intro>>
         self.assertEqual(ref["resolved_strategy"], "cross_file")
         self.assertEqual(ref["resolved_file_target"], "doc1.adoc")
@@ -709,7 +721,7 @@ class TestResolverGenericVisitBranches:
         p.attributes = {"1": "python", "positional": "source"}
         doc.blocks.append(p)
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
         # After resolving, the paragraph's attributes should be empty
         para = asg["blocks"][0]
         assert para.get("attributes", {}) == {}
@@ -720,7 +732,7 @@ class TestResolverGenericVisitBranches:
         p = Paragraph(inlines=[Text("text")])
         p.attributes = {"id": "my-id", "positional": "source", "1": "python"}
         doc.blocks.append(p)
-        asg = ASGResolver().resolve(doc)
+        asg = serialize_to_asg(ASGResolver().resolve(doc))
         para = asg["blocks"][0]
         # 'id' survives; positional and '1' do not
         assert "id" in para.get("attributes", {})
@@ -803,7 +815,7 @@ class TestResolverFootnotePaths:
         ref.inlines = [Text("click here")]
         p = Paragraph(inlines=[ref])
         doc.blocks.append(p)
-        asg = ASGResolver().resolve(doc)
+        asg = serialize_to_asg(ASGResolver().resolve(doc))
         # Should survive resolution without error
         inline = asg["blocks"][0]["inlines"][0]
         assert inline["name"] == "ref"
@@ -932,7 +944,7 @@ class TestTableResolution:
         doc.blocks.append(table)
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         table_asg = asg["blocks"][0]
         assert table_asg["name"] == "table"
@@ -988,7 +1000,7 @@ class TestTableResolution:
         doc.blocks.append(table)
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         table_asg = asg["blocks"][0]
         assert "columns" in table_asg
@@ -1032,7 +1044,7 @@ class TestTableResolution:
         doc.blocks.append(table)
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         table_asg = asg["blocks"][0]
         assert len(table_asg["columns"]) == 3
@@ -1047,7 +1059,7 @@ class TestTableResolution:
         doc.blocks.append(table)
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         table_asg = asg["blocks"][0]
         assert "columns" in table_asg
@@ -1072,7 +1084,7 @@ class TestTableResolution:
         doc.blocks.append(table)
 
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         table_asg = asg["blocks"][0]
         assert table_asg["columns"] == [
@@ -1094,7 +1106,7 @@ class TestTableResolution:
 
     def test_table_resolution_integration_from_parser(self):
         """End-to-end integration: parse AsciiDoc table syntax and resolve into ASG."""
-        from asciidoctrine.lark_parser import parse_to_ast
+        from asciidoctrine.lark_parser import parse_ast
 
         content = """[cols="2*^.<20%s,>60%"]
 |===
@@ -1102,9 +1114,9 @@ class TestTableResolution:
 | Cell 1 | Cell 2 | Cell 3
 |===
 """
-        doc = parse_to_ast(content)
+        doc = parse_ast(content)
         resolver = ASGResolver()
-        asg = resolver.resolve(doc)
+        asg = serialize_to_asg(resolver.resolve(doc))
 
         table_asg = asg["blocks"][0]
         assert table_asg["name"] == "table"
@@ -1137,16 +1149,16 @@ class TestTableResolution:
 def test_resolver_escaped_xref_macro_does_not_fail_resolution():
     """An escaped inline macro (e.g. \\xref:...) emits literal text and is never
     evaluated as an active cross-reference against the workspace catalog (#124, #113)."""
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine.lark_parser import parse_ast
 
     source = (
         "= Document Title\n\n"
         "Here is an example: \\xref:nonexistent-chapter.adoc#missing[Chapter 2]\n\n"
         "And in monospace: `\\xref:another-missing.adoc[Another]`\n"
     )
-    doc = parse_to_ast(source)
+    doc = parse_ast(source)
     resolver = ASGResolver()
-    asg = resolver.resolve(doc)
+    asg = serialize_to_asg(resolver.resolve(doc))
     assert asg is not None
     p1 = asg["blocks"][0]
     combined_p1 = "".join(
@@ -1157,15 +1169,15 @@ def test_resolver_escaped_xref_macro_does_not_fail_resolution():
 
 
 # ---------------------------------------------------------------------------
-# ASGResolver.resolve_to_ast() & resolve_to_ast() convenience function (#101)
+# ASGResolver.resolve() & resolve() convenience function
 # ---------------------------------------------------------------------------
 
 
 class TestResolveToAst:
-    def test_round_trip_parse_and_resolve_to_ast(self) -> None:
-        """parse_to_ast(src) -> resolve_to_ast(doc) returns Document with resolved attribute values as str."""
-        from asciidoctrine import resolve_to_ast
-        from asciidoctrine.lark_parser import parse_to_ast
+    def test_round_trip_parse_and_resolve(self) -> None:
+        """parse_ast(src) -> resolve(doc, in_place=True) mutates Document; in_place=False returns copy."""
+        from asciidoctrine import resolve
+        from asciidoctrine.lark_parser import parse_ast
         from asciidoctrine.nodes import Document, Paragraph, Section
 
         source = (
@@ -1175,8 +1187,12 @@ class TestResolveToAst:
             "[.lead]\n"
             "Hello {my-attr}!\n"
         )
-        doc = parse_to_ast(source)
-        resolved_doc = resolve_to_ast(doc)
+        doc = parse_ast(source)
+        pure_doc = resolve(doc)
+        assert isinstance(pure_doc, Document)
+        assert pure_doc is not doc
+
+        resolved_doc = resolve(doc, in_place=True)
 
         assert isinstance(resolved_doc, Document)
         assert resolved_doc is doc
@@ -1192,10 +1208,10 @@ class TestResolveToAst:
         text_content = "".join(t.value for t in p.inlines if hasattr(t, "value"))
         assert text_content == "Hello world!"
 
-    def test_resolve_to_ast_removes_comments_and_attribute_entries(self) -> None:
-        """resolve_to_ast removes comment and attribute_entry blocks while leaving paragraphs/sections as AST nodes."""
-        from asciidoctrine import resolve_to_ast
-        from asciidoctrine.lark_parser import parse_to_ast
+    def test_resolve_removes_comments_and_attribute_entries(self) -> None:
+        """resolve removes comment and attribute_entry blocks while leaving paragraphs/sections as AST nodes."""
+        from asciidoctrine import resolve
+        from asciidoctrine.lark_parser import parse_ast
         from asciidoctrine.nodes import Paragraph, Section
 
         source = (
@@ -1206,7 +1222,7 @@ class TestResolveToAst:
             ":attr2: value2\n\n"
             "Paragraph text.\n"
         )
-        doc = parse_to_ast(source)
+        doc = parse_ast(source)
 
         # Before resolve: attribute_entry and comment are present
         block_names_before = [b.name for b in doc.blocks]
@@ -1214,7 +1230,7 @@ class TestResolveToAst:
             "attribute_entry" in block_names_before or "comment" in block_names_before
         )
 
-        resolved_doc = resolve_to_ast(doc)
+        resolved_doc = resolve(doc)
 
         # Collect all block names across the document recursively
         all_blocks = list(resolved_doc.blocks)
@@ -1232,16 +1248,16 @@ class TestResolveToAst:
         assert any(isinstance(b, Section) for b in all_blocks)
         assert any(isinstance(b, Paragraph) for b in all_blocks)
 
-    def test_asg_resolver_resolve_to_ast_no_arg_constructor(self) -> None:
-        """ASGResolver().resolve_to_ast(doc) can be called with default constructor."""
-        from asciidoctrine.lark_parser import parse_to_ast
+    def test_asg_resolver_resolve_in_place_no_arg_constructor(self) -> None:
+        """ASGResolver().resolve(doc, in_place=True) can be called with default constructor."""
+        from asciidoctrine.lark_parser import parse_ast
         from asciidoctrine.nodes import Document, Paragraph
 
         source = ":key: resolved_value\n\nSome {key} text.\n"
-        doc = parse_to_ast(source)
+        doc = parse_ast(source)
 
         resolver = ASGResolver()
-        result = resolver.resolve_to_ast(doc)
+        result = resolver.resolve(doc, in_place=True)
 
         assert isinstance(result, Document)
         assert result is doc
@@ -1250,31 +1266,31 @@ class TestResolveToAst:
         text_vals = [t.value for t in p.inlines if hasattr(t, "value")]
         assert "Some resolved_value text." in "".join(text_vals)
 
-    def test_resolve_to_ast_resolves_footnotes(self) -> None:
-        """resolve_to_ast correctly indexes footnotes in AST."""
-        from asciidoctrine import resolve_to_ast
-        from asciidoctrine.lark_parser import parse_to_ast
+    def test_resolve_resolves_footnotes(self) -> None:
+        """resolve correctly indexes footnotes in AST."""
+        from asciidoctrine import resolve
+        from asciidoctrine.lark_parser import parse_ast
 
         source = (
             "First note.footnote:[First note text]\n\n"
             "Second note.footnote:[Second note text]\n"
         )
-        doc = parse_to_ast(source)
-        resolved = resolve_to_ast(doc)
+        doc = parse_ast(source)
+        resolved = resolve(doc)
 
         assert len(resolved.footnotes) == 2
         assert resolved.footnotes[0].index == 1
         assert resolved.footnotes[1].index == 2
 
-    def test_resolve_to_ast_indexes_references_and_resolves_xref(self) -> None:
-        """resolve_to_ast indexes references and resolves internal cross-references in-place."""
-        from asciidoctrine import resolve_to_ast
-        from asciidoctrine.lark_parser import parse_to_ast
+    def test_resolve_indexes_references_and_resolves_xref(self) -> None:
+        """resolve indexes references and resolves internal cross-references."""
+        from asciidoctrine import resolve
+        from asciidoctrine.lark_parser import parse_ast
         from asciidoctrine.nodes import Paragraph, Ref, Section
 
         source = "[#intro]\n== Introduction\n\nSee <<intro>> for details.\n"
-        doc = parse_to_ast(source)
-        resolved = resolve_to_ast(doc)
+        doc = parse_ast(source)
+        resolved = resolve(doc)
 
         sec = next(b for b in resolved.blocks if isinstance(b, Section))
         p = next(b for b in sec.blocks if isinstance(b, Paragraph))
@@ -1284,38 +1300,40 @@ class TestResolveToAst:
         assert ref.target_node_instance is sec
         assert ref.resolved_anchor_target == "intro"
 
-    def test_resolve_to_ast_macro_target_substitution(self) -> None:
-        """resolve_to_ast substitutes attribute references in block macro targets."""
-        from asciidoctrine import resolve_to_ast
-        from asciidoctrine.lark_parser import parse_to_ast
+    def test_resolve_macro_target_substitution(self) -> None:
+        """resolve substitutes attribute references in block macro targets."""
+        from asciidoctrine import resolve
+        from asciidoctrine.lark_parser import parse_ast
         from asciidoctrine.nodes import Image
 
         source = ":imagesdir: assets/images\n\nimage::{imagesdir}/photo.png[Alt text]\n"
-        doc = parse_to_ast(source)
-        resolved = resolve_to_ast(doc)
+        doc = parse_ast(source)
+        resolved = resolve(doc)
 
         img = next(b for b in resolved.blocks if isinstance(b, Image))
         assert img.target == "assets/images/photo.png"
 
-    def test_resolve_to_ast_identity_across_modules(self) -> None:
-        """asciidoctrine.resolve_to_ast is imported directly from asciidoctrine.resolver."""
+    def test_resolve_identity_across_modules(self) -> None:
+        """asciidoctrine.resolve is imported directly from asciidoctrine.resolver."""
         import asciidoctrine
         import asciidoctrine.resolver
 
-        assert asciidoctrine.resolve_to_ast is asciidoctrine.resolver.resolve_to_ast
+        assert asciidoctrine.resolve is asciidoctrine.resolver.resolve
+        assert not hasattr(asciidoctrine, "resolve_to_ast")
+        assert not hasattr(asciidoctrine.resolver, "resolve_to_ast")
 
     def test_resolver_preserves_indexterms_asg(self) -> None:
-        """ASGResolver.resolve() preserves IndexTerm inline nodes in ASG dictionary output."""
-        from asciidoctrine.lark_parser import parse_to_ast
+        """serialize_to_asg(ASGResolver().resolve()) preserves IndexTerm inline nodes in ASG dictionary output."""
+        from asciidoctrine.lark_parser import parse_ast
         from asciidoctrine.resolver import ASGResolver
 
         source = (
             "Paragraph with indexterm:[term1, term2, term3] macro, "
             "((visible term)) flow double, and (((tri1, tri2))) flow triple.\n"
         )
-        doc = parse_to_ast(source)
+        doc = parse_ast(source)
         resolver = ASGResolver()
-        resolved = resolver.resolve(doc)
+        resolved = serialize_to_asg(resolver.resolve(doc))
 
         inlines = resolved["blocks"][0]["inlines"]
         idx_nodes = [i for i in inlines if i.get("name") == "indexterm"]
@@ -1340,14 +1358,14 @@ class TestResolveToAst:
         assert idx_nodes[2]["visible"] is False
 
     def test_resolver_preserves_indexterms_ast(self) -> None:
-        """resolve_to_ast() preserves typed IndexTerm AST nodes in-place."""
-        from asciidoctrine.lark_parser import parse_to_ast
+        """resolve() preserves typed IndexTerm AST nodes."""
+        from asciidoctrine.lark_parser import parse_ast
         from asciidoctrine.nodes import IndexTerm, Paragraph
-        from asciidoctrine.resolver import resolve_to_ast
+        from asciidoctrine.resolver import resolve
 
         source = "Text with indexterm:[alpha, beta] and ((gamma)).\n"
-        doc = parse_to_ast(source)
-        resolved = resolve_to_ast(doc)
+        doc = parse_ast(source)
+        resolved = resolve(doc)
 
         p = next(b for b in resolved.blocks if isinstance(b, Paragraph))
         idx_nodes = [i for i in p.inlines if isinstance(i, IndexTerm)]
@@ -1359,28 +1377,28 @@ class TestResolveToAst:
         assert idx_nodes[1].visible is True
 
     def test_resolver_indexterm_attribute_substitution(self) -> None:
-        """ASGResolver and resolve_to_ast perform attribute substitution on IndexTerm terms."""
-        from asciidoctrine.lark_parser import parse_to_ast
+        """ASGResolver and resolve perform attribute substitution on IndexTerm terms."""
+        from asciidoctrine.lark_parser import parse_ast
         from asciidoctrine.nodes import IndexTerm, Paragraph
-        from asciidoctrine.resolver import ASGResolver, resolve_to_ast
+        from asciidoctrine.resolver import ASGResolver, resolve
 
         source = (
             ":my_term: SuperFeature\n"
             ":sub_term: DeepDive\n\n"
             "Document with indexterm:[{my_term}, {sub_term}].\n"
         )
-        doc = parse_to_ast(source)
+        doc = parse_ast(source)
 
         # AST resolution pass
-        resolved_doc = resolve_to_ast(doc)
+        resolved_doc = resolve(doc)
         p = next(b for b in resolved_doc.blocks if isinstance(b, Paragraph))
         idx_ast = next(i for i in p.inlines if isinstance(i, IndexTerm))
         assert idx_ast.primary == "SuperFeature"
         assert idx_ast.secondary == "DeepDive"
 
-        # ASG resolution pass
-        doc2 = parse_to_ast(source)
-        asg = ASGResolver().resolve(doc2)
+        # ASG serialization pass
+        doc2 = parse_ast(source)
+        asg = serialize_to_asg(ASGResolver().resolve(doc2))
         p_asg = next(b for b in asg["blocks"] if b.get("name") == "paragraph")
         idx_asg = next(i for i in p_asg["inlines"] if i.get("name") == "indexterm")
         assert idx_asg["primary"] == "SuperFeature"
@@ -1392,7 +1410,7 @@ class TestResolveToAst:
 # ---------------------------------------------------------------------------
 
 
-def test_resolver_docinfo_loader_error_safe_mode_and_private_footer(tmp_path) -> None:
+def test_resolver_docinfo_loader_error_confined_and_private_footer(tmp_path) -> None:
     from asciidoctrine.loader import MemoryLoader
     from asciidoctrine.nodes import Docinfo, Paragraph, Text
     from asciidoctrine.resolver import ASGResolver
@@ -1419,7 +1437,7 @@ def test_resolver_docinfo_loader_error_safe_mode_and_private_footer(tmp_path) ->
     assert head == ""
     assert foot == "<footer>priv</footer>"
 
-    # 3. resolve_ast updates current_file_id from doc.id, attaches docinfo, and keeps non-str attrs
+    # 3. resolve updates current_file_id from doc.id, attaches docinfo, and keeps non-str attrs
     doc_dir = tmp_path / "sub"
     doc_dir.mkdir()
     (doc_dir / "docinfo.html").write_text("<head/>", encoding="utf-8")
@@ -1429,28 +1447,31 @@ def test_resolver_docinfo_loader_error_safe_mode_and_private_footer(tmp_path) ->
     doc_ast.attributes = {"docinfo": "shared"}
     doc_ast.id = "root-override"
     r = ASGResolver()
-    resolved_doc = r.resolve_to_ast(doc_ast)
+    resolved_doc = r.resolve(doc_ast, in_place=True)
     assert r.current_file_id == "root-override"
     assert isinstance(resolved_doc.docinfo, Docinfo)
     assert resolved_doc.blocks[0].attributes["non_str"] == 42
 
 
-def test_resolver_resolve_uses_doc_id_and_safe_mode_escape(tmp_path) -> None:
+def test_resolver_resolve_uses_doc_id_and_confined_escape(tmp_path) -> None:
+    from asciidoctrine.loader import FsLoader
     from asciidoctrine.resolver import ASGResolver
 
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "docinfo.html").write_text("<escape/>", encoding="utf-8")
+    outside_file = outside / "docinfo.html"
+    outside_file.write_text("<escape/>", encoding="utf-8")
     inside = tmp_path / "inside"
     inside.mkdir()
 
     doc = Document(base_dir=str(inside))
-    doc.safe_mode = 2
-    doc.attributes = {"docinfo": "shared", "docinfodir": str(outside)}
+    doc.loader = FsLoader(base_dir=inside, confined=True)
+    doc.attributes = {"docinfofiles": str(outside_file)}
     doc.id = "asg-doc-id"
     r = ASGResolver()
-    r.resolve(doc)
+    resolved = r.resolve(doc)
     assert r.current_file_id == "asg-doc-id"
+    assert resolved.docinfo is None
     assert doc.docinfo is None
 
 
@@ -1468,7 +1489,7 @@ def test_task_2_5_extracted_modules_warnings_and_table_alignment(tmp_path) -> No
     import asciidoctrine
     from asciidoctrine import FootnoteRegistry, parse_cols, resolve_docinfo
     from asciidoctrine import resolver as resolver_mod
-    from asciidoctrine.lark_parser import parse_to_ast
+    from asciidoctrine.lark_parser import parse_ast
     from asciidoctrine.workspace import WorkspaceBuilder, WorkspaceCatalog
 
     assert "parse_cols" in asciidoctrine.__all__
@@ -1482,7 +1503,7 @@ def test_task_2_5_extracted_modules_warnings_and_table_alignment(tmp_path) -> No
 
     # 1. ASGResolver(catalog, current_file_id) positional signature & warning coords (D4, D6)
     cat = WorkspaceCatalog()
-    doc = parse_to_ast("See <<missing-sec>>.\n")
+    doc = parse_ast("See <<missing-sec>>.\n")
     res = ASGResolver(cat, "chapter.adoc")
     res.resolve(doc)
     assert len(res.warnings) == 1
@@ -1493,8 +1514,8 @@ def test_task_2_5_extracted_modules_warnings_and_table_alignment(tmp_path) -> No
     assert w["location"] is not None
 
     # 2. Table column alignment propagation onto TableCell.halign / valign (D7)
-    tbl_doc = parse_to_ast('[cols=">.^,<.>"]\n|===\n| A | B\n|===\n')
-    resolved_tbl = ASGResolver().resolve_to_ast(tbl_doc)
+    tbl_doc = parse_ast('[cols=">.^,<.>"]\n|===\n| A | B\n|===\n')
+    resolved_tbl = ASGResolver().resolve(tbl_doc)
     tbl = resolved_tbl.blocks[0]
     assert isinstance(tbl, Table)
     c0, c1 = tbl.rows[0].cells[0], tbl.rows[0].cells[1]
@@ -1505,23 +1526,24 @@ def test_task_2_5_extracted_modules_warnings_and_table_alignment(tmp_path) -> No
     (tmp_path / "docinfo.html").write_text("<meta/>", encoding="utf-8")
     d_doc = Document(base_dir=str(tmp_path))
     d_doc.attributes = {"docinfo": "shared"}
-    asg = ASGResolver().resolve(d_doc)
+    asg = serialize_to_asg(ASGResolver().resolve(d_doc))
     assert d_doc.docinfo is None
     assert asg["docinfo"]["head_content"] == "<meta/>"
 
 
 def test_resolve_include_locations_false_and_tck_adapter():
-    """Verify ASGResolver.resolve(..., include_locations=False) and bin/tck-adapter.py."""
+    """Verify serialize_to_asg(..., include_locations=False) and bin/tck-adapter.py."""
     import json
     import subprocess
     import sys
     from pathlib import Path
 
-    from asciidoctrine import parse_to_ast
+    from asciidoctrine import parse_ast
     from asciidoctrine.asg_serializer import clean_asg_for_tck
 
-    doc = parse_to_ast("Hello *world*.\n")
-    asg_no_loc = ASGResolver().resolve(doc, include_locations=False)
+    doc = parse_ast("Hello *world*.\n")
+    resolved = ASGResolver().resolve(doc)
+    asg_no_loc = serialize_to_asg(resolved, include_locations=False)
     assert "location" not in asg_no_loc
     assert "location" not in asg_no_loc["blocks"][0]
 
@@ -1550,7 +1572,7 @@ def test_task_4_1_macro_handlers_block_and_inline() -> None:
         ExtensionBlock,
         MacroHandler,
         Node,
-        parse_to_ast,
+        parse_ast,
     )
     from asciidoctrine.nodes import Paragraph, Text
 
@@ -1567,11 +1589,11 @@ def test_task_4_1_macro_handlers_block_and_inline() -> None:
     def handle_badge(node: Node, resolver: ASGResolver) -> list[Node]:
         return [Text(f"[{node.attributes.get('target')}]")]
 
-    doc = parse_to_ast("widget::hero[size=lg]\n\nStatus: badge:v2.0[color=green] ok.\n")
+    doc = parse_ast("widget::hero[size=lg]\n\nStatus: badge:v2.0[color=green] ok.\n")
     resolver = ASGResolver(
         macro_handlers={"widget": handle_widget, "badge": handle_badge}
     )
-    resolved = resolver.resolve_to_ast(doc)
+    resolved = resolver.resolve(doc)
 
     assert isinstance(resolved.blocks[0], ExtensionBlock)
     assert resolved.blocks[0].kind == "widget"

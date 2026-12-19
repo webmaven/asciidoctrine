@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from asciidoctrine import parse_to_ast
+from asciidoctrine import parse_ast
 from tests.conftest import get_all_doctest_examples
 
 pytestmark = pytest.mark.integration
@@ -22,7 +22,7 @@ def test_doctest_example_parses(example_id: str, content: str):
         pytest.skip(f"Not yet implemented: {example_id}")
 
     try:
-        ast = parse_to_ast(content)
+        ast = parse_ast(content)
         assert ast is not None
         assert ast.name == "document"
     except Exception as e:

@@ -13,13 +13,23 @@ def test_top_level_exports_include_parse_inlines():
 
 
 def test_top_level_exports_include_cache_utilities():
-    """Verify parser caching utilities are exported directly from top-level asciidoctrine."""
-    assert hasattr(asciidoctrine, "clear_parser_cache")
-    assert hasattr(asciidoctrine, "get_document_parser")
-    assert hasattr(asciidoctrine, "get_inline_parser")
-    assert "clear_parser_cache" in asciidoctrine.__all__
-    assert "get_document_parser" in asciidoctrine.__all__
-    assert "get_inline_parser" in asciidoctrine.__all__
+    """Verify parser caching and entry-point utilities are exported cleanly from top-level asciidoctrine."""
+    import asciidoctrine.lark_parser as lp
+
+    assert hasattr(asciidoctrine, "clear_caches")
+    assert hasattr(asciidoctrine, "parse")
+    assert hasattr(asciidoctrine, "parse_ast")
+    assert hasattr(asciidoctrine, "parse_file")
+    assert hasattr(asciidoctrine, "parse_ast_file")
+    assert "clear_caches" in asciidoctrine.__all__
+    assert "parse" in asciidoctrine.__all__
+    assert "parse_ast" in asciidoctrine.__all__
+    assert "parse_file" in asciidoctrine.__all__
+    assert "parse_ast_file" in asciidoctrine.__all__
+    assert not hasattr(asciidoctrine, "get_document_parser")
+    assert not hasattr(asciidoctrine, "get_inline_parser")
+    assert hasattr(lp, "_get_document_parser")
+    assert hasattr(lp, "_get_inline_parser")
 
 
 def test_parse_inlines_top_level_execution():
@@ -29,15 +39,19 @@ def test_parse_inlines_top_level_execution():
     assert any(getattr(n, "variant", None) == "strong" for n in nodes)
 
 
-def test_parse_to_asg_matches_manual_resolve():
-    """Verify parse_to_asg matches parse_to_ast + ASGResolver().resolve."""
+def test_parse_matches_manual_resolve():
+    """Verify parse matches parse_ast + ASGResolver().resolve."""
     from asciidoctrine.resolver import ASGResolver
 
     source = "= Title\n:k: val\n\n{k} *bold*.\n"
-    expected = ASGResolver().resolve(
-        asciidoctrine.parse_to_ast(source), include_locations=False
+    expected = asciidoctrine.serialize_to_asg(
+        ASGResolver().resolve(asciidoctrine.parse_ast(source)),
+        include_locations=False,
     )
-    actual = asciidoctrine.parse_to_asg(source, include_locations=False)
+    actual = asciidoctrine.serialize_to_asg(
+        asciidoctrine.parse(source),
+        include_locations=False,
+    )
     assert actual == expected
 
 
