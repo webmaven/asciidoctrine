@@ -14,6 +14,7 @@ from . import workspace
 from .attributes import resolve_attribute_map, substitute_attributes
 from .columns import parse_cols
 from .docinfo import resolve_docinfo
+from .errors import AsciiDocDiagnostic
 from .footnotes import FootnoteEntry, FootnoteRegistry
 from .nodes import (
     AttributeEntry,
@@ -114,7 +115,7 @@ class ASGResolver(NodeTransformer):
         self.attributes: dict[str, Any] = {}
         self.resolved_attributes: dict[str, Any] = {}
         self.footnote_registry = FootnoteRegistry()
-        self.warnings: list[dict[str, Any]] = []
+        self.warnings: list[AsciiDocDiagnostic] = []
 
     def visit(self, node: Node, **kwargs: Any) -> Any:
         """Dispatch to registered `macro_handlers` for macro nodes before standard visiting."""
@@ -181,6 +182,7 @@ class ASGResolver(NodeTransformer):
 
             target.footnotes = self.footnote_registry.footnotes
             target.attributes = cast(dict[str, Any], self.resolved_attributes)
+            target.diagnostics.extend(self.warnings)
         else:
             self.footnote_registry.reset()
             self.warnings = []
@@ -420,14 +422,13 @@ class ASGResolver(NodeTransformer):
             )
         else:
             self.warnings.append(
-                {
-                    "type": "unresolved_xref",
-                    "target": target_str,
-                    "message": f"Unresolved cross-reference: {target_str}",
-                    "location": node.location,
-                    "line": node.location.start_line if node.location else None,
-                    "column": node.location.start_col if node.location else None,
-                }
+                AsciiDocDiagnostic(
+                    severity="warning",
+                    code="unresolved_xref",
+                    message=f"Unresolved cross-reference: {target_str}",
+                    target=target_str,
+                    span=node.location,
+                )
             )
             node.resolved_strategy = "unresolved"
             if resolved_file:

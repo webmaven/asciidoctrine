@@ -213,12 +213,14 @@ class TestPermissiveSyntaxWarningAuditor:
             ["* item:: description"],
             line_map={1: ("inc.adoc", 19)},
         )
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            auditor.visit(dl)
-        assert len(caught) == 1
-        assert issubclass(caught[0].category, SyntaxWarning)
-        assert "at line 19; parsed permissively" in str(caught[0].message)
+        auditor.visit(dl)
+        assert len(auditor.diagnostics) == 1
+        diag = auditor.diagnostics[0]
+        assert diag.severity == "warning"
+        assert diag.code == "malformed_dlist_term"
+        assert diag.line == 19
+        assert diag.file == "inc.adoc"
+        assert "at line 19; parsed permissively" in diag.message
 
     def test_valid_dlist_and_missing_or_oob_location_emit_no_warning(self) -> None:
         auditor = PermissiveSyntaxWarningAuditor(["item:: description"])

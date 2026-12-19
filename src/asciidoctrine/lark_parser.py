@@ -316,9 +316,11 @@ def _parse_ast_impl(
                 aud_err.filepath = filepath
             raise
     else:
-        auditor.PermissiveSyntaxWarningAuditor(
+        perm_auditor = auditor.PermissiveSyntaxWarningAuditor(
             source_lines, line_map=preprocessor.line_map
-        ).visit(ast_root)
+        )
+        perm_auditor.visit(ast_root)
+        ast_root.diagnostics.extend(perm_auditor.diagnostics)
 
     return ast_root
 

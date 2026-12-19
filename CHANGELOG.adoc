@@ -4,6 +4,10 @@
 == Unreleased
 
 === Changed
+* **`AsciiDocError` Hierarchy, `AsciiDocDiagnostic` & `Document.diagnostics` (Phase 8, Task 8.3):**
+  - Added root `AsciiDocError` exception parenting `AsciiDocSyntaxError(AsciiDocError, ValueError)`, `AsciiDocConfinementError(AsciiDocError, PermissionError)`, `PreprocessorError(AsciiDocError)`, and `CircularIncludeError(PreprocessorError)`.
+  - Added frozen/slotted `AsciiDocDiagnostic` (with single-source `span: SourceSpan | None` and `.file`/`.line`/`.column` properties) and `Document.diagnostics: list[AsciiDocDiagnostic]`, populated by both permissive `parse_ast(strict=False)` and `ASGResolver.resolve()`.
+  - Migrated `ASGResolver.warnings` and `WorkspaceBuilder.warnings` to `list[AsciiDocDiagnostic]`.
 * **Engine-Agnostic Public Parse/Resolve API & `Loader.confined` (Phase 8, Task 8.2):**
   - Demoted Lark internals (`_get_document_parser`, `_get_inline_parser`), renamed `clear_parser_cache()` -> `clear_caches()`, and removed `grammar_file` from public parse signatures.
   - Replaced `parse_to_ast()` / `parse_to_asg()` with keyword-only `parse_ast()`, `parse()`, `parse_ast_file()`, `parse_file()`, and `parse_inlines()` with `os.PathLike` `base_dir` support everywhere.

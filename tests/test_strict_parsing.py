@@ -152,11 +152,12 @@ def test_bullet_prefixed_description_list_term_has_actionable_diagnostics(source
     assert "Remove the leading bullet" in str(exc_info.value)
     assert "list continuation (+)" in str(exc_info.value)
 
-    with pytest.warns(SyntaxWarning) as caught:
-        doc = parse_ast(source, strict=False)
+    doc = parse_ast(source, strict=False)
     assert doc.blocks[0].name == "descriptionList"
-    assert "Remove the leading bullet" in str(caught[0].message)
-    assert "list continuation (+)" in str(caught[0].message)
+    assert len(doc.diagnostics) == 1
+    assert doc.diagnostics[0].code == "malformed_dlist_term"
+    assert "Remove the leading bullet" in doc.diagnostics[0].message
+    assert "list continuation (+)" in doc.diagnostics[0].message
 
 
 def test_strict_default_behavior():

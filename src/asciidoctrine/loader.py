@@ -14,6 +14,8 @@ import posixpath
 from abc import ABC, abstractmethod
 from pathlib import Path
 
+from .errors import AsciiDocConfinementError
+
 
 class FileProvider(ABC):
     """
@@ -126,11 +128,11 @@ class FsLoader(FileProvider):
         try:
             common = os.path.commonpath([target_abs_path, self.base_dir])
             if common != self.base_dir:
-                raise PermissionError(
+                raise AsciiDocConfinementError(
                     f"Security error: path '{target_abs_path}' attempts to access files outside base directory '{self.base_dir}'."
                 )
         except ValueError as exc:
-            raise PermissionError(
+            raise AsciiDocConfinementError(
                 f"Security error: path '{target_abs_path}' is on a different drive or outside base directory '{self.base_dir}'."
             ) from exc
 
@@ -255,7 +257,7 @@ class MemoryLoader(FileProvider):
                 self.base_dir if self.base_dir.endswith("/") else self.base_dir + "/"
             )
             if not (resolved == self.base_dir or resolved.startswith(prefix)):
-                raise PermissionError(
+                raise AsciiDocConfinementError(
                     f"Security error: virtual path '{path}' attempts to access files outside base directory '{self.base_dir}'."
                 )
         return resolved

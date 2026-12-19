@@ -126,14 +126,14 @@ def test_unresolved_cross_reference_graceful_handling() -> None:
     # Check warnings were recorded in resolver.warnings
     assert len(resolver.warnings) == 2
     w1 = resolver.warnings[0]
-    assert w1["type"] == "unresolved_xref"
-    assert w1["target"] == "missing.adoc#missing_anchor"
-    assert "Unresolved cross-reference" in w1["message"]
+    assert w1.code == "unresolved_xref"
+    assert w1.target == "missing.adoc#missing_anchor"
+    assert "Unresolved cross-reference" in w1.message
 
     w2 = resolver.warnings[1]
-    assert w2["type"] == "unresolved_xref"
-    assert w2["target"] == "another_missing#local"
-    assert "Unresolved cross-reference" in w2["message"]
+    assert w2.code == "unresolved_xref"
+    assert w2.target == "another_missing#local"
+    assert "Unresolved cross-reference" in w2.message
 
     # Check that in the resolved ASG, both ref nodes are marked as unresolved
     para = asg["blocks"][0]
@@ -160,5 +160,41 @@ def test_workspace_builder_unresolved_xref_graceful() -> None:
 
     # Verify builder accumulated the warning
     assert len(builder.warnings) == 1
-    assert builder.warnings[0]["type"] == "unresolved_xref"
-    assert builder.warnings[0]["target"] == "nonexistent.adoc#intro"
+    assert builder.warnings[0].code == "unresolved_xref"
+    assert builder.warnings[0].target == "nonexistent.adoc#intro"
+    assert len(graphs["intro.adoc"].diagnostics) == 1
+    assert graphs["intro.adoc"].diagnostics[0].code == "unresolved_xref"
+
+
+def test_exception_hierarchy_and_document_diagnostics() -> None:
+    """Verify AsciiDocError hierarchy and Document.diagnostics populated by parse()."""
+    from asciidoctrine import (
+        AsciiDocConfinementError,
+        AsciiDocDiagnostic,
+        AsciiDocError,
+        AsciiDocSyntaxError,
+        CircularIncludeError,
+        FsLoader,
+        PreprocessorError,
+        parse,
+    )
+
+    assert issubclass(AsciiDocSyntaxError, AsciiDocError)
+    assert issubclass(AsciiDocSyntaxError, ValueError)
+    assert issubclass(AsciiDocConfinementError, AsciiDocError)
+    assert issubclass(AsciiDocConfinementError, PermissionError)
+    assert issubclass(PreprocessorError, AsciiDocError)
+    assert issubclass(CircularIncludeError, PreprocessorError)
+
+    loader = FsLoader(base_dir=".", confined=True)
+    try:
+        loader.resolve_path("../../outside.adoc")
+        raise AssertionError("Expected AsciiDocConfinementError")
+    except AsciiDocError as exc:
+        assert isinstance(exc, AsciiDocConfinementError)
+
+    doc = parse("* term:: desc\n\nSee <<missing>>.\n", strict=False)
+    codes = [d.code for d in doc.diagnostics]
+    assert "malformed_dlist_term" in codes
+    assert "unresolved_xref" in codes
+    assert all(isinstance(d, AsciiDocDiagnostic) for d in doc.diagnostics)

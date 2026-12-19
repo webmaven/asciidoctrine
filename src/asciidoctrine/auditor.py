@@ -5,11 +5,10 @@ Post-parse AST syntax auditors for strict and permissive AsciiDoc modes.
 from __future__ import annotations
 
 import re
-import warnings
 from typing import Any
 
-from .errors import AsciiDocSyntaxError
-from .nodes import Node, NodeVisitor
+from .errors import AsciiDocDiagnostic, AsciiDocSyntaxError
+from .nodes import Node, NodeVisitor, SourceSpan
 
 
 class ASTSyntaxAuditor(NodeVisitor):
@@ -246,10 +245,11 @@ class PermissiveSyntaxWarningAuditor(NodeVisitor):
         super().__init__()
         self.source_lines = source_lines
         self.line_map = line_map or {}
+        self.diagnostics: list[AsciiDocDiagnostic] = []
 
     def visit_descriptionlist(self, node: Node) -> None:
         """
-        Warn when a bulleted description list term is parsed permissively.
+        Record a diagnostic when a bulleted description list term is parsed permissively.
 
         *Parameters:*
 
@@ -260,13 +260,31 @@ class PermissiveSyntaxWarningAuditor(NodeVisitor):
             if 1 <= line_idx <= len(self.source_lines):
                 line = self.source_lines[line_idx - 1]
                 if re.match(r"^\s*\*\s+.+::(?:\s|$)", line):
-                    _, origin_line = self.line_map.get(line_idx, (None, line_idx))
-                    warnings.warn(
-                        "Malformed description list term (bullet marker before term) "
-                        f"at line {origin_line}; parsed permissively. Remove the "
-                        "leading bullet or nest the description list using a list "
-                        "continuation (+).",
-                        SyntaxWarning,
-                        stacklevel=3,
+                    origin_file, origin_line = self.line_map.get(
+                        line_idx, (None, line_idx)
+                    )
+                    span = SourceSpan(
+                        start_line=origin_line,
+                        start_col=node.location.start_col,
+                        end_line=origin_line,
+                        end_col=node.location.end_col,
+                        file=(
+                            node.location.file
+                            if origin_file in (None, "<root>")
+                            else origin_file
+                        ),
+                    )
+                    self.diagnostics.append(
+                        AsciiDocDiagnostic(
+                            severity="warning",
+                            code="malformed_dlist_term",
+                            message=(
+                                "Malformed description list term (bullet marker before term) "
+                                f"at line {origin_line}; parsed permissively. Remove the "
+                                "leading bullet or nest the description list using a list "
+                                "continuation (+)."
+                            ),
+                            span=span,
+                        )
                     )
         self.generic_visit(node)

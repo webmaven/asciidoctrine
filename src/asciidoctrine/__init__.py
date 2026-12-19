@@ -18,7 +18,12 @@ Core features include:
 from .asg_serializer import serialize_to_asg
 from .columns import ColumnSpec, parse_cols
 from .docinfo import resolve_docinfo
-from .errors import AsciiDocSyntaxError
+from .errors import (
+    AsciiDocConfinementError,
+    AsciiDocDiagnostic,
+    AsciiDocError,
+    AsciiDocSyntaxError,
+)
 from .footnotes import FootnoteEntry, FootnoteRegistry
 from .header import DocumentHeaderInfo, parse_header
 from .lark_parser import (
@@ -41,6 +46,7 @@ from .nodes import (
     NodeVisitor,
     SourceSpan,
 )
+from .preprocessor import CircularIncludeError, PreprocessorError
 from .resolver import (
     ASGResolver,
     MacroHandler,
@@ -60,7 +66,12 @@ __all__ = [
     "parse_ast_file",
     "parse_inlines",
     "clear_caches",
+    "AsciiDocError",
     "AsciiDocSyntaxError",
+    "AsciiDocConfinementError",
+    "AsciiDocDiagnostic",
+    "PreprocessorError",
+    "CircularIncludeError",
     "serialize_to_asciidoc",
     "serialize_to_asg",
     "FileProvider",

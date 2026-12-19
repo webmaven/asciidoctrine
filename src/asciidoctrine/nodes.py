@@ -17,6 +17,7 @@ from typing import (
 
 if TYPE_CHECKING:
     from .columns import ColumnSpec
+    from .errors import AsciiDocDiagnostic
     from .footnotes import FootnoteEntry
     from .loader import FileProvider
 
@@ -521,6 +522,7 @@ class Document(BlockNode):
         self.included_files: list[str] = []
         self.base_dir: str | None = base_dir
         self.footnotes: list[FootnoteEntry] = []
+        self.diagnostics: list[AsciiDocDiagnostic] = []
         self.loader: FileProvider | None = None
 
     @property

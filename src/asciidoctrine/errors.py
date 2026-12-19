@@ -5,11 +5,54 @@ Syntax error definitions and diagnostic formatting helpers for AsciiDoctrine.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
 
 from lark.exceptions import UnexpectedInput
 
+if TYPE_CHECKING:
+    from .nodes import SourceSpan
 
-class AsciiDocSyntaxError(ValueError):
+__all__ = [
+    "AsciiDocDiagnostic",
+    "AsciiDocError",
+    "AsciiDocSyntaxError",
+    "AsciiDocConfinementError",
+]
+
+
+class AsciiDocError(Exception):
+    """Root exception for all AsciiDoctrine errors."""
+
+
+class AsciiDocConfinementError(AsciiDocError, PermissionError):
+    """Raised when a confined loader rejects path traversal outside its base directory."""
+
+
+@dataclass(frozen=True, slots=True)
+class AsciiDocDiagnostic:
+    """Typed, pure-data diagnostic attached to `Document.diagnostics`."""
+
+    severity: Literal["error", "warning", "info"]
+    code: str
+    message: str
+    target: str | None = None
+    span: SourceSpan | None = None
+
+    @property
+    def file(self) -> str | None:
+        return self.span.file if self.span is not None else None
+
+    @property
+    def line(self) -> int | None:
+        return self.span.start_line if self.span is not None else None
+
+    @property
+    def column(self) -> int | None:
+        return self.span.start_col if self.span is not None else None
+
+
+class AsciiDocSyntaxError(AsciiDocError, ValueError):
     """
     Raised when AsciiDoc source parsing encounters a syntax error.
 

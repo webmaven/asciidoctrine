@@ -511,8 +511,8 @@ class TestXrefResolution:
         resolver = ASGResolver(catalog=catalog, current_file_id="only.adoc")
         asg = serialize_to_asg(resolver.resolve(doc2))
         assert len(resolver.warnings) == 1
-        assert resolver.warnings[0]["type"] == "unresolved_xref"
-        assert resolver.warnings[0]["target"] == "nonexistent#anchor"
+        assert resolver.warnings[0].code == "unresolved_xref"
+        assert resolver.warnings[0].target == "nonexistent#anchor"
         assert asg["blocks"][0]["inlines"][0]["resolved_strategy"] == "unresolved"
 
     def test_xref_file_only_target(self) -> None:
@@ -1508,10 +1508,10 @@ def test_task_2_5_extracted_modules_warnings_and_table_alignment(tmp_path) -> No
     res.resolve(doc)
     assert len(res.warnings) == 1
     w = res.warnings[0]
-    assert w["type"] == "unresolved_xref"
-    assert w["line"] == 1
-    assert isinstance(w["column"], int) and w["column"] >= 1
-    assert w["location"] is not None
+    assert w.code == "unresolved_xref"
+    assert w.line == 1
+    assert isinstance(w.column, int) and w.column >= 1
+    assert w.span is not None
 
     # 2. Table column alignment propagation onto TableCell.halign / valign (D7)
     tbl_doc = parse_ast('[cols=">.^,<.>"]\n|===\n| A | B\n|===\n')

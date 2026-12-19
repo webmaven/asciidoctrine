@@ -8,10 +8,11 @@ import warnings
 from dataclasses import dataclass
 from typing import Any
 
+from .errors import AsciiDocError
 from .loader import FileProvider, FsLoader
 
 
-class PreprocessorError(Exception):
+class PreprocessorError(AsciiDocError):
     """Custom exception for preprocessor errors."""
 
     pass

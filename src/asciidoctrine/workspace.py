@@ -9,6 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from .errors import AsciiDocDiagnostic
 from .lark_parser import parse_ast
 from .loader import FileProvider, FsLoader, MemoryLoader
 from .nodes import Document, Node
@@ -117,7 +118,7 @@ class WorkspaceBuilder:
         self.catalog = WorkspaceCatalog()
         self.raw_documents: dict[str, Document] = {}
         self.resolved_documents: dict[str, Document] = {}
-        self.warnings: list[dict[str, Any]] = []
+        self.warnings: list[AsciiDocDiagnostic] = []
 
     def _get_file_id(self, path_str: str | Path) -> str:
         """Generate a stable, platform-agnostic string file ID relative to the workspace root."""
