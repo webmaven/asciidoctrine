@@ -16,7 +16,7 @@ from asciidoctrine.lark_parser import (
 )
 from asciidoctrine.loader import MemoryLoader
 from asciidoctrine.nodes import Document, Paragraph, Ref
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.resolver import SemanticResolver
 from asciidoctrine.workspace import WorkspaceBuilder, WorkspaceCatalog
 
 pytestmark = pytest.mark.unit
@@ -109,7 +109,7 @@ def test_parse_ast_unexpected_token_translation(
 
 
 def test_unresolved_cross_reference_graceful_handling() -> None:
-    """Verify ASGResolver records a warning and sets unresolved strategy instead of raising KeyError."""
+    """Verify SemanticResolver records a warning and sets unresolved strategy instead of raising KeyError."""
     catalog = WorkspaceCatalog()
     doc = Document()
     catalog.index_document("main.adoc", doc)
@@ -119,18 +119,18 @@ def test_unresolved_cross_reference_graceful_handling() -> None:
     doc2 = Document()
     doc2.blocks.append(Paragraph(inlines=[xref1, xref2]))
 
-    resolver = ASGResolver(catalog=catalog, current_file_id="main.adoc")
+    resolver = SemanticResolver(catalog=catalog, current_file_id="main.adoc")
     # Must not raise KeyError!
     asg = serialize_to_asg(resolver.resolve(doc2))
 
-    # Check warnings were recorded in resolver.warnings
-    assert len(resolver.warnings) == 2
-    w1 = resolver.warnings[0]
+    # Check diagnostics were recorded in resolver.diagnostics
+    assert len(resolver.diagnostics) == 2
+    w1 = resolver.diagnostics[0]
     assert w1.code == "unresolved_xref"
     assert w1.target == "missing.adoc#missing_anchor"
     assert "Unresolved cross-reference" in w1.message
 
-    w2 = resolver.warnings[1]
+    w2 = resolver.diagnostics[1]
     assert w2.code == "unresolved_xref"
     assert w2.target == "another_missing#local"
     assert "Unresolved cross-reference" in w2.message
@@ -158,10 +158,10 @@ def test_workspace_builder_unresolved_xref_graceful() -> None:
     ref_node = para["inlines"][1]  # index 1 after "See "
     assert ref_node["resolved_strategy"] == "unresolved"
 
-    # Verify builder accumulated the warning
-    assert len(builder.warnings) == 1
-    assert builder.warnings[0].code == "unresolved_xref"
-    assert builder.warnings[0].target == "nonexistent.adoc#intro"
+    # Verify builder accumulated the diagnostic
+    assert len(builder.diagnostics) == 1
+    assert builder.diagnostics[0].code == "unresolved_xref"
+    assert builder.diagnostics[0].target == "nonexistent.adoc#intro"
     assert len(graphs["intro.adoc"].diagnostics) == 1
     assert graphs["intro.adoc"].diagnostics[0].code == "unresolved_xref"
 

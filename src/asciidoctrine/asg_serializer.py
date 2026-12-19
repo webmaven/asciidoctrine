@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any, cast, overload
 
 from .columns import ColumnSpec
 from .footnotes import FootnoteEntry
@@ -133,7 +133,7 @@ class ASGSerializerVisitor(NodeVisitor):
             data["title"] = self.visit_title(node.title)
 
         if serialize_attributes and node.attributes:
-            data["attributes"] = node.attributes
+            data["attributes"] = dict(node.attributes)
 
         return data
 
@@ -154,7 +154,9 @@ class ASGSerializerVisitor(NodeVisitor):
         if node.title:
             header_data["title"] = [self.visit(child) for child in node.title.inlines]
         if node.authors:
-            header_data["authors"] = [author.to_asg_dict() for author in node.authors]
+            header_data["authors"] = [
+                author._parsed_fields() for author in node.authors
+            ]
         if node.docinfo:
             header_data["docinfo"] = self.visit_docinfo(node.docinfo)
         return header_data
@@ -222,7 +224,7 @@ class ASGSerializerVisitor(NodeVisitor):
     def visit_menu(self, node: Menu, **kwargs: Any) -> dict[str, Any]:
         data = self._serialize_base(node)
         data["menu"] = node.menu
-        data["items"] = node.items
+        data["items"] = list(node.items)
         return data
 
     def visit_list(self, node: List, **kwargs: Any) -> dict[str, Any]:
@@ -250,6 +252,24 @@ class ASGSerializerVisitor(NodeVisitor):
         if node.inlines:
             dct["inlines"] = [self.visit(child) for child in node.inlines]
         return dct
+
+
+@overload
+def serialize_to_asg(  # type: ignore[overload-overlap]
+    node: Title,
+    *,
+    strict_tck: bool = False,
+    include_locations: bool = True,
+) -> list[dict[str, Any]]: ...
+
+
+@overload
+def serialize_to_asg(
+    node: Node,
+    *,
+    strict_tck: bool = False,
+    include_locations: bool = True,
+) -> dict[str, Any]: ...
 
 
 def serialize_to_asg(

@@ -2,7 +2,7 @@ import pytest
 
 from asciidoctrine.asg_serializer import serialize_to_asg
 from asciidoctrine.lark_parser import parse_ast
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.resolver import SemanticResolver
 
 pytestmark = pytest.mark.integration
 
@@ -15,7 +15,7 @@ def test_full_pipeline_with_locations():
 Hello {name}!
 """
     ast = parse_ast(source)
-    resolver = ASGResolver()
+    resolver = SemanticResolver()
     resolved_doc = resolver.resolve(ast)
     resolved = serialize_to_asg(resolved_doc)
 
@@ -44,7 +44,7 @@ def test_resolver_non_destructive():
     ast_blocks_before = [b.name for b in ast.blocks]
     assert "attribute_entry" in ast_blocks_before
 
-    resolver = ASGResolver()
+    resolver = SemanticResolver()
     resolved_doc = resolver.resolve(ast)
     asg = serialize_to_asg(resolved_doc)
     assert asg.get("name") == "document"

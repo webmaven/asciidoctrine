@@ -8,11 +8,10 @@ from asciidoctrine.loader import FsLoader
 pytestmark = pytest.mark.integration
 
 
-def test_parse_ast_attaches_base_dir_and_loader(tmp_path: Path):
+def test_parse_ast_attaches_base_dir_without_loader(tmp_path: Path):
     doc = parse_ast("Hello World\n", base_dir=str(tmp_path))
     assert doc.base_dir == str(tmp_path.resolve())
-    assert isinstance(doc.loader, FsLoader)
-    assert doc.loader.confined is True
+    assert not hasattr(doc, "loader")
 
 
 def test_parse_ast_accepts_pathlike_base_dir(tmp_path: Path):
@@ -24,11 +23,10 @@ def test_parse_ast_accepts_pathlike_base_dir(tmp_path: Path):
     assert doc.blocks[0].inlines[0].value == "Included line."
 
 
-def test_parse_ast_default_base_dir_and_loader():
+def test_parse_ast_default_base_dir_without_loader():
     doc = parse_ast("Hello World\n")
     assert doc.base_dir == str(Path.cwd().resolve())
-    assert isinstance(doc.loader, FsLoader)
-    assert doc.loader.confined is True
+    assert not hasattr(doc, "loader")
 
 
 def test_parse_ast_file_and_parse_file(tmp_path: Path):
@@ -541,3 +539,57 @@ def test_lark_parser_remaining_branches(monkeypatch):
     monkeypatch.setattr(AsciiDocTransformer, "transform", raise_visit_err)
     with pytest.raises(AsciiDocSyntaxError, match="boom"):
         lp.parse_inlines("*bold*")
+
+
+def test_parse_file_and_parse_ast_file_with_memory_and_confined_fs_loader(
+    tmp_path: Path,
+):
+    from asciidoctrine import AsciiDocConfinementError, WorkspaceCatalog
+    from asciidoctrine.loader import MemoryLoader
+
+    mem_loader = MemoryLoader(
+        {
+            "sub/doc.adoc": "= Sub Doc\n:who: Memory\n\ninclude::part.adoc[]\n\nSee <<doc.adoc#sec>>.\n",
+            "sub/part.adoc": "[#sec]\n== Part\n\nHello {who}.\n",
+            "sub/standalone.adoc": "= Standalone\n:who: World\n\n[#solo]\n== Solo\n\nHi {who}.\n",
+        },
+        base_dir="/workspace",
+    )
+    ast_mem = parse_ast_file("sub/doc.adoc", loader=mem_loader)
+    assert ast_mem.base_dir == "/workspace/sub"
+    assert ast_mem.location is not None
+    assert ast_mem.location.file == "/workspace/sub/doc.adoc"
+    assert ast_mem.is_preprocessed is True
+    assert not hasattr(ast_mem, "loader")
+
+    catalog = WorkspaceCatalog()
+    resolved_mem = parse_file(
+        "sub/doc.adoc",
+        loader=mem_loader,
+        catalog=catalog,
+    )
+    assert "doc.adoc#" in catalog.by_fqid
+    assert "doc.adoc#sec" in catalog.by_fqid
+    para = resolved_mem.blocks[0].blocks[0]
+    assert para.plain_text == "Hello Memory."
+
+    resolved_sub = parse_file(
+        "sub/standalone.adoc",
+        base_dir="/workspace",
+        loader=mem_loader,
+        catalog=catalog,
+    )
+    assert "sub/standalone.adoc#" in catalog.by_fqid
+    assert "sub/standalone.adoc#solo" in catalog.by_fqid
+    assert resolved_sub.blocks[0].blocks[0].plain_text == "Hi World."
+
+    inside = tmp_path / "inside"
+    inside.mkdir()
+    outside = tmp_path / "outside.adoc"
+    outside.write_text("= Outside\n\nSecret.\n", encoding="utf-8")
+
+    fs_loader = FsLoader(base_dir=inside, confined=True)
+    with pytest.raises(AsciiDocConfinementError):
+        parse_ast_file("../outside.adoc", loader=fs_loader)
+    with pytest.raises(AsciiDocConfinementError):
+        parse_file(outside, loader=fs_loader)

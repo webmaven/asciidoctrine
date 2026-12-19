@@ -6,9 +6,10 @@ import pytest
 
 import asciidoctrine
 from asciidoctrine import (
-    ASGResolver,
     Document,
     Node,
+    SemanticResolver,
+    TableSections,
     WorkspaceCatalog,
     parse,
     parse_ast,
@@ -37,9 +38,13 @@ def test_task_8_1_exports_in_all() -> None:
         "Document",
         "ExtensionBlock",
         "InlineImage",
+        "Icon",
         "SourceSpan",
         "ColumnSpec",
         "FootnoteEntry",
+        "TableSections",
+        "SemanticResolver",
+        "PreprocessorWarning",
         "serialize_to_asg",
         "parse",
         "parse_ast",
@@ -48,6 +53,7 @@ def test_task_8_1_exports_in_all() -> None:
         assert name in asciidoctrine.__all__
 
     removed = (
+        "ASGResolver",
         "Section",
         "Paragraph",
         "Text",
@@ -55,6 +61,9 @@ def test_task_8_1_exports_in_all() -> None:
         "extract_plain_text",
         "get_document_title",
         "partition_table_rows",
+        "resolve_docinfo",
+        "FootnoteRegistry",
+        "parse_cols",
     )
     for name in removed:
         assert name not in asciidoctrine.__all__
@@ -76,13 +85,18 @@ def test_document_title_property() -> None:
 
 
 def test_table_partition_rows() -> None:
-    """Table.partition_rows() splits header and body rows without mutating the Table."""
+    """Table.partition_rows() splits header, body, and footer rows without mutating the Table."""
     ast = parse_ast('[options="header"]\n|===\n| H1 | H2\n| C1 | C2\n|===\n')
     table = ast.blocks[0]
     assert isinstance(table, Table)
 
-    head, body = table.partition_rows()
-    assert len(head) == 1 and len(body) == 1
+    sections = table.partition_rows()
+    assert isinstance(sections, TableSections)
+    head, body, footer = sections
+    assert len(head) == 1 and len(body) == 1 and footer == []
+    assert (
+        sections.header == head and sections.body == body and sections.footer == footer
+    )
     assert head[0].cells[0].plain_text == "H1"
     assert body[0].cells[0].plain_text == "C1"
     assert len(table.rows) == 2
@@ -90,11 +104,11 @@ def test_table_partition_rows() -> None:
     plain_ast = parse_ast("|===\n| A | B\n|===\n")
     plain_table = plain_ast.blocks[0]
     assert isinstance(plain_table, Table)
-    h_plain, b_plain = plain_table.partition_rows()
-    assert h_plain == [] and len(b_plain) == 1
+    h_plain, b_plain, f_plain = plain_table.partition_rows()
+    assert h_plain == [] and len(b_plain) == 1 and f_plain == []
 
     empty_header_table = Table(attributes={"options": ["header"]})
-    assert empty_header_table.partition_rows() == ([], [])
+    assert empty_header_table.partition_rows() == TableSections([], [], [])
 
 
 def test_node_id_and_role_properties() -> None:
@@ -239,7 +253,7 @@ def test_parse_exported_and_resolves() -> None:
     assert asg_with_loc["attributes"]["greeting"] == "Hello"
     assert "location" in asg_with_loc
 
-    ast_resolved = ASGResolver().resolve(parse_ast(source))
+    ast_resolved = SemanticResolver().resolve(parse_ast(source))
     assert ast_resolved.blocks[0].plain_text == "Hello world."
 
     asg_no_loc = serialize_to_asg(doc_resolved, include_locations=False)
@@ -259,7 +273,7 @@ def test_parse_exported_and_resolves() -> None:
     assert ref_node["name"] == "ref"
     assert ref_node["resolved_strategy"] == "cross_file"
 
-    def badge_handler(node: Node, resolver: ASGResolver) -> Text:
+    def badge_handler(node: Node, resolver: SemanticResolver) -> Text:
         return Text("[BADGE]")
 
     doc_macro = parse(

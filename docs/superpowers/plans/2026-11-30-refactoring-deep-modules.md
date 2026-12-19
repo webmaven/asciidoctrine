@@ -451,7 +451,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
   - Migrate all 45 Chameleon templates under `src/asciidoctype/core_templates/{html5,xhtml}/` from `dict` `.get(...)` expressions to typed `Node` attributes/properties (`node.inlines`, `node.blocks`, `node.items`, `node.variant`, `node.id`, `node.role`, `node.attributes.get(...)`, `node.title.inlines` when `node.title` is truthy, `header.title.inlines`, `table.partition_rows()`, `FootnoteEntry` & `ColumnSpec` fields). Update `pyproject.toml` description and tests (`parse()` -> `Node` -> `render(node)`).
   - Unit tests, `.\bin\verify.ps1`, independent reviewer subagent & commit.
 
-- [ ] **Task 8.5B (`asciidoctype` — Zero-Regret 1.0 Public Surface, `ViewSpec`, `render_source()` & `AsciiDocError` Hierarchy):**
+- [x] **Task 8.5B (`asciidoctype` — Zero-Regret 1.0 Public Surface, `ViewSpec`, `render_source()` & `AsciiDocError` Hierarchy):**
   - **Ecosystem exception root & location-aware diagnostics (`src/asciidoctype/exceptions.py`, `renderer.py`, `__init__.py`):**
     - Introduce `class AsciiDoctypeError(AsciiDocError)` (inheriting from `asciidoctrine.AsciiDocError`) parenting `AsciiDoctypeRenderingError(AsciiDoctypeError)` (`node: Node | None = None`, `span: SourceSpan | None = None`) and `AsciiDoctypeSecurityError(AsciiDoctypeRenderingError)`. Export `AsciiDoctypeError` and `__version__` in `asciidoctype.__all__`.
     - Replace verbose failure text in `AsciiDoctypeRenderer.render()` with concise, source-span-aware messages (`"Failed to render <Node> at file:line:col (format='html5'): <err>"`).
@@ -469,7 +469,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
   - **`asciidoctest`**: Migrate `parse_to_ast` -> `parse_ast` (`src/asciidoctest/core.py`), export `__version__` in `src/asciidoctest/__init__.py`, and remove the duplicate pre-1.0 alias `test_docstrings = extract_and_run_docstring_tests` (updating any internal/sibling callers to `extract_and_run_docstring_tests`).
   - Unit tests and `.\bin\verify.ps1` in both repos, independent reviewer subagent & commits.
 
-- [ ] **Task 8.6B (`asciidocstring` — Zero-Regret 1.0 Models, Unified `DocstringDeprecation`, `parse_object()`, `diagnostics` & Plain-Prose Fast-Path):**
+- [x] **Task 8.6B (`asciidocstring` — Zero-Regret 1.0 Models, Unified `DocstringDeprecation`, `parse_object()`, `diagnostics` & Plain-Prose Fast-Path):**
   - **Ecosystem exception root & `__version__` export (`document.py`, `__init__.py`):**
     - Make `AsciiDocStringParseError(AsciiDocError, ValueError)` inherit from `asciidoctrine.AsciiDocError`, and export `"__version__"` in `asciidocstring.__all__`.
   - **Model hygiene & consolidation (`src/asciidocstring/models.py`, `document.py`, `semantics.py`, `griffe_bridge.py`):**
@@ -486,7 +486,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
     - Short-circuit plain trigger-free docstrings in `AsciiDocStringDocument._parse()` directly to `Document(blocks=[Paragraph(inlines=[Text(...)])])` without invoking Lark (~20–50x speedup on plain summary docstrings).
   - Unit tests, A/B benchmark check, `.\bin\verify.ps1`, independent reviewer subagent & commit.
 
-- [ ] **Task 8.6C (`asciidoctest` — Typed `TestSuiteResult` & `TestFailureDetail` Dataclasses, Orthogonal Top-Level Runners, `ExecutionMode` & `AsciiDocError` Root):**
+- [x] **Task 8.6C (`asciidoctest` — Typed `TestSuiteResult` & `TestFailureDetail` Dataclasses, Orthogonal Top-Level Runners, `ExecutionMode` & `AsciiDocError` Root):**
   - **Ecosystem exception root (`src/asciidoctest/runner.py`):**
     - Make `AsciiDocTestFailure(AsciiDocError, AssertionError)` inherit from both `asciidoctrine.AsciiDocError` and `AssertionError`.
   - **Eliminate `TypedDict` islands & dunder-attribute smuggling (`src/asciidoctest/core.py`, `docstring_extractor.py`, `runner.py`):**

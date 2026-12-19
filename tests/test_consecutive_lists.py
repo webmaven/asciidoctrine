@@ -9,7 +9,7 @@ import pytest
 from asciidoctrine import serialize_to_asg
 from asciidoctrine.lark_parser import parse_ast
 from asciidoctrine.nodes import DescriptionList, List, Sidebar
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.resolver import SemanticResolver
 from asciidoctrine.serializer import serialize_to_asciidoc
 
 pytestmark = pytest.mark.integration
@@ -36,7 +36,7 @@ class TestConsecutiveLists(unittest.TestCase):
         self.assertEqual(len(doc.blocks[1].items), 1)
 
         # ASG resolution check
-        resolver = ASGResolver()
+        resolver = SemanticResolver()
         asg = serialize_to_asg(resolver.resolve(doc))
         self.assertEqual(len(asg.get("blocks", [])), 2)
         self.assertEqual(

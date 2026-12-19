@@ -40,12 +40,12 @@ def test_parse_inlines_top_level_execution():
 
 
 def test_parse_matches_manual_resolve():
-    """Verify parse matches parse_ast + ASGResolver().resolve."""
-    from asciidoctrine.resolver import ASGResolver
+    """Verify parse matches parse_ast + SemanticResolver().resolve."""
+    from asciidoctrine.resolver import SemanticResolver
 
     source = "= Title\n:k: val\n\n{k} *bold*.\n"
     expected = asciidoctrine.serialize_to_asg(
-        ASGResolver().resolve(asciidoctrine.parse_ast(source)),
+        SemanticResolver().resolve(asciidoctrine.parse_ast(source)),
         include_locations=False,
     )
     actual = asciidoctrine.serialize_to_asg(
@@ -55,17 +55,18 @@ def test_parse_matches_manual_resolve():
     assert actual == expected
 
 
-def test_document_loader_accepts_fileprovider():
-    """Verify Document.loader can accept a FileProvider."""
+def test_document_is_pure_data_and_resolver_accepts_loader():
+    """Verify Document has no loader attribute and SemanticResolver accepts a FileProvider."""
     from asciidoctrine.loader import MemoryLoader
     from asciidoctrine.nodes import Document
+    from asciidoctrine.resolver import SemanticResolver
 
     doc = Document()
+    assert not hasattr(doc, "loader")
+
     loader = MemoryLoader({"a": "b"})
-    doc.loader = loader
-    assert doc.loader is loader
-    doc.loader = None
-    assert doc.loader is None
+    resolver = SemanticResolver(loader=loader)
+    assert resolver.loader is loader
 
 
 def test_nodes_all_exports_every_concrete_node_class():

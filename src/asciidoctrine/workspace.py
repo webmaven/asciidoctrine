@@ -4,15 +4,21 @@ Multi-document workspace symbol catalog and build orchestration.
 
 from __future__ import annotations
 
+import os
 import posixpath
-from collections import defaultdict
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 from .errors import AsciiDocDiagnostic
 from .lark_parser import parse_ast
 from .loader import FileProvider, FsLoader, MemoryLoader
 from .nodes import Document, Node
+
+if TYPE_CHECKING:
+    from .resolver import MacroHandler
+
+__all__ = ["WorkspaceCatalog", "WorkspaceBuilder"]
 
 
 class WorkspaceCatalog:
@@ -39,7 +45,7 @@ class WorkspaceCatalog:
 
     def __init__(self) -> None:
         self.by_fqid: dict[str, Node] = {}
-        self.by_local_id: dict[str, list[str]] = defaultdict(list)
+        self.by_local_id: dict[str, list[str]] = {}
 
     def index_document(self, file_id: str, document: Document) -> None:
         """
@@ -69,8 +75,9 @@ class WorkspaceCatalog:
                 )
                 fqid = f"{file_id}#{id_str}"
                 self.by_fqid[fqid] = current_node
-                if file_id not in self.by_local_id[id_str]:
-                    self.by_local_id[id_str].append(file_id)
+                local_files = self.by_local_id.setdefault(id_str, [])
+                if file_id not in local_files:
+                    local_files.append(file_id)
 
             for collection in current_node.get_child_collections().values():
                 stack.extend(reversed(collection))
@@ -101,24 +108,29 @@ class WorkspaceBuilder:
 
     def __init__(
         self,
-        workspace_root: str | Path = "/workspace",
-        lark_parser_instance: Any | None = None,
+        workspace_root: str | os.PathLike[str] = "/workspace",
+        *,
+        parser: Callable[[str], Document] | None = None,
         loader: FileProvider | None = None,
+        strict: bool = True,
+        macro_handlers: Mapping[str, MacroHandler] | None = None,
     ) -> None:
         if loader is not None:
             self.loader: FileProvider = loader
             self.workspace_root_str = loader.resolve_path(workspace_root)
             self.workspace_root = Path(self.workspace_root_str)
         else:
-            self.workspace_root = Path(workspace_root).resolve()
+            self.workspace_root = Path(os.fspath(workspace_root)).resolve()
             self.workspace_root_str = str(self.workspace_root)
             self.loader = FsLoader(base_dir=self.workspace_root, confined=True)
 
-        self.parser = lark_parser_instance
+        self.parser = parser
+        self.strict = strict
+        self.macro_handlers = macro_handlers
         self.catalog = WorkspaceCatalog()
         self.raw_documents: dict[str, Document] = {}
         self.resolved_documents: dict[str, Document] = {}
-        self.warnings: list[AsciiDocDiagnostic] = []
+        self.diagnostics: list[AsciiDocDiagnostic] = []
 
     def _get_file_id(self, path_str: str | Path) -> str:
         """Generate a stable, platform-agnostic string file ID relative to the workspace root."""
@@ -151,14 +163,18 @@ class WorkspaceBuilder:
             else:
                 parent_dir = str(Path(file_path).parent)
 
-            if self.parser and hasattr(self.parser, "parse"):
-                ast_root = self.parser.parse(raw_content)
+            if self.parser is not None:
+                ast_root = (
+                    self.parser.parse(raw_content)
+                    if hasattr(self.parser, "parse")
+                    else self.parser(raw_content)
+                )
             else:
                 ast_root = parse_ast(
                     raw_content,
                     base_dir=parent_dir,
                     loader=self.loader,
-                    strict=False,
+                    strict=self.strict,
                 )
 
             self.raw_documents[file_id] = ast_root
@@ -169,17 +185,25 @@ class WorkspaceBuilder:
             self.catalog.index_document(file_id, ast_tree)
 
     def resolve_workspace_semantics(self) -> None:
-        """Pass 3: Resolve attributes and bind cross-file references via `ASGResolver`."""
-        from .resolver import ASGResolver
+        """Pass 3: Resolve attributes and bind cross-file references via `SemanticResolver`."""
+        from .resolver import SemanticResolver
 
         for file_id, ast_tree in self.raw_documents.items():
-            resolver = ASGResolver(catalog=self.catalog, current_file_id=file_id)
+            resolver = SemanticResolver(
+                catalog=self.catalog,
+                current_file_id=file_id,
+                macro_handlers=self.macro_handlers,
+                loader=self.loader,
+            )
             self.resolved_documents[file_id] = resolver.resolve(ast_tree)
-            self.warnings.extend(resolver.warnings)
+            self.diagnostics.extend(resolver.diagnostics)
 
     def build(self) -> dict[str, Document]:
         """Run Pass 1 -> Pass 2 -> Pass 3 and return resolved `Document` nodes keyed by file ID."""
-        self.warnings = []
+        self.catalog = WorkspaceCatalog()
+        self.raw_documents = {}
+        self.resolved_documents = {}
+        self.diagnostics = []
         self.discover_and_parse_project()
         self.index_workspace_symbols()
         self.resolve_workspace_semantics()

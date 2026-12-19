@@ -872,9 +872,9 @@ It should be parsed.
         )
 
         # 2. ASG resolution (comments should be filtered out)
-        from asciidoctrine.resolver import ASGResolver
+        from asciidoctrine.resolver import SemanticResolver
 
-        resolved_ast = serialize_to_asg(ASGResolver().resolve(doc))
+        resolved_ast = serialize_to_asg(SemanticResolver().resolve(doc))
         self.assertEqual(len(resolved_ast["blocks"]), 0)
 
     def test_collapsible_block(self) -> None:
@@ -969,14 +969,14 @@ Second paragraph.
         self.assertEqual(pb_node.location.start_line, 3)
 
         # ASG Resolver preserves page break
-        from asciidoctrine.resolver import ASGResolver
+        from asciidoctrine.resolver import SemanticResolver
 
-        resolved = serialize_to_asg(ASGResolver().resolve(doc))
+        resolved = serialize_to_asg(SemanticResolver().resolve(doc))
         self.assertEqual(len(resolved["blocks"]), 3)
         self.assertEqual(resolved["blocks"][1]["name"], "page_break")
 
     def test_quote_and_verse_attribution_and_citetitle(self):
-        from asciidoctrine.resolver import ASGResolver
+        from asciidoctrine.resolver import SemanticResolver
 
         # 1. Delimited quote with positional attributes [quote, author, title]
         source_quote_pos = (
@@ -992,7 +992,7 @@ Second paragraph.
         self.assertEqual(quote_node["attribution"], "Antoine de Saint-Exupéry")
         self.assertEqual(quote_node["citetitle"], "Airman's Odyssey")
 
-        asg = serialize_to_asg(ASGResolver().resolve(doc))
+        asg = serialize_to_asg(SemanticResolver().resolve(doc))
         asg_quote = asg["blocks"][0]
         self.assertEqual(asg_quote["name"], "quote")
         self.assertEqual(asg_quote["attribution"], "Antoine de Saint-Exupéry")
@@ -1006,7 +1006,7 @@ Second paragraph.
             "____\n"
         )
         doc_named = parse_ast(source_quote_named)
-        asg_named = serialize_to_asg(ASGResolver().resolve(doc_named))
+        asg_named = serialize_to_asg(SemanticResolver().resolve(doc_named))
         quote_named = asg_named["blocks"][0]
         self.assertEqual(quote_named["name"], "quote")
         self.assertEqual(quote_named["attribution"], "Albert Einstein")
@@ -1021,7 +1021,7 @@ Second paragraph.
             "____\n"
         )
         doc_verse = parse_ast(source_verse_pos)
-        asg_verse = serialize_to_asg(ASGResolver().resolve(doc_verse))
+        asg_verse = serialize_to_asg(SemanticResolver().resolve(doc_verse))
         verse_node = asg_verse["blocks"][0]
         self.assertEqual(verse_node["name"], "verse")
         self.assertEqual(verse_node["attribution"], "Carl Sandburg")
@@ -1033,7 +1033,7 @@ Second paragraph.
             "Don't Panic.\n"
         )
         doc_pq = parse_ast(source_para_quote)
-        asg_pq = serialize_to_asg(ASGResolver().resolve(doc_pq))
+        asg_pq = serialize_to_asg(SemanticResolver().resolve(doc_pq))
         pq_node = asg_pq["blocks"][0]
         self.assertEqual(pq_node["name"], "quote")
         self.assertEqual(pq_node["attribution"], "Douglas Adams")
@@ -1423,7 +1423,7 @@ def test_discrete_heading_inside_section():
 def test_image_block_macro_parsing_and_asg():
     """Verify image:: block macro emits form='macro' and preserves target/attributes in ASG."""
     from asciidoctrine.nodes import Image
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine.resolver import SemanticResolver
 
     src = "image::sunset.jpg[Sunset, width=400, height=300]\n"
     doc = parse_ast(src)
@@ -1447,7 +1447,7 @@ def test_image_block_macro_parsing_and_asg():
     assert d["attributes"]["height"] == "300"
 
     # Resolver round-trip check
-    resolver = ASGResolver()
+    resolver = SemanticResolver()
     asg = serialize_to_asg(resolver.resolve(doc))
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "image"
@@ -1460,7 +1460,7 @@ def test_image_block_macro_parsing_and_asg():
 def test_audio_block_macro_parsing_and_asg():
     """Verify audio:: block macro emits form='macro' and preserves target/attributes in ASG."""
     from asciidoctrine.nodes import Audio
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine.resolver import SemanticResolver
 
     src = 'audio::podcast.mp3[autoplay=true, title="Episode 1"]\n'
     doc = parse_ast(src)
@@ -1482,7 +1482,7 @@ def test_audio_block_macro_parsing_and_asg():
     assert d["attributes"] == {"autoplay": "true", "title": "Episode 1"}
 
     # Resolver round-trip check
-    resolver = ASGResolver()
+    resolver = SemanticResolver()
     asg = serialize_to_asg(resolver.resolve(doc))
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "audio"
@@ -1495,7 +1495,7 @@ def test_audio_block_macro_parsing_and_asg():
 def test_video_block_macro_parsing_and_asg():
     """Verify video:: block macro emits form='macro' and preserves target/attributes in ASG."""
     from asciidoctrine.nodes import Video
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine.resolver import SemanticResolver
 
     src = "video::screencast.mp4[width=640, height=360, controls=true]\n"
     doc = parse_ast(src)
@@ -1517,7 +1517,7 @@ def test_video_block_macro_parsing_and_asg():
     assert d["attributes"] == {"width": "640", "height": "360", "controls": "true"}
 
     # Resolver round-trip check
-    resolver = ASGResolver()
+    resolver = SemanticResolver()
     asg = serialize_to_asg(resolver.resolve(doc))
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "video"
@@ -1534,7 +1534,7 @@ def test_video_block_macro_parsing_and_asg():
 def test_toc_block_macro_parsing_and_asg():
     """Verify toc:: block macro emits form='macro' and preserves target/attributes in ASG."""
     from asciidoctrine.nodes import Toc
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine.resolver import SemanticResolver
 
     src = 'toc::[levels=3, title="Table of Contents"]\n'
     doc = parse_ast(src)
@@ -1556,7 +1556,7 @@ def test_toc_block_macro_parsing_and_asg():
     assert d["attributes"] == {"levels": "3", "title": "Table of Contents"}
 
     # Resolver round-trip check
-    resolver = ASGResolver()
+    resolver = SemanticResolver()
     asg = serialize_to_asg(resolver.resolve(doc))
     asg_block = asg["blocks"][0]
     assert asg_block["name"] == "toc"
@@ -1641,9 +1641,9 @@ def test_block_macros_form_invariance():
 
 
 def test_macro_target_attribute_substitution():
-    """Verify target attribute substitution in generic_visit when resolving block macros via ASGResolver."""
+    """Verify target attribute substitution in generic_visit when resolving block macros via SemanticResolver."""
     from asciidoctrine.nodes import Audio, Image, Video
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine.resolver import SemanticResolver
 
     src = (
         ":imagesdir: photos\n"
@@ -1666,8 +1666,8 @@ def test_macro_target_attribute_substitution():
     assert audio_node.target == "{audiodir}/song.mp3"
     assert video_node.target == "{videodir}/movie.mp4"
 
-    # Resolve via ASGResolver
-    resolver = ASGResolver()
+    # Resolve via SemanticResolver
+    resolver = SemanticResolver()
     asg = serialize_to_asg(resolver.resolve(doc))
 
     resolved_macros = [
@@ -2016,16 +2016,16 @@ def test_absolute_level_validation_default_mode():
 
 
 def test_resolver_preserves_absolute_level():
-    """Verify ASGResolver preserves absolute-level through resolution passes without dropping it."""
+    """Verify SemanticResolver preserves absolute-level through resolution passes without dropping it."""
     from asciidoctrine.nodes import DiscreteHeading, Document, Section, Text, Title
-    from asciidoctrine.resolver import ASGResolver, resolve
+    from asciidoctrine.resolver import SemanticResolver, resolve
 
     sec = Section(level=1, title=Title([Text("Section 1")]), absolute_level=3)
     dh = DiscreteHeading(level=2, title=Title([Text("Discrete 1")]), absolute_level=5)
     doc = Document(blocks=[sec, dh])
 
-    # 1. ASGResolver().resolve() + serialize_to_asg()
-    asg = serialize_to_asg(ASGResolver().resolve(doc))
+    # 1. SemanticResolver().resolve() + serialize_to_asg()
+    asg = serialize_to_asg(SemanticResolver().resolve(doc))
     assert asg["blocks"][0]["absolute-level"] == 3
     assert asg["blocks"][1]["absolute-level"] == 5
 
@@ -2229,9 +2229,10 @@ def test_implicit_table_header_row_promotion() -> None:
     tbl = doc.blocks[0]
     assert isinstance(tbl, Table)
     assert tbl.has_option("header")
-    header_rows, body_rows = tbl.partition_rows()
+    header_rows, body_rows, footer_rows = tbl.partition_rows()
     assert len(header_rows) == 1
     assert len(body_rows) == 1
+    assert footer_rows == []
 
     # 2. No blank line after first row -> no implicit header
     doc_no_blank = parse_ast("|===\n| Col A | Col B\n| val 1 | val 2\n|===\n")
@@ -2269,3 +2270,99 @@ def test_implicit_table_header_row_promotion() -> None:
     assert isinstance(tbl_auto, Table)
     assert tbl_auto.has_option("header")
     assert tbl_auto.has_option("autowidth")
+
+
+def test_table_partition_rows_footer_and_header_noheader() -> None:
+    """Table.partition_rows() honors %footer and %header,%noheader."""
+    from asciidoctrine.nodes import Table, TableSections
+
+    doc_hf = parse_ast(
+        "[%header,%footer]\n|===\n| H1 | H2\n| B1 | B2\n| B3 | B4\n| F1 | F2\n|===\n"
+    )
+    tbl_hf = doc_hf.blocks[0]
+    assert isinstance(tbl_hf, Table)
+    sections_hf = tbl_hf.partition_rows()
+    assert isinstance(sections_hf, TableSections)
+    assert len(sections_hf.header) == 1
+    assert len(sections_hf.body) == 2
+    assert len(sections_hf.footer) == 1
+    assert sections_hf.header[0].cells[0].plain_text == "H1"
+    assert sections_hf.body[0].cells[0].plain_text == "B1"
+    assert sections_hf.body[1].cells[0].plain_text == "B3"
+    assert sections_hf.footer[0].cells[0].plain_text == "F1"
+
+    doc_hnh = parse_ast("[%header,%noheader]\n|===\n| R1 | R2\n| R3 | R4\n|===\n")
+    tbl_hnh = doc_hnh.blocks[0]
+    assert isinstance(tbl_hnh, Table)
+    sections_hnh = tbl_hnh.partition_rows()
+    assert sections_hnh.header == []
+    assert len(sections_hnh.body) == 2
+    assert sections_hnh.footer == []
+
+    doc_f_only = parse_ast("[%footer]\n|===\n| B1\n| F1\n|===\n")
+    tbl_f_only = doc_f_only.blocks[0]
+    assert isinstance(tbl_f_only, Table)
+    sections_f = tbl_f_only.partition_rows()
+    assert sections_f.header == []
+    assert len(sections_f.body) == 1
+    assert len(sections_f.footer) == 1
+    assert sections_f.footer[0].cells[0].plain_text == "F1"
+
+
+def test_author_revision_properties_and_image_icon_alt() -> None:
+    """Author/Revision expose typed properties and Image/InlineImage/Icon expose .alt."""
+    from asciidoctrine import Icon, InlineImage
+    from asciidoctrine.nodes import Author, Image, Revision, Text
+
+    doc = parse_ast(
+        "= Doc Title\n"
+        "Alice Marie Smith <alice@example.com>; Bob Jones\n"
+        "v2.1, 2026-03-15: Hardening pass\n\n"
+        "See image:logo.png[Company Logo] and icon:heart[alt=Favorite].\n"
+    )
+    assert doc.header is not None
+    a1, a2 = doc.header.authors
+    assert isinstance(a1, Author)
+    assert a1.fullname == "Alice Marie Smith"
+    assert a1.firstname == "Alice"
+    assert a1.middlename == "Marie"
+    assert a1.lastname == "Smith"
+    assert a1.initials == "AMS"
+    assert a1.address == "alice@example.com"
+    assert not hasattr(a1, "to_asg_dict")
+
+    assert a2.fullname == "Bob Jones"
+    assert a2.firstname == "Bob"
+    assert a2.middlename == ""
+    assert a2.lastname == "Jones"
+    assert a2.initials == "BJ"
+    assert a2.address == ""
+
+    rev = doc.header.revision
+    assert isinstance(rev, Revision)
+    assert rev.revnumber == "2.1"
+    assert rev.revdate == "2026-03-15"
+    assert rev.revremark == "Hardening pass"
+
+    empty_rev = Revision([Text("")])
+    assert empty_rev.revnumber == ""
+    assert empty_rev.revdate == ""
+    assert empty_rev.revremark == ""
+
+    img_block = Image(target="hero.png", alt="Hero")
+    assert img_block.alt == "Hero"
+    assert Image(target="hero.png").alt == ""
+
+    para = doc.blocks[0]
+    inline_img = para.find_first(InlineImage)
+    assert inline_img is not None
+    assert inline_img.alt == "Company Logo"
+
+    icon = para.find_first(Icon)
+    assert icon is not None
+    assert icon.name == "icon"
+    assert icon.type == "inline"
+    assert icon.form == "macro"
+    assert icon.target == "heart"
+    assert icon.alt == "Favorite"
+    assert Icon(target="star").alt == ""

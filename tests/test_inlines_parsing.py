@@ -398,9 +398,13 @@ class TestInlines(unittest.TestCase):
 
     def test_additional_inline_macros(self):
         # 1. Icon inline macro
-        icon_ast = self._strip_locations(
-            serialize_to_asg(parse_ast("This is icon:heart[role=red] icon."))
-        )
+        from asciidoctrine import Icon
+
+        icon_doc = parse_ast("This is icon:heart[role=red, alt=Favorite] icon.")
+        icon_node = icon_doc.blocks[0].inlines[1]
+        self.assertIsInstance(icon_node, Icon)
+        self.assertEqual(icon_node.alt, "Favorite")
+        icon_ast = self._strip_locations(serialize_to_asg(icon_doc))
         self.assertEqual(icon_ast["blocks"][0]["inlines"][1]["name"], "icon")
         self.assertEqual(icon_ast["blocks"][0]["inlines"][1]["target"], "heart")
 
@@ -808,7 +812,7 @@ class TestInlines(unittest.TestCase):
         self.assertEqual(span2["attributes"]["role"], "important")
 
     def test_footnote_resolution_and_catalog(self):
-        from asciidoctrine.resolver import ASGResolver
+        from asciidoctrine.resolver import SemanticResolver
 
         source = (
             "First footnote:[first note]. "
@@ -816,7 +820,7 @@ class TestInlines(unittest.TestCase):
             "Third footnoteref:[fn1].\n"
         )
         ast = parse_ast(source)
-        resolved = serialize_to_asg(ASGResolver().resolve(ast))
+        resolved = serialize_to_asg(SemanticResolver().resolve(ast))
 
         # Check inlines and ref indices
         inlines = resolved["blocks"][0]["inlines"]
@@ -848,14 +852,14 @@ class TestInlines(unittest.TestCase):
         self.assertEqual(footnotes[1]["inlines"][0]["value"], "second note")
 
     def test_footnote_nested_formatting_and_attributes(self):
-        from asciidoctrine.resolver import ASGResolver
+        from asciidoctrine.resolver import SemanticResolver
 
         source = (
             ":author: John Doe\n\n"
             "This footnote:[A note by {author} with *bold* text].\n"
         )
         ast = parse_ast(source)
-        resolved = serialize_to_asg(ASGResolver().resolve(ast))
+        resolved = serialize_to_asg(SemanticResolver().resolve(ast))
 
         self.assertIn("footnotes", resolved)
         fn = resolved["footnotes"][0]
@@ -871,14 +875,14 @@ class TestInlines(unittest.TestCase):
         self.assertEqual(fn["inlines"][2]["value"], " text")
 
     def test_footnote_forward_reference(self):
-        from asciidoctrine.resolver import ASGResolver
+        from asciidoctrine.resolver import SemanticResolver
 
         source = (
             "Ref first footnoteref:[fn-fwd], "
             "then define footnoteref:[fn-fwd, Forward defined note].\n"
         )
         ast = parse_ast(source)
-        resolved = serialize_to_asg(ASGResolver().resolve(ast))
+        resolved = serialize_to_asg(SemanticResolver().resolve(ast))
 
         inlines = resolved["blocks"][0]["inlines"]
         refs = [
@@ -898,11 +902,11 @@ class TestInlines(unittest.TestCase):
         self.assertEqual(fn["text"], "Forward defined note")
 
     def test_document_without_footnotes(self):
-        from asciidoctrine.resolver import ASGResolver
+        from asciidoctrine.resolver import SemanticResolver
 
         source = "Just a regular paragraph.\n"
         ast = parse_ast(source)
-        resolved = serialize_to_asg(ASGResolver().resolve(ast))
+        resolved = serialize_to_asg(SemanticResolver().resolve(ast))
 
         self.assertNotIn("footnotes", resolved)
 
@@ -1176,10 +1180,10 @@ class TestInlineParsing(TestInlines):
             code_spans[0].inlines[0].value, "xref:chapter-02.adoc#anchor[Chapter 2]"
         )
 
-        # 5. ASGResolver does not fail on escaped xref macros
-        from asciidoctrine.resolver import ASGResolver
+        # 5. SemanticResolver does not fail on escaped xref macros
+        from asciidoctrine.resolver import SemanticResolver
 
-        resolver = ASGResolver()
+        resolver = SemanticResolver()
         resolved = resolver.resolve(doc_plain)
         self.assertIsNotNone(resolved)
 

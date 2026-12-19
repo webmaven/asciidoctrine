@@ -16,15 +16,17 @@ Core features include:
 """
 
 from .asg_serializer import serialize_to_asg
-from .columns import ColumnSpec, parse_cols
-from .docinfo import resolve_docinfo
+from .columns import ColumnSpec
 from .errors import (
     AsciiDocConfinementError,
     AsciiDocDiagnostic,
     AsciiDocError,
     AsciiDocSyntaxError,
+    CircularIncludeError,
+    PreprocessorError,
+    PreprocessorWarning,
 )
-from .footnotes import FootnoteEntry, FootnoteRegistry
+from .footnotes import FootnoteEntry
 from .header import DocumentHeaderInfo, parse_header
 from .lark_parser import (
     clear_caches,
@@ -39,17 +41,18 @@ from .nodes import (
     BlockNode,
     Document,
     ExtensionBlock,
+    Icon,
     InlineImage,
     InlineNode,
     Node,
     NodeTransformer,
     NodeVisitor,
     SourceSpan,
+    TableSections,
 )
-from .preprocessor import CircularIncludeError, PreprocessorError
 from .resolver import (
-    ASGResolver,
     MacroHandler,
+    SemanticResolver,
     resolve,
 )
 from .serializer import serialize_to_asciidoc
@@ -72,6 +75,7 @@ __all__ = [
     "AsciiDocDiagnostic",
     "PreprocessorError",
     "CircularIncludeError",
+    "PreprocessorWarning",
     "serialize_to_asciidoc",
     "serialize_to_asg",
     "FileProvider",
@@ -84,17 +88,16 @@ __all__ = [
     "DocumentHeaderInfo",
     "ExtensionBlock",
     "InlineImage",
+    "Icon",
     "SourceSpan",
     "ColumnSpec",
     "FootnoteEntry",
+    "TableSections",
     "NodeVisitor",
     "NodeTransformer",
-    "ASGResolver",
+    "SemanticResolver",
     "MacroHandler",
     "resolve",
-    "resolve_docinfo",
-    "FootnoteRegistry",
-    "parse_cols",
     "parse_header",
     "WorkspaceCatalog",
     "WorkspaceBuilder",

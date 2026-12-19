@@ -18,6 +18,9 @@ __all__ = [
     "AsciiDocError",
     "AsciiDocSyntaxError",
     "AsciiDocConfinementError",
+    "PreprocessorError",
+    "CircularIncludeError",
+    "PreprocessorWarning",
 ]
 
 
@@ -27,6 +30,18 @@ class AsciiDocError(Exception):
 
 class AsciiDocConfinementError(AsciiDocError, PermissionError):
     """Raised when a confined loader rejects path traversal outside its base directory."""
+
+
+class PreprocessorError(AsciiDocError):
+    """Raised when AsciiDoc preprocessing encounters an error."""
+
+
+class CircularIncludeError(PreprocessorError):
+    """Raised when circular `include::` loops are detected."""
+
+
+class PreprocessorWarning(UserWarning):
+    """Warning category for fragile preprocessor constructs."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +107,10 @@ class AsciiDocSyntaxError(AsciiDocError, ValueError):
                 if self.line is not None and self.column is not None
                 else ""
             )
-            return f"{header}{location}.\n{self.context}"
+            prefix = f"{header}{location}."
+            if self.message and not self.message.startswith("Syntax error"):
+                return f"{prefix} {self.message}\n{self.context}"
+            return f"{prefix}\n{self.context}"
         return self.message
 
 

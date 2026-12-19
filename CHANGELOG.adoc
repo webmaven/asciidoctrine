@@ -4,6 +4,11 @@
 == Unreleased
 
 === Changed
+* **1.0 API Hardening & Security Fixes (Phase 8 Review Pass):**
+  - Routed `parse_file()` / `parse_ast_file()` through `loader` when provided (enforcing `confined=True` and supporting `MemoryLoader`), derived relative POSIX `current_file_id`, and hardened `FsLoader` with `os.path.realpath()` against symlink escapes.
+  - Made `Document` 100% pure-data by removing `Document.loader` (passing `loader=` / `base_dir=` to `SemanticResolver`, `resolve()`, and `resolve_docinfo()`).
+  - Renamed `ASGResolver` -> `SemanticResolver`, renamed `.warnings` -> `.diagnostics` on `SemanticResolver` and `WorkspaceBuilder`, fixed `visit_ref` attribute-substitution ordering and title resolution, and added `TableSections(header, body, footer)` on `Table.partition_rows()`.
+  - Added dedicated `Icon(InlineNode)` and `.alt` property on `Image` / `InlineImage` / `Icon`, typed `Author`/`Revision` properties (removing `Author.to_asg_dict()`), frozen/slotted `DocumentHeaderInfo` with `authors`/`revision`, `serialize_to_asg` `@overload`s, and consolidated `PreprocessorError`/`CircularIncludeError`/`PreprocessorWarning` in `errors.py`.
 * **Implicit Table Header Row Promotion (Phase 8, Task 8.4):**
   - Updated `BlockTransformer.table` to promote `"header"` into `Table` options when the first row begins immediately after the opening `|===` delimiter and is followed by a blank line (unless `%noheader` or `options="noheader"` is set).
 * **`AsciiDocError` Hierarchy, `AsciiDocDiagnostic` & `Document.diagnostics` (Phase 8, Task 8.3):**

@@ -5,6 +5,7 @@ Lark Earley parser orchestration, parser cache management, and public parse entr
 from __future__ import annotations
 
 import os
+import posixpath
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
@@ -17,7 +18,7 @@ from lark.exceptions import UnexpectedInput, VisitError
 
 from . import auditor, errors, grammar, list_continuations
 from .earley_optimizer import optimize_earley_parser
-from .loader import FileProvider
+from .loader import FileProvider, MemoryLoader
 from .nodes import Document, Node, SourceSpan, Text
 from .preprocessor import Preprocessor
 from .transformers import document_transformer
@@ -300,7 +301,6 @@ def _parse_ast_impl(
     ast_root.is_preprocessed = preprocessor.is_preprocessed
     ast_root.included_files = sorted(list(preprocessor.included_files_set))
     ast_root.base_dir = preprocessor.base_dir
-    ast_root.loader = preprocessor.loader
 
     if filepath is not None:
         _stamp_file_on_spans(ast_root, filepath)
@@ -349,6 +349,43 @@ def parse_ast(
     )
 
 
+def _read_via_loader_or_path(
+    path: str | os.PathLike[str],
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+    loader: FileProvider | None = None,
+) -> tuple[str, str, str]:
+    """Return `(source, effective_base, display_filepath)` using `loader` if provided."""
+    if loader is not None:
+        resolved = loader.resolve_path(path, base_dir=base_dir)
+        source = loader.read_text(resolved)
+        if base_dir is not None:
+            effective_base = os.fspath(base_dir)
+        elif isinstance(loader, MemoryLoader):
+            effective_base = posixpath.dirname(resolved.replace("\\", "/")) or "/"
+        else:
+            effective_base = str(Path(resolved).parent)
+        return source, effective_base, resolved
+
+    file_path = Path(os.fspath(path))
+    source = file_path.read_text(encoding="utf-8")
+    effective_base = (
+        os.fspath(base_dir) if base_dir is not None else str(file_path.parent)
+    )
+    return source, effective_base, str(file_path)
+
+
+def _derive_file_id(filepath: str, base_dir: str) -> str:
+    norm_file = filepath.replace("\\", "/")
+    norm_base = base_dir.replace("\\", "/").rstrip("/")
+    if norm_base and norm_file.startswith(norm_base + "/"):
+        return norm_file[len(norm_base) + 1 :]
+    try:
+        return Path(filepath).resolve().relative_to(Path(base_dir).resolve()).as_posix()
+    except ValueError:
+        return Path(filepath).name
+
+
 def parse_ast_file(
     path: str | os.PathLike[str],
     *,
@@ -359,10 +396,10 @@ def parse_ast_file(
     extra_opaque_schemes: Sequence[str] | None = None,
     loader: FileProvider | None = None,
 ) -> Document:
-    """Read a UTF-8 AsciiDoc file from `path` and parse it into an unresolved `Document`."""
-    file_path = Path(path)
-    source = file_path.read_text(encoding="utf-8")
-    effective_base = base_dir if base_dir is not None else file_path.parent
+    """Read a UTF-8 AsciiDoc file from `path` (via `loader` when provided) and parse it into an unresolved `Document`."""
+    source, effective_base, display_path = _read_via_loader_or_path(
+        path, base_dir=base_dir, loader=loader
+    )
     return _parse_ast_impl(
         source=source,
         base_dir=effective_base,
@@ -371,7 +408,7 @@ def parse_ast_file(
         extra_authority_schemes=extra_authority_schemes,
         extra_opaque_schemes=extra_opaque_schemes,
         loader=loader,
-        filepath=str(file_path),
+        filepath=display_path,
     )
 
 
@@ -391,7 +428,7 @@ def parse(
     """
     Parse raw AsciiDoc source text and resolve it into a semantic `Document`.
     """
-    from .resolver import ASGResolver
+    from .resolver import SemanticResolver
 
     doc = parse_ast(
         source,
@@ -402,10 +439,12 @@ def parse(
         extra_opaque_schemes=extra_opaque_schemes,
         loader=loader,
     )
-    return ASGResolver(
+    return SemanticResolver(
         catalog=catalog,
         current_file_id=current_file_id,
         macro_handlers=macro_handlers,
+        loader=loader,
+        base_dir=doc.base_dir,
     ).resolve(doc, in_place=True)
 
 
@@ -422,25 +461,33 @@ def parse_file(
     current_file_id: str | None = None,
     macro_handlers: Mapping[str, MacroHandler] | None = None,
 ) -> Document:
-    """Read a UTF-8 AsciiDoc file from `path` and parse + resolve it into a semantic `Document`."""
-    from .resolver import ASGResolver
+    """Read a UTF-8 AsciiDoc file from `path` (via `loader` when provided) and parse + resolve it into a semantic `Document`."""
+    from .resolver import SemanticResolver
 
-    file_path = Path(path)
-    doc = parse_ast_file(
-        file_path,
-        base_dir=base_dir,
+    source, effective_base, display_path = _read_via_loader_or_path(
+        path, base_dir=base_dir, loader=loader
+    )
+    doc = _parse_ast_impl(
+        source=source,
+        base_dir=effective_base,
         preprocess_directives=preprocess_directives,
         strict=strict,
         extra_authority_schemes=extra_authority_schemes,
         extra_opaque_schemes=extra_opaque_schemes,
         loader=loader,
+        filepath=display_path,
     )
-    return ASGResolver(
-        catalog=catalog,
-        current_file_id=current_file_id
+    resolved_file_id = (
+        current_file_id
         if current_file_id is not None
-        else file_path.name,
+        else _derive_file_id(display_path, effective_base)
+    )
+    return SemanticResolver(
+        catalog=catalog,
+        current_file_id=resolved_file_id,
         macro_handlers=macro_handlers,
+        loader=loader,
+        base_dir=effective_base,
     ).resolve(doc, in_place=True)
 
 

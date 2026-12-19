@@ -5,7 +5,7 @@ from asciidoctrine.lark_parser import parse_ast
 from asciidoctrine.loader import MemoryLoader
 from asciidoctrine.nodes import Document
 from asciidoctrine.preprocessor import CircularIncludeError
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.resolver import SemanticResolver
 from asciidoctrine.workspace import WorkspaceBuilder
 
 pytestmark = pytest.mark.integration
@@ -98,7 +98,7 @@ def test_hermetic_nested_includes_in_memory():
     assert ast.is_preprocessed is True
     assert len(ast.included_files) == 3
 
-    resolver = ASGResolver()
+    resolver = SemanticResolver()
     asg = serialize_to_asg(resolver.resolve(ast))
 
     # Check sections
@@ -148,7 +148,7 @@ def test_hermetic_docinfo_resolution_in_memory():
 
     from asciidoctrine.docinfo import resolve_docinfo
 
-    head_content, footer_content = resolve_docinfo(ast)
+    head_content, footer_content = resolve_docinfo(ast, loader=loader)
 
     assert "<meta name='custom' content='in-memory-header'>" in head_content
     assert "<div id='footer'>in-memory-footer</div>" in footer_content

@@ -6,7 +6,7 @@ import pytest
 from asciidoctrine import serialize_to_asg
 from asciidoctrine.lark_parser import parse_ast
 from asciidoctrine.loader import FsLoader
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.resolver import SemanticResolver
 
 pytestmark = pytest.mark.integration
 
@@ -22,7 +22,7 @@ def test_docinfo_shared_files():
 
         doc_source = ":docinfo: shared\n\nHello World\n"
         doc = parse_ast(doc_source, base_dir=tmpdir)
-        asg = serialize_to_asg(ASGResolver().resolve(doc))
+        asg = serialize_to_asg(SemanticResolver().resolve(doc))
 
         assert "docinfo" in asg
         assert asg["docinfo"]["name"] == "docinfo"
@@ -44,7 +44,9 @@ def test_docinfo_private_files():
 
         doc_source = ":docname: testdoc\n:docinfo: private\n\nHello World\n"
         doc = parse_ast(doc_source, base_dir=tmpdir)
-        asg = serialize_to_asg(ASGResolver(current_file_id="testdoc.adoc").resolve(doc))
+        asg = serialize_to_asg(
+            SemanticResolver(current_file_id="testdoc.adoc").resolve(doc)
+        )
 
         assert "docinfo" in asg
         assert "<style>body { color: red; }</style>" in asg["docinfo"]["head_content"]
@@ -58,7 +60,7 @@ def test_docinfo_attribute_substitution():
 
         doc_source = ":docinfo: shared\n:author: Jane Doe\n\nHello World\n"
         doc = parse_ast(doc_source, base_dir=tmpdir)
-        asg = serialize_to_asg(ASGResolver().resolve(doc))
+        asg = serialize_to_asg(SemanticResolver().resolve(doc))
 
         assert "docinfo" in asg
         assert (
@@ -76,13 +78,14 @@ def test_docinfo_confined_traversal_prevention():
 
         doc_source = ":docinfo: shared\n:docinfodir: ..\n\nHello World\n"
         # confined=True should block reading outside sub_dir
+        loader = FsLoader(sub_dir, confined=True)
         doc = parse_ast(
             doc_source,
             base_dir=sub_dir,
-            loader=FsLoader(sub_dir, confined=True),
+            loader=loader,
         )
         with pytest.raises(PermissionError):
-            ASGResolver().resolve(doc)
+            SemanticResolver(loader=loader).resolve(doc)
 
 
 def test_docinfo_asg_resolution():
@@ -96,7 +99,7 @@ def test_docinfo_asg_resolution():
 
         doc_source = ":docinfo: shared\n\nHello World\n"
         ast = parse_ast(doc_source, base_dir=tmpdir)
-        asg = serialize_to_asg(ASGResolver().resolve(ast))
+        asg = serialize_to_asg(SemanticResolver().resolve(ast))
 
         assert "custom-docinfo" in asg["docinfo"]["head_content"]
         assert "footer-rendered" in asg["docinfo"]["footer_content"]

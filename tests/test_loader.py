@@ -150,3 +150,55 @@ def test_memory_loader_exists_and_is_file_permission_error():
     loader = MemoryLoader(base_dir="/workspace", confined=True)
     assert not loader.exists("../outside.adoc")
     assert not loader.is_file("../outside.adoc")
+
+
+def test_parse_file_and_parse_ast_file_with_loaders(tmp_path: Path):
+    from asciidoctrine import (
+        AsciiDocConfinementError,
+        WorkspaceCatalog,
+        parse_ast_file,
+        parse_file,
+    )
+
+    mem_loader = MemoryLoader(
+        {
+            "chapters/intro.adoc": "= Intro\n\ninclude::snippet.adoc[]\n",
+            "chapters/snippet.adoc": "[#snip]\n== Snippet\n\nFrom memory.\n",
+            "chapters/overview.adoc": "= Overview\n\n[#ov]\n== Top\n\nOverview body.\n",
+        },
+        base_dir="/workspace",
+        confined=True,
+    )
+    ast_doc = parse_ast_file("chapters/intro.adoc", loader=mem_loader)
+    assert ast_doc.base_dir == "/workspace/chapters"
+    assert ast_doc.is_preprocessed is True
+    assert not hasattr(ast_doc, "loader")
+
+    catalog = WorkspaceCatalog()
+    resolved_doc = parse_file(
+        "chapters/intro.adoc",
+        loader=mem_loader,
+        catalog=catalog,
+    )
+    assert "intro.adoc#" in catalog.by_fqid
+    assert resolved_doc.blocks[0].blocks[0].plain_text == "From memory."
+
+    resolved_overview = parse_file(
+        "chapters/overview.adoc",
+        base_dir="/workspace",
+        loader=mem_loader,
+        catalog=catalog,
+    )
+    assert "chapters/overview.adoc#" in catalog.by_fqid
+    assert resolved_overview.blocks[0].blocks[0].plain_text == "Overview body."
+
+    inside = tmp_path / "inside"
+    inside.mkdir()
+    outside = tmp_path / "secret.adoc"
+    outside.write_text("= Secret\n\nOutside.\n", encoding="utf-8")
+
+    fs_loader = FsLoader(base_dir=inside, confined=True)
+    with pytest.raises(AsciiDocConfinementError):
+        parse_ast_file(outside, loader=fs_loader)
+    with pytest.raises(AsciiDocConfinementError):
+        parse_file("../secret.adoc", loader=fs_loader)

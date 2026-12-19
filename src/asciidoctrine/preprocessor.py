@@ -8,26 +8,12 @@ import warnings
 from dataclasses import dataclass
 from typing import Any
 
-from .errors import AsciiDocError
+from .errors import (
+    CircularIncludeError,
+    PreprocessorError,
+    PreprocessorWarning,
+)
 from .loader import FileProvider, FsLoader
-
-
-class PreprocessorError(AsciiDocError):
-    """Custom exception for preprocessor errors."""
-
-    pass
-
-
-class CircularIncludeError(PreprocessorError):
-    """Custom exception for circular inclusion loops in the preprocessor."""
-
-    pass
-
-
-class PreprocessorWarning(UserWarning):
-    """Warning category for fragile preprocessor constructs."""
-
-    pass
 
 
 @dataclass

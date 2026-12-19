@@ -101,10 +101,25 @@ class TestPackageImports:
 
         assert NodeTransformer is not None
 
-    def test_asg_resolver_importable(self) -> None:
-        from asciidoctrine import ASGResolver  # noqa: F401
+    def test_semantic_resolver_importable(self) -> None:
+        from asciidoctrine import SemanticResolver  # noqa: F401
 
-        assert ASGResolver is not None
+        assert SemanticResolver is not None
+
+    def test_icon_importable(self) -> None:
+        from asciidoctrine import Icon  # noqa: F401
+
+        assert Icon is not None
+
+    def test_table_sections_importable(self) -> None:
+        from asciidoctrine import TableSections  # noqa: F401
+
+        assert TableSections is not None
+
+    def test_preprocessor_warning_importable(self) -> None:
+        from asciidoctrine import PreprocessorWarning  # noqa: F401
+
+        assert issubclass(PreprocessorWarning, Warning)
 
     def test_workspace_catalog_importable(self) -> None:
         from asciidoctrine import WorkspaceCatalog  # noqa: F401
@@ -137,6 +152,7 @@ class TestPackageMetadata:
         assert "loads" not in asciidoctrine.__all__
         assert "dumps" not in asciidoctrine.__all__
         for removed in (
+            "ASGResolver",
             "Section",
             "Paragraph",
             "Text",
@@ -144,6 +160,9 @@ class TestPackageMetadata:
             "extract_plain_text",
             "get_document_title",
             "partition_table_rows",
+            "resolve_docinfo",
+            "FootnoteRegistry",
+            "parse_cols",
         ):
             assert not hasattr(asciidoctrine, removed)
             assert removed not in asciidoctrine.__all__
@@ -198,11 +217,11 @@ class TestPackageEndToEnd:
         doc = parse_ast("= Hello\n\nWorld.")
         assert isinstance(doc, Document)
 
-    def test_asg_resolver_round_trip(self) -> None:
-        from asciidoctrine import ASGResolver, parse_ast, serialize_to_asg
+    def test_semantic_resolver_round_trip(self) -> None:
+        from asciidoctrine import SemanticResolver, parse_ast, serialize_to_asg
 
         doc = parse_ast("= Title\n\nParagraph text.")
-        resolver = ASGResolver()
+        resolver = SemanticResolver()
         resolved = resolver.resolve(doc)
         asg = serialize_to_asg(resolved)
         assert asg["name"] == "document"

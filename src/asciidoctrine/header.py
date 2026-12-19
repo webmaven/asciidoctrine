@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from types import MappingProxyType
 
 __all__ = ["DocumentHeaderInfo", "parse_header"]
 
@@ -16,7 +17,7 @@ _REVISION_RE = re.compile(r"^v?\d+(?:\.\d+)*\b")
 _AUTHOR_RE = re.compile(r"^[^\s:=][^:=]*$")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DocumentHeaderInfo:
     """
     Lightweight metadata extracted from an AsciiDoc document header.
@@ -24,39 +25,54 @@ class DocumentHeaderInfo:
     *Attributes:*
 
     `title`:: Document title string (from `= Title`), or `None` if absent.
-    `attributes`:: Mapping of header attribute entries (`:name: value`).
+    `attributes`:: Read-only mapping of header attribute entries (`:name: value`).
     `has_content_body`:: `True` if non-blank, non-comment body content follows the header.
+    `authors`:: Tuple of author strings from the optional author line.
+    `revision`:: Optional revision line string.
     """
 
     title: str | None
-    attributes: dict[str, Any]
+    attributes: Mapping[str, str]
     has_content_body: bool
+    authors: tuple[str, ...] = ()
+    revision: str | None = None
 
 
 def _join_continuation_lines(
     lines: list[str], idx: int, raw_val: str
 ) -> tuple[str, int]:
     """Consume trailing `` \\`` or `` +`` attribute continuation lines."""
-    parts: list[str] = []
+    result_parts: list[str] = []
+    sep_next = ""
     cur = raw_val
     while True:
         if cur.endswith(" \\"):
-            parts.append(cur[:-2].rstrip())
+            part = cur[:-2].rstrip()
+            if part:
+                result_parts.append(sep_next + part)
+            sep_next = " "
             idx += 1
             if idx < len(lines):
                 cur = lines[idx].strip()
                 continue
             break
         if cur.endswith(" +"):
-            parts.append(cur[:-2].rstrip() + "\n")
+            part = cur[:-2].rstrip()
+            result_parts.append(sep_next + part + "\n")
+            sep_next = ""
             idx += 1
             if idx < len(lines):
                 cur = lines[idx].strip()
                 continue
             break
-        parts.append(cur)
+        if cur:
+            result_parts.append(sep_next + cur)
         break
-    return " ".join(p for p in parts if p != ""), idx
+    return "".join(result_parts), idx
+
+
+def _is_block_comment_delim(stripped: str) -> bool:
+    return len(stripped) >= 4 and set(stripped) == {"/"}
 
 
 def _has_remaining_body(lines: list[str], start_idx: int) -> bool:
@@ -66,7 +82,7 @@ def _has_remaining_body(lines: list[str], start_idx: int) -> bool:
         stripped = line.strip()
         if not stripped:
             continue
-        if stripped == "////":
+        if _is_block_comment_delim(stripped):
             in_block_comment = not in_block_comment
             continue
         if in_block_comment:
@@ -97,7 +113,9 @@ def parse_header(source: str) -> DocumentHeaderInfo:
     n = len(lines)
     idx = 0
     title: str | None = None
-    attributes: dict[str, Any] = {}
+    attributes: dict[str, str] = {}
+    authors: list[str] = []
+    revision: str | None = None
     in_block_comment = False
 
     # 1. Skip leading blank lines, comments, and leading attribute entries before title
@@ -142,14 +160,14 @@ def parse_header(source: str) -> DocumentHeaderInfo:
         # Non-header line encountered before any title
         return DocumentHeaderInfo(
             title=None,
-            attributes=attributes,
+            attributes=MappingProxyType(attributes),
             has_content_body=_has_remaining_body(lines, idx),
         )
 
     if idx >= n:
         return DocumentHeaderInfo(
             title=title,
-            attributes=attributes,
+            attributes=MappingProxyType(attributes),
             has_content_body=False,
         )
 
@@ -163,7 +181,14 @@ def parse_header(source: str) -> DocumentHeaderInfo:
         if not stripped:
             idx += 1
             break
-        if stripped.startswith("//") and stripped != "////":
+        if _is_block_comment_delim(stripped):
+            idx += 1
+            while idx < n and not _is_block_comment_delim(lines[idx].strip()):
+                idx += 1
+            if idx < n:
+                idx += 1
+            continue
+        if stripped.startswith("//"):
             idx += 1
             continue
 
@@ -183,6 +208,7 @@ def parse_header(source: str) -> DocumentHeaderInfo:
 
         if not saw_header_attr and not saw_author and _AUTHOR_RE.match(line):
             saw_author = True
+            authors.extend(a.strip() for a in stripped.split(";") if a.strip())
             idx += 1
             continue
 
@@ -193,6 +219,7 @@ def parse_header(source: str) -> DocumentHeaderInfo:
             and _REVISION_RE.match(stripped)
         ):
             saw_revision = True
+            revision = stripped
             idx += 1
             continue
 
@@ -201,6 +228,8 @@ def parse_header(source: str) -> DocumentHeaderInfo:
 
     return DocumentHeaderInfo(
         title=title,
-        attributes=attributes,
+        attributes=MappingProxyType(attributes),
         has_content_body=_has_remaining_body(lines, idx),
+        authors=tuple(authors),
+        revision=revision,
     )

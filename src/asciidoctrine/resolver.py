@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import copy
 import os
+import posixpath
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar, cast
 
 from . import workspace
 from .attributes import resolve_attribute_map, substitute_attributes
@@ -31,9 +32,12 @@ from .nodes import (
     Text,
 )
 
+if TYPE_CHECKING:
+    from .loader import FileProvider
+
 NodeT = TypeVar("NodeT", bound=Node)
 
-__all__ = ["ASGResolver", "MacroHandler", "resolve"]
+__all__ = ["SemanticResolver", "MacroHandler", "resolve"]
 
 
 class MacroHandler(Protocol):
@@ -53,7 +57,7 @@ class MacroHandler(Protocol):
     def __call__(
         self,
         node: Node,
-        resolver: ASGResolver,
+        resolver: SemanticResolver,
     ) -> Node | Sequence[Node] | None: ...
 
 
@@ -76,7 +80,7 @@ def _parse_inline_macro_attrs(raw: str) -> dict[str, Any]:
     return attrs
 
 
-class ASGResolver(NodeTransformer):
+class SemanticResolver(NodeTransformer):
     """
     Resolve semantic elements in an AsciiDoc AST using a `NodeTransformer` pass.
 
@@ -97,9 +101,14 @@ class ASGResolver(NodeTransformer):
         catalog: workspace.WorkspaceCatalog | None = None,
         current_file_id: str = "root",
         macro_handlers: Mapping[str, MacroHandler] | None = None,
+        *,
+        loader: FileProvider | None = None,
+        base_dir: str | os.PathLike[str] | None = None,
     ) -> None:
         self.catalog = catalog if catalog is not None else workspace.WorkspaceCatalog()
         self.current_file_id: str = current_file_id
+        self.loader = loader
+        self.base_dir = base_dir
         self.macro_handlers: dict[str, MacroHandler] = (
             {k.lower(): v for k, v in macro_handlers.items()} if macro_handlers else {}
         )
@@ -115,7 +124,7 @@ class ASGResolver(NodeTransformer):
         self.attributes: dict[str, Any] = {}
         self.resolved_attributes: dict[str, Any] = {}
         self.footnote_registry = FootnoteRegistry()
-        self.warnings: list[AsciiDocDiagnostic] = []
+        self.diagnostics: list[AsciiDocDiagnostic] = []
 
     def visit(self, node: Node, **kwargs: Any) -> Any:
         """Dispatch to registered `macro_handlers` for macro nodes before standard visiting."""
@@ -158,17 +167,17 @@ class ASGResolver(NodeTransformer):
         if isinstance(target, Document):
             self.attributes = getattr(target, "attributes", {})
             self.resolved_attributes = resolve_attribute_map(self.attributes)
-            doc_id = target.id
-            if self.current_file_id == "root" and doc_id is not None:
-                self.current_file_id = str(doc_id)
+            effective_file_id = self.current_file_id
 
-            if f"{self.current_file_id}#" not in self.catalog.by_fqid:
-                self.catalog.index_document(self.current_file_id, target)
+            if f"{effective_file_id}#" not in self.catalog.by_fqid:
+                self.catalog.index_document(effective_file_id, target)
 
             head_content, footer_content = resolve_docinfo(
                 target,
                 resolved_attributes=self.resolved_attributes,
-                current_file_id=self.current_file_id,
+                current_file_id=effective_file_id,
+                loader=self.loader,
+                base_dir=self.base_dir,
             )
             if head_content or footer_content:
                 target.docinfo = Docinfo(
@@ -176,16 +185,23 @@ class ASGResolver(NodeTransformer):
                 )
 
             self.footnote_registry.reset()
-            self.warnings = []
+            self.diagnostics = []
+
+            if target.header is not None and target.header.title is not None:
+                self.visit(target.header.title)
 
             self.visit(target)
 
             target.footnotes = self.footnote_registry.footnotes
             target.attributes = cast(dict[str, Any], self.resolved_attributes)
-            target.diagnostics.extend(self.warnings)
+            existing = set(target.diagnostics)
+            for diag in self.diagnostics:
+                if diag not in existing:
+                    target.diagnostics.append(diag)
+                    existing.add(diag)
         else:
             self.footnote_registry.reset()
-            self.warnings = []
+            self.diagnostics = []
             self.visit(target)
 
         return target
@@ -217,6 +233,9 @@ class ASGResolver(NodeTransformer):
 
         if hasattr(node, "target") and isinstance(getattr(node, "target", None), str):
             node.target = substitute_attributes(node.target, self.resolved_attributes)
+
+        if node.title is not None and node.name != "heading":
+            self.visit(node.title)
 
         def flush_group(
             curr: list[AttributeEntry],
@@ -375,6 +394,8 @@ class ASGResolver(NodeTransformer):
         if node.variant != "xref":
             return self.generic_visit(node, **kwargs)
 
+        if isinstance(node.target, str):
+            node.target = substitute_attributes(node.target, self.resolved_attributes)
         target_str = str(node.target)
 
         target_file: str | None = None
@@ -383,16 +404,20 @@ class ASGResolver(NodeTransformer):
             parts = target_str.split("#", 1)
             target_file = parts[0] if parts[0] else None
             target_anchor = parts[1]
-        elif target_str.endswith(".adoc"):
+        elif target_str.endswith((".adoc", ".asciidoc", ".ad", ".asc")):
             target_file = target_str
         else:
             target_anchor = target_str
 
         resolved_file = target_file
         if target_file:
-            cur_dir = os.path.dirname(self.current_file_id)
-            raw_path = os.path.join(cur_dir, target_file) if cur_dir else target_file
-            resolved_file = os.path.normpath(raw_path).replace("\\", "/")
+            cur_dir = posixpath.dirname(self.current_file_id.replace("\\", "/"))
+            raw_path = (
+                posixpath.join(cur_dir, target_file.replace("\\", "/"))
+                if cur_dir
+                else target_file.replace("\\", "/")
+            )
+            resolved_file = posixpath.normpath(raw_path)
 
         if resolved_file and f"{resolved_file}#{target_anchor}" in self.catalog.by_fqid:
             node.target_node_instance = self.catalog.by_fqid[
@@ -421,7 +446,7 @@ class ASGResolver(NodeTransformer):
                 "same_file" if matching_file == self.current_file_id else "cross_file"
             )
         else:
-            self.warnings.append(
+            self.diagnostics.append(
                 AsciiDocDiagnostic(
                     severity="warning",
                     code="unresolved_xref",
@@ -444,15 +469,19 @@ def resolve(
     catalog: workspace.WorkspaceCatalog | None = None,
     current_file_id: str = "root",
     macro_handlers: Mapping[str, MacroHandler] | None = None,
+    loader: FileProvider | None = None,
+    base_dir: str | os.PathLike[str] | None = None,
     in_place: bool = False,
 ) -> NodeT:
     """
     Resolve semantic elements, attributes, and cross-references on `node`.
 
-    Thin delegate to `ASGResolver(...).resolve(node, in_place=in_place)`.
+    Thin delegate to `SemanticResolver(...).resolve(node, in_place=in_place)`.
     """
-    return ASGResolver(
+    return SemanticResolver(
         catalog=catalog,
         current_file_id=current_file_id,
         macro_handlers=macro_handlers,
+        loader=loader,
+        base_dir=base_dir,
     ).resolve(node, in_place=in_place)

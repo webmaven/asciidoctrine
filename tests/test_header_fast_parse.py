@@ -31,10 +31,17 @@ def test_parse_header_basic_title_and_attributes() -> None:
     info = parse_header(source)
     assert isinstance(info, DocumentHeaderInfo)
     assert info.title == "My Document Title"
+    assert info.authors == ("Jane Doe <jane@example.com>",)
+    assert info.revision == "v1.0, 2026-01-01: Initial"
     assert info.attributes["author"] == "Jane Doe"
     assert info.attributes["toc"] == "left"
     assert "sectnums" not in info.attributes
     assert info.has_content_body is True
+    assert not hasattr(info, "__dict__")
+    with pytest.raises(AttributeError):
+        info.title = "Other"  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        info.attributes["x"] = "y"  # type: ignore[index]
 
 
 def test_parse_header_leading_comments_and_attributes() -> None:
@@ -98,7 +105,7 @@ def test_parse_header_continuation_edge_cases() -> None:
 
     # Hard-wrap ` +` across multiple lines
     info_plus = parse_header("= Doc\n:b: first +\nsecond +\nthird\n\nBody.\n")
-    assert info_plus.attributes["b"] == "first\n second\n third"
+    assert info_plus.attributes["b"] == "first\nsecond\nthird"
     assert info_plus.has_content_body is True
 
     # Hard-wrap ` +` at EOF

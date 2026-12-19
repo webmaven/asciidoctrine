@@ -4,11 +4,15 @@ import asciidoctrine
 from asciidoctrine import serialize_to_asg
 from asciidoctrine.nodes import (
     Audio,
+    Author,
     Button,
     Callout,
     Comment,
     Docinfo,
     Document,
+    Icon,
+    Image,
+    InlineImage,
     Kbd,
     Listing,
     Literal,
@@ -17,6 +21,7 @@ from asciidoctrine.nodes import (
     PageBreak,
     Paragraph,
     Passthrough,
+    Revision,
     Stem,
     Text,
     ThematicBreak,
@@ -34,7 +39,10 @@ def test_package_init_exports():
     assert hasattr(asciidoctrine, "serialize_to_asciidoc")
     assert hasattr(asciidoctrine, "MemoryLoader")
     assert hasattr(asciidoctrine, "FsLoader")
-    assert hasattr(asciidoctrine, "ASGResolver")
+    assert hasattr(asciidoctrine, "SemanticResolver")
+    assert hasattr(asciidoctrine, "TableSections")
+    assert hasattr(asciidoctrine, "Icon")
+    assert hasattr(asciidoctrine, "PreprocessorWarning")
 
 
 def test_node_to_dict_and_properties():
@@ -107,6 +115,30 @@ def test_node_to_dict_and_properties():
     assert literal.style == "literal"
     literal.title = Title(inlines=[Text("My Literal")])
     assert literal.title_text == "My Literal"
+
+    # Icon, Image, InlineImage .alt property
+    icon = Icon(target="heart", alt="Love")
+    assert icon.name == "icon"
+    assert icon.type == "inline"
+    assert icon.form == "macro"
+    assert icon.alt == "Love"
+    assert Image(target="pic.png", alt="Pic").alt == "Pic"
+    assert InlineImage(target="mini.png", alt="Mini").alt == "Mini"
+
+    # Author and Revision typed properties
+    author = Author(inlines=[Text("Jane Marie Doe <jane@example.com>")])
+    assert author.fullname == "Jane Marie Doe"
+    assert author.firstname == "Jane"
+    assert author.middlename == "Marie"
+    assert author.lastname == "Doe"
+    assert author.initials == "JMD"
+    assert author.address == "jane@example.com"
+    assert not hasattr(author, "to_asg_dict")
+
+    rev = Revision(inlines=[Text("v1.2, 2026-04-01: Update")])
+    assert rev.revnumber == "1.2"
+    assert rev.revdate == "2026-04-01"
+    assert rev.revremark == "Update"
 
 
 def test_node_visitor_base():

@@ -10,6 +10,7 @@ from ..nodes import (
     Break,
     Button,
     Callout,
+    Icon,
     IndexTerm,
     InlineImage,
     InlinePassthrough,
@@ -325,6 +326,7 @@ class InlineTransformer(BaseTransformer):
                     (
                         Ref,
                         InlineImage,
+                        Icon,
                         Kbd,
                         Button,
                         Menu,
@@ -546,7 +548,7 @@ class InlineTransformer(BaseTransformer):
         return cast(InlineImage, self._set_location_from_children(img, children))
 
     @v_args(meta=True)
-    def icon_inline(self, meta: Any, children: list[Any]) -> InlineImage:
+    def icon_inline(self, meta: Any, children: list[Any]) -> Icon:
         from lark import Token
 
         if isinstance(children[0], Token) and children[0].type == "ICON_PREFIX":
@@ -555,12 +557,11 @@ class InlineTransformer(BaseTransformer):
         attrs = (
             children[1] if len(children) > 1 and isinstance(children[1], dict) else {}
         )
-        img = InlineImage(target=target, alt="")
-        img.name = "icon"
-        img.attributes.update(attrs)
+        icon = Icon(target=target)
+        icon.attributes.update(attrs)
         raw_attr = getattr(attrs, "raw", "")
-        img._source_text = f"icon:{target}[{raw_attr}]"
-        return cast(InlineImage, self._set_location_from_children(img, children))
+        icon._source_text = f"icon:{target}[{raw_attr}]"
+        return cast(Icon, self._set_location_from_children(icon, children))
 
     def _split_target_and_label(self, nodes: list[Node]) -> tuple[str, list[Node]]:
         """Split inline nodes on the first comma into `(target, label_nodes)`."""

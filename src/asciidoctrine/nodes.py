@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import (
     TYPE_CHECKING,
     Any,
+    NamedTuple,
     Never,
     Protocol,
     TypeVar,
@@ -19,7 +20,6 @@ if TYPE_CHECKING:
     from .columns import ColumnSpec
     from .errors import AsciiDocDiagnostic
     from .footnotes import FootnoteEntry
-    from .loader import FileProvider
 
 NodeT = TypeVar("NodeT", bound="Node")
 
@@ -79,13 +79,20 @@ class _NodeAttributeError(AttributeError):
                 f"'{cls_name}' is a typed Node, not a dict (no '.{name}()'); "
                 f"access typed attributes directly or use serialize_to_asg(node)."
             )
-        if name in node.attributes:
+        attrs = node.__dict__.get("attributes")
+        if isinstance(attrs, dict) and name in attrs:
             return (
                 f"'{cls_name}' has no attribute '{name}', but '{name}' is in "
                 f"node.attributes; use node.attributes.get({name!r})."
             )
         colls = list(node.get_child_collections().keys())
-        candidates = list(vars(node).keys()) + colls
+        prop_names = [
+            k
+            for cls in type(node).__mro__
+            for k, v in cls.__dict__.items()
+            if isinstance(v, property) and not k.startswith("_")
+        ]
+        candidates = list(vars(node).keys()) + colls + prop_names
         close = difflib.get_close_matches(name, candidates, n=3, cutoff=0.6)
         hint = ""
         if close:
@@ -538,7 +545,6 @@ class Document(BlockNode):
         self.base_dir: str | None = base_dir
         self.footnotes: list[FootnoteEntry] = []
         self.diagnostics: list[AsciiDocDiagnostic] = []
-        self.loader: FileProvider | None = None
 
     @property
     def document_title(self) -> str | None:
@@ -584,13 +590,9 @@ class Author(Node):
     def append(self, child: Node) -> None:
         self.inlines.append(child)
 
-    def to_asg_dict(self) -> dict[str, str]:
-        """Parse author text into ASG `$defs/author` fields."""
-        import re
-
-        raw = "".join(
-            getattr(n, "value", "") for n in self.inlines if hasattr(n, "value")
-        ).strip()
+    def _parsed_fields(self) -> dict[str, str]:
+        """Parse author plain text into structured name/address components."""
+        raw = self.plain_text.strip()
         m = re.match(r"^(.*?)(?:\s*<([^<>]+)>)?$", raw)
         name_part = m.group(1).strip() if m else raw
         address = m.group(2).strip() if (m and m.group(2)) else ""
@@ -628,6 +630,30 @@ class Author(Node):
             result["address"] = address
         return result
 
+    @property
+    def fullname(self) -> str:
+        return self._parsed_fields().get("fullname", "")
+
+    @property
+    def firstname(self) -> str:
+        return self._parsed_fields().get("firstname", "")
+
+    @property
+    def middlename(self) -> str:
+        return self._parsed_fields().get("middlename", "")
+
+    @property
+    def lastname(self) -> str:
+        return self._parsed_fields().get("lastname", "")
+
+    @property
+    def initials(self) -> str:
+        return self._parsed_fields().get("initials", "")
+
+    @property
+    def address(self) -> str:
+        return self._parsed_fields().get("address", "")
+
 
 class Revision(Node):
     """Represents a revision entry in the document header."""
@@ -651,11 +677,7 @@ class Revision(Node):
 
     def parse_attributes(self) -> dict[str, str]:
         """Parse revision line into `revnumber`, `revdate`, and `revremark` attributes."""
-        import re
-
-        raw = "".join(
-            getattr(n, "value", "") for n in self.inlines if hasattr(n, "value")
-        ).strip()
+        raw = self.plain_text.strip()
         if not raw:
             return {}
 
@@ -687,6 +709,18 @@ class Revision(Node):
         if revremark:
             attrs["revremark"] = revremark
         return attrs
+
+    @property
+    def revnumber(self) -> str:
+        return self.parse_attributes().get("revnumber", "")
+
+    @property
+    def revdate(self) -> str:
+        return self.parse_attributes().get("revdate", "")
+
+    @property
+    def revremark(self) -> str:
+        return self.parse_attributes().get("revremark", "")
 
 
 def validate_absolute_level(
@@ -842,7 +876,7 @@ class Header(Node):
         if self.authors:
             fullnames: list[str] = []
             for idx, author in enumerate(self.authors, start=1):
-                info = author.to_asg_dict()
+                info = author._parsed_fields()
                 suffix = "" if idx == 1 else f"_{idx}"
                 if "fullname" in info:
                     attrs[f"author{suffix}"] = info["fullname"]
@@ -1291,10 +1325,16 @@ class Image(BlockNode):
         if alt and "alt" not in self.attributes:
             self.attributes["alt"] = alt
 
+    @property
+    def alt(self) -> str:
+        """Alternative text from `attributes['alt']`, or empty string."""
+        raw = self.attributes.get("alt")
+        return str(raw) if raw is not None else ""
+
 
 class InlineImage(InlineNode):
     """
-    An inline-level node representing an inline image or icon macro (`image:target[]`, `icon:name[]`).
+    An inline-level node representing an inline image macro (`image:target[]`).
     """
 
     form: str = "macro"
@@ -1311,6 +1351,39 @@ class InlineImage(InlineNode):
         self.target = target
         if alt and "alt" not in self.attributes:
             self.attributes["alt"] = alt
+
+    @property
+    def alt(self) -> str:
+        """Alternative text from `attributes['alt']`, or empty string."""
+        raw = self.attributes.get("alt")
+        return str(raw) if raw is not None else ""
+
+
+class Icon(InlineNode):
+    """
+    An inline-level node representing an inline icon macro (`icon:name[]`).
+    """
+
+    form: str = "macro"
+
+    def __init__(
+        self,
+        target: str,
+        alt: str = "",
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
+        self.name = "icon"
+        self.type = "inline"
+        self.target = target
+        if alt and "alt" not in self.attributes:
+            self.attributes["alt"] = alt
+
+    @property
+    def alt(self) -> str:
+        """Alternative text from `attributes['alt']`, or empty string."""
+        raw = self.attributes.get("alt")
+        return str(raw) if raw is not None else ""
 
 
 class Audio(BlockNode):
@@ -1804,26 +1877,15 @@ class Literal(VerbatimBlockMixin, BlockNode):
         self.name = "literal"
         self.type = "block"
         self.form = form
-        # Only set delimiter if it is provided or if form is delimited
-        if delimiter is not None:
-            self.delimiter = delimiter
-        elif form == "delimited":
-            self.delimiter = "...."
+        self.delimiter: str | None = (
+            delimiter
+            if delimiter is not None
+            else ("...." if form == "delimited" else None)
+        )
         self.inlines: list[Node] = list(inlines) if inlines else []
 
     def append(self, child: Node) -> None:
         self.inlines.append(child)
-
-    @property
-    def id(self) -> str | None:
-        return self.attributes.get("id")
-
-    @id.setter
-    def id(self, value: str | None) -> None:
-        if value is None:
-            self.attributes.pop("id", None)
-        else:
-            self.attributes["id"] = value
 
     @property
     def style(self) -> str | None:
@@ -2084,6 +2146,14 @@ class ExtensionBlock(BlockNode):
             self.title = title
 
 
+class TableSections(NamedTuple):
+    """Partitioned header, body, and footer rows of a `Table`."""
+
+    header: list[TableRow]
+    body: list[TableRow]
+    footer: list[TableRow]
+
+
 class Table(BlockNode):
     """
     A block-level node representing a structured table.
@@ -2131,11 +2201,16 @@ class Table(BlockNode):
             list(columns) if columns is not None else None
         )
 
-    def partition_rows(self) -> tuple[list[TableRow], list[TableRow]]:
-        """Partition rows into `(header_rows, body_rows)` without mutating this table."""
-        if self.has_option("header") and self.rows:
-            return [self.rows[0]], list(self.rows[1:])
-        return [], list(self.rows)
+    def partition_rows(self) -> TableSections:
+        """Partition rows into `TableSections(header, body, footer)` without mutating this table."""
+        rows = list(self.rows)
+        header: list[TableRow] = []
+        footer: list[TableRow] = []
+        if rows and self.has_option("header") and not self.has_option("noheader"):
+            header = [rows.pop(0)]
+        if rows and self.has_option("footer"):
+            footer = [rows.pop()]
+        return TableSections(header=header, body=rows, footer=footer)
 
     def append(self, child: Node) -> None:
         if isinstance(child, TableRow):
@@ -2478,6 +2553,7 @@ __all__ = [
     "Ref",
     "Image",
     "InlineImage",
+    "Icon",
     "Audio",
     "Video",
     "List",
@@ -2499,6 +2575,7 @@ __all__ = [
     "Verse",
     "Open",
     "ExtensionBlock",
+    "TableSections",
     "Table",
     "TableRow",
     "TableCell",

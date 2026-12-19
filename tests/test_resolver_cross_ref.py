@@ -2,7 +2,7 @@ import pytest
 
 from asciidoctrine.asg_serializer import serialize_to_asg
 from asciidoctrine.nodes import Document, Paragraph, Ref, Section
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.resolver import SemanticResolver
 from asciidoctrine.workspace import WorkspaceCatalog
 
 pytestmark = pytest.mark.unit
@@ -29,7 +29,7 @@ def test_cross_reference_resolution() -> None:
     catalog.index_document("doc_b.adoc", doc_b)
 
     # Resolve Doc B, explicitly passing its current_file_id
-    resolver = ASGResolver(catalog=catalog, current_file_id="doc_b.adoc")
+    resolver = SemanticResolver(catalog=catalog, current_file_id="doc_b.adoc")
     resolved = resolver.resolve(doc_b)
     asg = serialize_to_asg(resolved)
 

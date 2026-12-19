@@ -12,11 +12,16 @@ from .attributes import resolve_attribute_map, substitute_attributes
 from .loader import FileProvider
 from .nodes import Document
 
+__all__ = ["resolve_docinfo"]
+
 
 def resolve_docinfo(
     doc: Document,
     resolved_attributes: dict[str, Any] | None = None,
     current_file_id: str | None = None,
+    *,
+    loader: FileProvider | None = None,
+    base_dir: str | os.PathLike[str] | None = None,
 ) -> tuple[str, str]:
     """
     Resolve shared, private, and custom `docinfo` HTML/XML files for `doc`.
@@ -56,9 +61,14 @@ def resolve_docinfo(
     if not docname:
         docname = "docinfo"
 
-    doc_loader: FileProvider | None = getattr(doc, "loader", None)
+    doc_loader: FileProvider | None = (
+        loader if loader is not None else getattr(doc, "loader", None)
+    )
+    effective_base = base_dir if base_dir is not None else doc.base_dir
     base_dir_path = (
-        Path(doc.base_dir).resolve() if doc.base_dir else Path.cwd().resolve()
+        Path(os.fspath(effective_base)).resolve()
+        if effective_base
+        else Path.cwd().resolve()
     )
 
     docinfodir = str(attrs.get("docinfodir", "")).strip()

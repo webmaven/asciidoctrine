@@ -16,6 +16,8 @@ from pathlib import Path
 
 from .errors import AsciiDocConfinementError
 
+__all__ = ["FileProvider", "FsLoader", "MemoryLoader"]
+
 
 class FileProvider(ABC):
     """
@@ -27,7 +29,7 @@ class FileProvider(ABC):
     """
 
     @abstractmethod
-    def read_text(self, path: str | Path) -> str:
+    def read_text(self, path: str | os.PathLike[str]) -> str:
         """
         Reads and returns the complete text content of a target document.
 
@@ -40,7 +42,7 @@ class FileProvider(ABC):
         pass
 
     @abstractmethod
-    def exists(self, path: str | Path) -> bool:
+    def exists(self, path: str | os.PathLike[str]) -> bool:
         """
         Checks whether the specified path exists in the provider.
 
@@ -50,7 +52,7 @@ class FileProvider(ABC):
         pass
 
     @abstractmethod
-    def is_file(self, path: str | Path) -> bool:
+    def is_file(self, path: str | os.PathLike[str]) -> bool:
         """
         Checks whether the specified path points to a readable file.
 
@@ -60,7 +62,11 @@ class FileProvider(ABC):
         pass
 
     @abstractmethod
-    def resolve_path(self, path: str | Path, base_dir: str | Path | None = None) -> str:
+    def resolve_path(
+        self,
+        path: str | os.PathLike[str],
+        base_dir: str | os.PathLike[str] | None = None,
+    ) -> str:
         """
         Resolves a path relative to a base directory or workspace root.
 
@@ -73,7 +79,9 @@ class FileProvider(ABC):
 
     @abstractmethod
     def find_files(
-        self, pattern: str = "*.adoc", base_dir: str | Path | None = None
+        self,
+        pattern: str = "*.adoc",
+        base_dir: str | os.PathLike[str] | None = None,
     ) -> list[str]:
         """
         Discovers all files matching a glob pattern within the target directory.
@@ -117,7 +125,9 @@ class FsLoader(FileProvider):
           If True, restricts file access to paths strictly contained inside `base_dir`.
         """
         self.base_dir = (
-            os.path.abspath(os.fspath(base_dir)) if base_dir else os.getcwd()
+            os.path.realpath(os.fspath(base_dir))
+            if base_dir is not None
+            else os.path.realpath(os.getcwd())
         )
         self.confined = bool(confined)
 
@@ -136,45 +146,62 @@ class FsLoader(FileProvider):
                 f"Security error: path '{target_abs_path}' is on a different drive or outside base directory '{self.base_dir}'."
             ) from exc
 
-    def read_text(self, path: str | Path) -> str:
+    def read_text(self, path: str | os.PathLike[str]) -> str:
         resolved = self.resolve_path(path)
         with open(resolved, encoding="utf-8") as f:
             return f.read()
 
-    def exists(self, path: str | Path) -> bool:
+    def exists(self, path: str | os.PathLike[str]) -> bool:
         try:
             resolved = self.resolve_path(path)
             return os.path.exists(resolved)
         except PermissionError:
             return False
 
-    def is_file(self, path: str | Path) -> bool:
+    def is_file(self, path: str | os.PathLike[str]) -> bool:
         try:
             resolved = self.resolve_path(path)
             return os.path.isfile(resolved)
         except PermissionError:
             return False
 
-    def resolve_path(self, path: str | Path, base_dir: str | Path | None = None) -> str:
-        root = os.path.abspath(str(base_dir)) if base_dir else self.base_dir
-        path_str = str(path)
+    def resolve_path(
+        self,
+        path: str | os.PathLike[str],
+        base_dir: str | os.PathLike[str] | None = None,
+    ) -> str:
+        root = (
+            os.path.realpath(os.fspath(base_dir))
+            if base_dir is not None
+            else self.base_dir
+        )
+        path_str = os.fspath(path)
         if os.path.isabs(path_str):
-            resolved = os.path.abspath(path_str)
+            resolved = os.path.realpath(path_str)
         else:
-            resolved = os.path.abspath(os.path.join(root, path_str))
+            resolved = os.path.realpath(os.path.join(root, path_str))
         self._validate_safe_path(resolved)
         return resolved
 
     def find_files(
-        self, pattern: str = "*.adoc", base_dir: str | Path | None = None
+        self,
+        pattern: str = "*.adoc",
+        base_dir: str | os.PathLike[str] | None = None,
     ) -> list[str]:
-        search_root = Path(self.resolve_path(base_dir or self.base_dir))
+        search_root = Path(
+            self.resolve_path(base_dir if base_dir is not None else self.base_dir)
+        )
         if not search_root.is_dir():
             return []
         matches: list[str] = []
         for p in search_root.rglob(pattern):
             if p.is_file():
-                matches.append(str(p.resolve()))
+                resolved_p = os.path.realpath(os.fspath(p))
+                try:
+                    self._validate_safe_path(resolved_p)
+                except AsciiDocConfinementError:
+                    continue
+                matches.append(resolved_p)
         return sorted(matches)
 
 
@@ -225,14 +252,14 @@ class MemoryLoader(FileProvider):
                 self._files[norm_k] = v
 
     @staticmethod
-    def _normalize_posix_path(path: str | Path) -> str:
-        p = str(path).replace("\\", "/")
+    def _normalize_posix_path(path: str | os.PathLike[str]) -> str:
+        p = os.fspath(path).replace("\\", "/")
         norm = posixpath.normpath(p)
         if not norm.startswith("/"):
             norm = "/" + norm
         return norm
 
-    def put(self, path: str | Path, content: str) -> None:
+    def put(self, path: str | os.PathLike[str], content: str) -> None:
         """
         Adds or updates a virtual file in the in-memory filesystem.
 
@@ -244,7 +271,11 @@ class MemoryLoader(FileProvider):
         resolved = self.resolve_path(path)
         self._files[resolved] = content
 
-    def resolve_path(self, path: str | Path, base_dir: str | Path | None = None) -> str:
+    def resolve_path(
+        self,
+        path: str | os.PathLike[str],
+        base_dir: str | os.PathLike[str] | None = None,
+    ) -> str:
         p_str = str(path).replace("\\", "/")
         if p_str.startswith("/"):
             resolved = posixpath.normpath(p_str)
@@ -262,7 +293,7 @@ class MemoryLoader(FileProvider):
                 )
         return resolved
 
-    def read_text(self, path: str | Path) -> str:
+    def read_text(self, path: str | os.PathLike[str]) -> str:
         resolved = self.resolve_path(path)
         if resolved not in self._files:
             raise FileNotFoundError(
@@ -270,7 +301,7 @@ class MemoryLoader(FileProvider):
             )
         return self._files[resolved]
 
-    def exists(self, path: str | Path) -> bool:
+    def exists(self, path: str | os.PathLike[str]) -> bool:
         try:
             resolved = self.resolve_path(path)
             if resolved in self._files:
@@ -280,7 +311,7 @@ class MemoryLoader(FileProvider):
         except PermissionError:
             return False
 
-    def is_file(self, path: str | Path) -> bool:
+    def is_file(self, path: str | os.PathLike[str]) -> bool:
         try:
             resolved = self.resolve_path(path)
             return resolved in self._files
@@ -288,7 +319,9 @@ class MemoryLoader(FileProvider):
             return False
 
     def find_files(
-        self, pattern: str = "*.adoc", base_dir: str | Path | None = None
+        self,
+        pattern: str = "*.adoc",
+        base_dir: str | os.PathLike[str] | None = None,
     ) -> list[str]:
         root = self.resolve_path(base_dir or self.base_dir)
         prefix = root if root.endswith("/") else root + "/"
