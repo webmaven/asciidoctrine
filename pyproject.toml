@@ -104,7 +104,7 @@ author = "Michael R. Bernstein"
 [tool.golem.build]
 content_dir = "docs"
 output_dir = "dist"
-theme = "default"
+theme = "malachite"
 
 [tool.golem.plugins]
 plugins = [
