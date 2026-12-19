@@ -55,6 +55,46 @@ Custom Abstract Syntax Tree (AST) for AsciiDoc parsing.
 """
 
 
+class _NodeAttributeError(AttributeError):
+    """Lazy-formatted AttributeError for Node.__getattr__ (zero overhead on hasattr/getattr)."""
+
+    __slots__ = ("_node", "_attr_name")
+
+    def __init__(self, node: Node, name: str) -> None:
+        self._node = node
+        self._attr_name = name
+        super().__init__(name)
+
+    def __str__(self) -> str:
+        node = self._node
+        name = self._attr_name
+        cls_name = type(node).__name__
+        if name == "to_dict":
+            return (
+                f"'{cls_name}' has no attribute 'to_dict'; "
+                f"use serialize_to_asg(node) instead."
+            )
+        if name in ("get", "keys", "items", "values"):
+            return (
+                f"'{cls_name}' is a typed Node, not a dict (no '.{name}()'); "
+                f"access typed attributes directly or use serialize_to_asg(node)."
+            )
+        if name in node.attributes:
+            return (
+                f"'{cls_name}' has no attribute '{name}', but '{name}' is in "
+                f"node.attributes; use node.attributes.get({name!r})."
+            )
+        colls = list(node.get_child_collections().keys())
+        candidates = list(vars(node).keys()) + colls
+        close = difflib.get_close_matches(name, candidates, n=3, cutoff=0.6)
+        hint = ""
+        if close:
+            hint = f" Did you mean: {', '.join(close)}?"
+        elif colls:
+            hint = f" Child collections: {', '.join(colls)}."
+        return f"'{cls_name}' object has no attribute '{name}'.{hint}"
+
+
 class Node:
     """
     Base class for all Abstract Syntax Tree (AST) nodes in AsciiDoc.
@@ -384,32 +424,7 @@ class Node:
         def __getattr__(self, name: str) -> Never:
             if name.startswith("_"):
                 raise AttributeError(name)
-            cls_name = type(self).__name__
-            if name == "to_dict":
-                raise AttributeError(
-                    f"'{cls_name}' has no attribute 'to_dict'; use serialize_to_asg(node) instead."
-                )
-            if name in ("get", "keys", "items", "values"):
-                raise AttributeError(
-                    f"'{cls_name}' is a typed Node, not a dict (no '.{name}()'); "
-                    f"access typed attributes directly or use serialize_to_asg(node)."
-                )
-            if name in self.attributes:
-                raise AttributeError(
-                    f"'{cls_name}' has no attribute '{name}', but '{name}' is in "
-                    f"node.attributes; use node.attributes.get({name!r})."
-                )
-            colls = list(self.get_child_collections().keys())
-            candidates = list(vars(self).keys()) + colls
-            close = difflib.get_close_matches(name, candidates, n=3, cutoff=0.6)
-            hint = ""
-            if close:
-                hint = f" Did you mean: {', '.join(close)}?"
-            elif colls:
-                hint = f" Child collections: {', '.join(colls)}."
-            raise AttributeError(
-                f"'{cls_name}' object has no attribute '{name}'.{hint}"
-            )
+            raise _NodeAttributeError(self, name)
 
 
 class InlineNode(Node):

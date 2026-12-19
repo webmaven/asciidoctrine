@@ -108,19 +108,21 @@ class ASGSerializerVisitor(NodeVisitor):
         if self.include_locations and node.location is not None:
             data["location"] = _serialize_span(node.location)
 
+        node_dict = node.__dict__
         for attr in _SIMPLE_ATTRS:
-            if hasattr(node, attr):
-                val = getattr(node, attr)
-                if val is not None:
-                    if attr == "columns" and isinstance(val, list):
-                        data[attr] = [
-                            _serialize_column(c) if isinstance(c, ColumnSpec) else c
-                            for c in val
-                        ]
-                    else:
-                        data[attr] = val
+            val = node_dict.get(attr)
+            if val is None and attr == "form":
+                val = getattr(type(node), "form", None)
+            if val is not None:
+                if attr == "columns" and isinstance(val, list):
+                    data[attr] = [
+                        _serialize_column(c) if isinstance(c, ColumnSpec) else c
+                        for c in val
+                    ]
+                else:
+                    data[attr] = val
 
-        abs_level = getattr(node, "absolute_level", None)
+        abs_level = node_dict.get("_absolute_level")
         if abs_level is not None:
             data["absolute-level"] = abs_level
 

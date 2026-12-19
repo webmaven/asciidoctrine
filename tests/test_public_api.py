@@ -79,7 +79,7 @@ def test_nodes_all_exports_every_concrete_node_class():
     defined_classes = {
         name
         for name, obj in inspect.getmembers(nodes_mod, inspect.isclass)
-        if obj.__module__ == "asciidoctrine.nodes"
+        if obj.__module__ == "asciidoctrine.nodes" and not name.startswith("_")
     }
     missing = defined_classes - exported
     assert not missing, f"Missing from asciidoctrine.nodes.__all__: {sorted(missing)}"

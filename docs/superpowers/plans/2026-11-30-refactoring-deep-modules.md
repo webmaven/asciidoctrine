@@ -444,14 +444,14 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
 
 #### Tier 2 — Downstream Pure-`Node` Migration, Renderer Templates & Public API Cleanup
 
-- [ ] **Task 8.5 (`asciidoctype` — Pure-`Node` Renderer, `ViewProvider` & Chameleon Template Migration):**
+- [x] **Task 8.5 (`asciidoctype` — Pure-`Node` Renderer, `ViewProvider` & Chameleon Template Migration):**
   - Update `AsciiDoctypeRenderer.render(self, node: Node, context: dict[str, Any] | None = None) -> str`, `asciidoctype.render(node: Node, ...)`, `ViewProvider = Callable[[Node, dict[str, Any] | None], Sequence[dict[str, Any]] | None]`, `extract_col_widths(self, node: Table)` (consuming typed `ColumnSpec` instances), and `highlight_code(self, node: Node, ...)` in `src/asciidoctype/renderer.py` to accept `asciidoctrine.Node` instances exclusively (raising `TypeError` on `dict` or non-`Node`, and dispatching inline images cleanly via `isinstance(node, InlineImage)`).
   - Remove imports of deleted `extract_plain_text`, `get_document_title`, and `partition_table_rows`; use `node.plain_text`, `doc.document_title`, and `table.partition_rows()` directly.
   - For permissive-mode dangerous URI sanitization (`javascript:`, `vbscript:`, `data:text/html`), shallow-copy `effective_node = copy.copy(node)` and clear `target`/`src` without mutating the caller's `Node`.
   - Migrate all 45 Chameleon templates under `src/asciidoctype/core_templates/{html5,xhtml}/` from `dict` `.get(...)` expressions to typed `Node` attributes/properties (`node.inlines`, `node.blocks`, `node.items`, `node.variant`, `node.id`, `node.role`, `node.attributes.get(...)`, `node.title.inlines` when `node.title` is truthy, `header.title.inlines`, `table.partition_rows()`, `FootnoteEntry` & `ColumnSpec` fields). Update `pyproject.toml` description and tests (`parse()` -> `Node` -> `render(node)`).
   - Unit tests, `.\bin\verify.ps1`, independent reviewer subagent & commit.
 
-- [ ] **Task 8.6 (`asciidocstring` & `asciidoctest` — Adopt `parse_ast()`, `SourceSpan` & Pre-Release Public API Cleanup):**
+- [x] **Task 8.6 (`asciidocstring` & `asciidoctest` — Adopt `parse_ast()`, `SourceSpan` & Pre-Release Public API Cleanup):**
   - **`asciidocstring`**: Migrate `parse_to_ast` -> `parse_ast` (`src/asciidocstring/document.py`) and `node.location[0].get("line", 1)` -> `node.location.start_line` (`src/asciidocstring/semantics.py`); keep idiomatic Python `warnings.warn()` (for `pytest -W error` / Sphinx / Griffe compatibility), make `AsciiDocSyntaxWarning` subclass `AsciiDocStringWarning` so callers have one base warning category, and rename `asciidocstring.parse(..., safe_mode=...)` to `strict: bool` (resolving the semantic collision where `asciidocstring` used `safe_mode` to mean permissive syntax fallback).
   - **`asciidoctest`**: Migrate `parse_to_ast` -> `parse_ast` (`src/asciidoctest/core.py`), export `__version__` in `src/asciidoctest/__init__.py`, and remove the duplicate pre-1.0 alias `test_docstrings = extract_and_run_docstring_tests` (updating any internal/sibling callers to `extract_and_run_docstring_tests`).
   - Unit tests and `.\bin\verify.ps1` in both repos, independent reviewer subagent & commits.
