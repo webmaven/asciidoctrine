@@ -42,12 +42,14 @@ graph LR
     B --> C[Concrete Syntax Tree]
     C --> D(Transformer)
     D --> E[Structured AST]
-    E --> F(Semantic Passes)
-    F --> G[Resolved ASG]
+    E --> F(SemanticResolver)
+    F --> G[Resolved Document]
+    G --> H(serialize_to_asg)
+    H --> I[ASG JSON]
 ....
 
-* **AST (Abstract Syntax Tree)**: Represented in `nodes.py`, this is a structural tree of the document elements.
-* **ASG (Abstract Semantic Graph)**: The final resolved state where attributes, cross-references, and includes are fully processed.
+* **AST (Abstract Syntax Tree)**: Typed `Node` tree defined in `nodes.py` (created by `parse_ast()` / `parse_ast_file()`).
+* **Resolved Document & ASG**: Semantically resolved `Document` produced by `parse()`, `parse_file()`, or `SemanticResolver().resolve(ast)`, serializable to the official ASG JSON schema via `serialize_to_asg()`.
 
 == Technical Choices
 
@@ -87,29 +89,43 @@ This package is currently under active development in tandem with the official T
 
 == Quick Start
 
-AsciiDoctrine provides a single-call `parse_to_asg()` helper for resolved ASG output, as well as `parse_to_ast()` + `resolve_to_ast()` / `ASGResolver` when you need direct access to the typed AST:
+AsciiDoctrine provides `parse()` / `parse_file()` for single-call parsing and semantic resolution into a typed `Document`, `parse_ast()` / `parse_ast_file()` when you need an unmutated syntax-level AST, `parse_inlines()` for inline fragments, `SemanticResolver` for explicit resolution, and `serialize_to_asg()` for ASG JSON dictionaries:
 
 [source,python]
 ----
-from asciidoctrine import extract_plain_text, parse_to_asg
+from asciidoctrine import SemanticResolver, parse, parse_ast, serialize_to_asg
+from asciidoctrine.nodes import Section
 
 source = """
 == Section Title
 This is a *bold* word in a paragraph.
 """
 
-# Parse and resolve raw AsciiDoc directly into an ASG dictionary
-asg = parse_to_asg(source)
+# Parse and resolve raw AsciiDoc directly into a semantic Document
+doc = parse(source)
 
-# Iterate through sections in the ASG blocks list
-for block in asg.get("blocks", []):
-    if block.get("name") == "section":
-        print(f"Found section: {extract_plain_text(block.get('title'))}")
+# Iterate through sections using typed Node helpers
+for section in doc.find_all(Section):
+    print(f"Found section: {section.title_text} ({section.plain_text!r})")
+
+# Or split into two passes explicitly and serialize to ASG JSON
+ast = parse_ast(source)
+resolved = SemanticResolver().resolve(ast)
+asg = serialize_to_asg(resolved, include_locations=False)
+assert asg["blocks"][0]["name"] == "section"
 ----
+
+=== Phase 8 (1.0) Core API Surface
+
+* **Parsing & Caching**: `parse()`, `parse_file()`, `parse_ast()`, `parse_ast_file()`, `parse_inlines()`, `parse_header()` -> `DocumentHeaderInfo`, and `clear_caches()`.
+* **Semantic Resolution & Serialization**: `SemanticResolver`, `resolve()`, `serialize_to_asg()`, and `serialize_to_asciidoc()`.
+* **Typed AST & Helpers**: `Node.plain_text`, `Document.document_title`, `Table.partition_rows()` -> `TableSections`, `SourceSpan`, `ColumnSpec`, `FootnoteEntry`, `InlineImage`, and `Icon`.
+* **Diagnostics & Errors**: `AsciiDocError` hierarchy (`AsciiDocSyntaxError`, `AsciiDocConfinementError`, `PreprocessorError`, `CircularIncludeError`), `AsciiDocDiagnostic`, and `Document.diagnostics`.
+* **Hermetic & Confined I/O**: `FsLoader(confined=True)` and `MemoryLoader(confined=True)`.
 
 === ASG Representation
 
-`parse_to_asg(source)` (or `asg.to_dict()` on a resolved `Document` node) yields a structured, spec-compliant representation matching the official AsciiDoc Language ASG schema:
+Calling `serialize_to_asg(doc, include_locations=False)` on a resolved `Document` yields a structured, spec-compliant representation matching the official AsciiDoc Language ASG schema:
 
 [source,json]
 ----
@@ -121,13 +137,9 @@ for block in asg.get("blocks", []):
       "name": "section",
       "type": "block",
       "level": 1,
-      "title": {
-        "name": "title",
-        "type": "inline",
-        "inlines": [
-          { "name": "text", "type": "string", "value": "Section Title" }
-        ]
-      },
+      "title": [
+        { "name": "text", "type": "string", "value": "Section Title" }
+      ],
       "blocks": [
         {
           "name": "paragraph",
@@ -180,11 +192,11 @@ asciidoctrine/
 │   └── asciidoctrine/          # Core parser logic
 │       ├── grammars/           # Modular EBNF grammars (blocks, inlines, shared)
 │       ├── transformers/       # CST-to-AST transformers
-│       ├── asg_helpers.py      # Headless ASG query & extraction helpers
+│       ├── asg_serializer.py   # ASG JSON serializer (serialize_to_asg)
 │       ├── earley_optimizer.py # Earley chart & SPPF hot-path optimizer
-│       ├── lark_parser.py      # Parser entry points (parse_to_ast, parse_to_asg)
+│       ├── lark_parser.py      # Parser entry points (parse, parse_ast, parse_file, parse_ast_file, parse_inlines)
 │       ├── nodes.py            # AST Node definitions
-│       ├── resolver.py         # Semantic ASG resolver
+│       ├── resolver.py         # SemanticResolver & resolve()
 │       └── __init__.py         # Public API
 ├── examples/                 # Real-world usage samples
 ├── tests/                    # Unit and integration tests
@@ -213,16 +225,16 @@ Run the official TCK test suite with:
 
 == Self-Hosted Documentation
 
-This project's documentation is authored entirely in AsciiDoc, compiled using Sphinx along with the dedicated `sphinx_asciidoctrine` plugin, and published online at link:https://webmaven.github.io/asciidoctrine/[https://webmaven.github.io/asciidoctrine/]!
+This project's documentation is authored entirely in AsciiDoc, compiled using *Golem* (`golem-docs`), and published online at link:https://webmaven.github.io/asciidoctrine/[https://webmaven.github.io/asciidoctrine/]!
 
 Build and view the documentation locally:
 [source,bash]
 ----
 # Compile HTML documentation
-sphinx-build -b html docs/ docs/_build/html
+golem build --clean
 
 # Open in your browser (macOS example)
-open docs/_build/html/index.html
+open dist/index.html
 ----
 
 == Contributing

@@ -182,7 +182,7 @@ AsciiDoctrine Support::
 | *Floating Contentless Anchors*
 | link:https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/spec/outline.adoc#user-content-ids--reference-names[Outline]
 | -
-| [.status-full]#link:https://github.com/webmaven/asciidoctrine/blob/main/src/asciidoctrine/docutils_backend.py[Fully Supported]#
+| [.status-full]#link:https://github.com/webmaven/asciidoctrine/blob/main/src/asciidoctrine/lark_parser.py[Fully Supported]#
 
 | *Conditional Preprocessor Directives*
 | link:https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/spec/outline.adoc#user-content-conditional-directives[Outline]
@@ -212,7 +212,7 @@ AsciiDoctrine Support::
 | *Checklists*
 | link:https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/spec/outline.adoc#user-content-checklists[Outline]
 | -
-| [.status-full]#link:https://github.com/webmaven/asciidoctrine/blob/main/src/asciidoctrine/docutils_backend.py[Fully Supported]#
+| [.status-full]#link:https://github.com/webmaven/asciidoctrine/blob/main/src/asciidoctrine/lark_parser.py[Fully Supported]#
 
 | *Block Passthroughs*
 | link:https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/spec/outline.adoc#user-content-passthroughs[Outline]

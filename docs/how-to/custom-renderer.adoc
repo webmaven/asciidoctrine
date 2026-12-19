@@ -14,7 +14,7 @@ This tutorial demonstrates how to traverse and render the resolved Abstract Sema
 
 == Understanding the ASG Structure
 
-Calling `parse_to_asg(source)` parses and resolves an AsciiDoc document directly into a standard Python dictionary representation of the ASG. 
+Calling `serialize_to_asg(parse(source))` parses and resolves an AsciiDoc document into a standard Python dictionary representation of the ASG. 
 
 The dictionary follows a highly structured, semantic schema matching the official AsciiDoc Language Specification:
 
@@ -34,7 +34,7 @@ Below is the complete, self-contained, and executable Python code for the Markdo
 [source,python]
 ----
 from typing import Any
-from asciidoctrine import parse_to_asg
+from asciidoctrine import parse, serialize_to_asg
 
 class MarkdownRenderer:
     """
@@ -163,8 +163,8 @@ This is a *bold* word, a `monospace` term, and a [.highlight]#highlighted phrase
 * Advanced tables
 """
 
-# 1. Parse & Resolve directly to an ASG dictionary
-asg_dict = parse_to_asg(asciidoc_source)
+# 1. Parse & resolve to a semantic Document, then serialize to an ASG dictionary
+asg_dict = serialize_to_asg(parse(asciidoc_source))
 
 # 2. Instantiate and execute the custom renderer
 renderer = MarkdownRenderer()

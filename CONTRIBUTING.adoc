@@ -137,7 +137,7 @@ Each TCK test lives under `tests/tck_harness/tests/<kind>/<element>/` (where
 2. **Write `<case-name>-input.adoc`**: Keep the input focused on a single
    element, variant, or edge case.
 3. **Author `<case-name>-output.json`**: You can inspect the current parser +
-   resolver output (`parse_to_ast` followed by `ASGResolver(ast).resolve(ast)`)
+   resolver output (`parse_ast(source)` followed by `SemanticResolver().resolve(ast)` and `serialize_to_asg(doc)`)
    as a starting point, then verify every field against the ASG schema. Do not
    codify parser or ASG bugs as expected output -- if the parser diverges from
    the specification, file an issue rather than baking the divergence into the

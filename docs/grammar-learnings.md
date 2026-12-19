@@ -1,14 +1,14 @@
 # AsciiDoctrine Grammar & Parser Learnings
 
-Read this document on demand when editing src/asciidoctrine/grammar.lark, transformers, or parser/preprocessor rules.
+Read this document on demand when editing `src/asciidoctrine/grammars/*.lark`, `grammar.py`, transformers, or parser/preprocessor rules.
 
 ## 📝 Architectural & Parser Learnings
 
 The following key learnings and design decisions have been consolidated to prevent redundant research and preserve architectural context:
 
 ### 1. AST vs. ASG Attribute Separation
-- **AST (Abstract Syntax Tree)**: Created by `parse_to_ast()`. Retains all syntactic block nodes, including `:name: value` (`attribute_entry` nodes), for syntax-level testing and coordinate/formatting tools.
-- **ASG (Abstract Semantic Graph)**: Resolved by `ASGResolver.resolve()`. Standalone `attribute_entry` and `comment` block nodes are **consumed and filtered out** from structural parent lists (`blocks`, `items`, etc.), while their values are resolved and mapped directly to the root `"attributes"` dictionary on the resolved document.
+- **AST (Abstract Syntax Tree)**: Created by `parse_ast()`. Retains all syntactic block nodes, including `:name: value` (`attribute_entry` nodes), for syntax-level testing and coordinate/formatting tools.
+- **ASG (Abstract Semantic Graph)**: Resolved by `SemanticResolver.resolve()` and serialized by `serialize_to_asg()`. Standalone `attribute_entry` and `comment` block nodes are **consumed and filtered out** from structural parent lists (`blocks`, `items`, etc.), while their values are resolved and mapped directly to the root `"attributes"` dictionary on the resolved document.
 
 ### 2. Mixed Shorthand, Named, and Positional Attribute Parsing
 - In `lark_parser.py`, `attribute_list` handles attributes split by comma (respecting quotes).
@@ -28,7 +28,7 @@ The following key learnings and design decisions have been consolidated to preve
 - `Listing` and `Literal` retain `id`, `language` (`Listing`), and `style` read/write accessors mapped to `self.attributes`.
 
 ### 5. AST to ASG Node Structure Mapping
-To facilitate producing a TCK-compliant Resolved Abstract Semantic Graph (ASG), the internal AST structure in `nodes.py` aligns directly with the official ASG schema. Each node implements a polymorphic `to_dict()` method producing compliant output:
+To facilitate producing a TCK-compliant Resolved Abstract Semantic Graph (ASG), the internal AST structure in `nodes.py` aligns directly with the official ASG schema. Calling `serialize_to_asg(node)` in `asg_serializer.py` produces compliant output:
 - `Document`: `{"name": "document", "type": "block", "blocks": [], "attributes": {}, "header": {}}`
 - `Paragraph`: `{"name": "paragraph", "type": "block", "inlines": []}`
 - `Text`: `{"name": "text", "type": "string", "value": "text content"}`

@@ -37,9 +37,13 @@ class WorkspaceCatalog:
 
     [source,python]
     ----
+    from asciidoctrine import WorkspaceCatalog, parse_ast
+
+    doc = parse_ast("[[intro]]\\n== Intro")
     catalog = WorkspaceCatalog()
     catalog.index_document("main.adoc", doc)
     target_node = catalog.by_fqid.get("main.adoc#intro")
+    assert target_node is not None
     ----
     """
 
@@ -87,23 +91,46 @@ class WorkspaceBuilder:
     """
     Orchestrate multi-pass parsing and semantic resolution for a workspace of AsciiDoc files.
 
-    `WorkspaceBuilder` coordinates directory discovery, raw un-mutated AST parsing, global symbol table indexing
-    via `WorkspaceCatalog`, and interdocument reference resolution via `SemanticResolver`.
+    `WorkspaceBuilder` coordinates directory discovery, raw un-mutated AST parsing, global
+    symbol table indexing via `WorkspaceCatalog`, and cross-reference resolution via
+    `SemanticResolver`.
 
     *Parameters:*
 
-    `workspace_root`:: Canonical path or prefix to the root directory of the AsciiDoc project.
-    `lark_parser_instance`:: Optional custom parser engine instance overriding default `parse_ast`.
+    `workspace_root`:: Path or prefix to the root directory of the AsciiDoc project.
+    `parser`:: Optional custom parser callable or object overriding default `parse_ast`.
     `loader`:: Optional `FileProvider` (`FsLoader` or `MemoryLoader`) supplying files.
+    `strict`:: Whether to parse workspace files in strict syntax mode (defaults to `True`).
+    `macro_handlers`:: Optional mapping of macro names to `MacroHandler` callables.
 
     *Attributes:*
 
     `workspace_root`:: Absolute canonical `Path` or root string identifier.
     `loader`:: `FileProvider` resource loader.
-    `parser`:: Optional custom parser engine instance.
+    `parser`:: Optional custom parser callable or object.
+    `strict`:: Strict syntax mode flag forwarded to `parse_ast()`.
+    `macro_handlers`:: Optional custom macro handler mapping forwarded to `SemanticResolver`.
     `catalog`:: Central global symbol table mapping all anchor IDs across the workspace.
-    `raw_documents`:: Map of platform-agnostic file IDs to raw, un-mutated `Document` AST instances.
-    `resolved_asg_graphs`:: Map of file IDs to fully-resolved ASG dictionaries.
+    `raw_documents`:: Map of platform-agnostic file IDs to raw, un-mutated `Document` ASTs.
+    `resolved_documents`:: Map of file IDs to resolved semantic `Document` instances.
+    `diagnostics`:: Aggregated `AsciiDocDiagnostic` list collected during resolution.
+
+    *Example:*
+
+    [source,python]
+    ----
+    from asciidoctrine import MemoryLoader, WorkspaceBuilder
+
+    loader = MemoryLoader(
+        {
+            "index.adoc": "= Home\\n\\nSee xref:guide.adoc#s1[].\\n",
+            "guide.adoc": "== [[s1]]Guide\\n\\nBody.\\n",
+        },
+        base_dir="/workspace",
+    )
+    docs = WorkspaceBuilder("/workspace", loader=loader).build()
+    assert "guide.adoc" in docs
+    ----
     """
 
     def __init__(

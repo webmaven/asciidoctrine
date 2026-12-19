@@ -337,6 +337,26 @@ def parse_ast(
 ) -> Document:
     """
     Parse raw AsciiDoc source text into an unresolved syntax-level `Document` AST.
+
+    *Parameters:*
+
+    `source`:: Raw AsciiDoc document text.
+    `base_dir`:: Optional base directory for resolving `include::` directives.
+    `preprocess_directives`:: When `True`, expand `include::` and conditionals.
+    `strict`:: When `True`, raise on syntax errors; otherwise attach diagnostics.
+    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
+    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
+    `loader`:: Optional `FileProvider` used by the preprocessor for includes.
+
+    *Returns:*
+
+    An unresolved syntax-level `Document` AST.
+
+    *Raises:*
+
+    `AsciiDocSyntaxError`:: On syntax errors when `strict=True`.
+    `PreprocessorError`:: On invalid or missing directives when `strict=True`.
+    `AsciiDocConfinementError`:: When an include violates loader confinement.
     """
     return _parse_ast_impl(
         source=source,
@@ -396,7 +416,30 @@ def parse_ast_file(
     extra_opaque_schemes: Sequence[str] | None = None,
     loader: FileProvider | None = None,
 ) -> Document:
-    """Read a UTF-8 AsciiDoc file from `path` (via `loader` when provided) and parse it into an unresolved `Document`."""
+    """
+    Read a UTF-8 AsciiDoc file and parse it into an unresolved `Document` AST.
+
+    *Parameters:*
+
+    `path`:: Path to the AsciiDoc source file (resolved via `loader` if provided).
+    `base_dir`:: Optional base directory for file and `include::` resolution.
+    `preprocess_directives`:: When `True`, expand `include::` and conditionals.
+    `strict`:: When `True`, raise on syntax errors; otherwise attach diagnostics.
+    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
+    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
+    `loader`:: Optional `FileProvider` for reading `path` and any includes.
+
+    *Returns:*
+
+    An unresolved syntax-level `Document` AST with `location.file` stamped.
+
+    *Raises:*
+
+    `FileNotFoundError`:: If `path` does not exist.
+    `AsciiDocSyntaxError`:: On syntax errors when `strict=True`.
+    `PreprocessorError`:: On invalid or missing directives when `strict=True`.
+    `AsciiDocConfinementError`:: When `path` or an include violates confinement.
+    """
     source, effective_base, display_path = _read_via_loader_or_path(
         path, base_dir=base_dir, loader=loader
     )
@@ -427,6 +470,29 @@ def parse(
 ) -> Document:
     """
     Parse raw AsciiDoc source text and resolve it into a semantic `Document`.
+
+    *Parameters:*
+
+    `source`:: Raw AsciiDoc document text.
+    `base_dir`:: Optional base directory for resolving includes and docinfo.
+    `preprocess_directives`:: When `True`, expand `include::` and conditionals.
+    `strict`:: When `True`, raise on syntax errors; otherwise attach diagnostics.
+    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
+    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
+    `loader`:: Optional `FileProvider` used for includes and docinfo.
+    `catalog`:: Optional `WorkspaceCatalog` for cross-file xref resolution.
+    `current_file_id`:: Relative file ID of the document (defaults to `"root"`).
+    `macro_handlers`:: Optional mapping of macro names to `MacroHandler` callables.
+
+    *Returns:*
+
+    A semantically resolved `Document`.
+
+    *Raises:*
+
+    `AsciiDocSyntaxError`:: On syntax errors when `strict=True`.
+    `PreprocessorError`:: On invalid or missing directives when `strict=True`.
+    `AsciiDocConfinementError`:: When an include violates loader confinement.
     """
     from .resolver import SemanticResolver
 
@@ -461,7 +527,33 @@ def parse_file(
     current_file_id: str | None = None,
     macro_handlers: Mapping[str, MacroHandler] | None = None,
 ) -> Document:
-    """Read a UTF-8 AsciiDoc file from `path` (via `loader` when provided) and parse + resolve it into a semantic `Document`."""
+    """
+    Read a UTF-8 AsciiDoc file and parse + resolve it into a semantic `Document`.
+
+    *Parameters:*
+
+    `path`:: Path to the AsciiDoc source file (resolved via `loader` if provided).
+    `base_dir`:: Optional base directory for file, include, and docinfo resolution.
+    `preprocess_directives`:: When `True`, expand `include::` and conditionals.
+    `strict`:: When `True`, raise on syntax errors; otherwise attach diagnostics.
+    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
+    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
+    `loader`:: Optional `FileProvider` for reading `path`, includes, and docinfo.
+    `catalog`:: Optional `WorkspaceCatalog` for cross-file xref resolution.
+    `current_file_id`:: Optional file ID override; derived from `path` if omitted.
+    `macro_handlers`:: Optional mapping of macro names to `MacroHandler` callables.
+
+    *Returns:*
+
+    A semantically resolved `Document` with `location.file` stamped.
+
+    *Raises:*
+
+    `FileNotFoundError`:: If `path` does not exist.
+    `AsciiDocSyntaxError`:: On syntax errors when `strict=True`.
+    `PreprocessorError`:: On invalid or missing directives when `strict=True`.
+    `AsciiDocConfinementError`:: When `path` or an include violates confinement.
+    """
     from .resolver import SemanticResolver
 
     source, effective_base, display_path = _read_via_loader_or_path(
@@ -498,7 +590,21 @@ def parse_inlines(
     extra_opaque_schemes: Sequence[str] | None = None,
 ) -> list[Node]:
     """
-    Parse a string containing only inline formatting directly into a list of AST inline nodes.
+    Parse an inline-only AsciiDoc string into a list of AST inline nodes.
+
+    *Parameters:*
+
+    `source`:: Raw inline AsciiDoc text.
+    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
+    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
+
+    *Returns:*
+
+    `list[Node]` of parsed inline AST nodes (empty list when `source` is empty).
+
+    *Raises:*
+
+    `AsciiDocSyntaxError`:: If inline syntax parsing fails.
     """
     if not source:
         return []

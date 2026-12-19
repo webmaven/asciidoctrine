@@ -99,15 +99,20 @@ class FsLoader(FileProvider):
     Concrete filesystem provider backed by the host operating system.
 
     `FsLoader` reads files from the local disk and enforces path traversal security
-    constraints when `safe_mode` is enabled.
+    constraints when `confined=True` is enabled.
 
     *Example:*
+
     [source,python]
     ----
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
     from asciidoctrine.loader import FsLoader
 
-    loader = FsLoader(base_dir="/docs", safe_mode=True)
-    content = loader.read_text("chapter1/intro.adoc")
+    with TemporaryDirectory() as tmp:
+        (Path(tmp) / "intro.adoc").write_text("= Intro\\n", encoding="utf-8")
+        loader = FsLoader(base_dir=tmp, confined=True)
+        assert loader.read_text("intro.adoc") == "= Intro\\n"
     ----
     """
 

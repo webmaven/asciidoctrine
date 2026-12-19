@@ -3,37 +3,50 @@
 
 == Resolve Cross-Document References
 
-Use `WorkspaceBuilder` to index all `.adoc` files in a directory and resolve inter-document `xref:` links:
+Use `WorkspaceBuilder` to index all `.adoc` files in a workspace and resolve inter-document `xref:` links (pass an on-disk path like `WorkspaceBuilder("docs/")` to use `FsLoader(confined=True)`, or supply a `MemoryLoader` for in-memory workspaces):
 
 [source,python]
 ----
-from asciidoctrine import WorkspaceBuilder
+from asciidoctrine import MemoryLoader, WorkspaceBuilder
 
-builder = WorkspaceBuilder("docs/")
+loader = MemoryLoader(
+    {
+        "index.adoc": "= Index\n\nSee xref:guide.adoc#setup[].\n",
+        "guide.adoc": "== [[setup]]Setup\n\nInstall with pip.\n",
+    },
+    base_dir="/workspace",
+)
+builder = WorkspaceBuilder("/workspace", loader=loader)
 docs = builder.build()
+assert "guide.adoc" in docs
 ----
 
 == Confine `include::` Directives with `FsLoader` or `MemoryLoader`
 
 [source,python]
 ----
-from asciidoctrine import MemoryLoader, parse_to_ast
+from asciidoctrine import MemoryLoader, parse_ast
 
 loader = MemoryLoader({
     "main.adoc": "= Main\n\ninclude::part.adoc[]\n",
     "part.adoc": "Included paragraph.\n",
 })
-doc = parse_to_ast(loader.read_text("main.adoc"), loader=loader, base_dir=".")
+doc = parse_ast(loader.read_text("main.adoc"), loader=loader)
+assert "Included paragraph." in doc.plain_text
 ----
 
 == Register a Portable `MacroHandler`
 
 [source,python]
 ----
-from asciidoctrine import ExtensionBlock, parse_to_asg
+from asciidoctrine import ExtensionBlock, Node, SemanticResolver, parse
 
-def badge_macro(target: str, attrs: dict, *, inline: bool):
-    return ExtensionBlock(kind="badge", attributes={"label": target, **attrs})
+def badge_macro(node: Node, resolver: SemanticResolver) -> ExtensionBlock:
+    target = node.attributes.get("target", "")
+    return ExtensionBlock(kind="badge", attributes={"label": target, **node.attributes})
 
-asg = parse_to_asg("badge::beta[]\n", macro_handlers={"badge": badge_macro})
+doc = parse("badge::beta[]\n", macro_handlers={"badge": badge_macro})
+ext = doc.find_first(ExtensionBlock)
+assert ext is not None and ext.kind == "badge"
+assert ext.attributes["label"] == "beta"
 ----

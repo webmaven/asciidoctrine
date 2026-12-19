@@ -29,8 +29,10 @@ def resolve_docinfo(
     *Parameters:*
 
     `doc`:: Root `Document` AST node.
-    `resolved_attributes`:: Optional pre-resolved attribute dictionary; computed from `doc.attributes` if omitted.
-    `current_file_id`:: Optional relative file identifier used as a fallback for `docname`.
+    `resolved_attributes`:: Optional pre-resolved attribute map; derived if omitted.
+    `current_file_id`:: Optional relative file ID used as a fallback for `docname`.
+    `loader`:: Optional `FileProvider` used to resolve and read docinfo files.
+    `base_dir`:: Optional base directory overriding `doc.base_dir`.
 
     *Returns:*
 

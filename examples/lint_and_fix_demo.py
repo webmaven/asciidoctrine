@@ -6,7 +6,7 @@ This example demonstrates how to leverage AsciiDoctrine's parsed Abstract Syntax
 NodeTransformer, and Native Serializer to build an automated formatting and linting tool.
 """
 
-from asciidoctrine import parse_to_ast, serialize_to_asciidoc
+from asciidoctrine import parse_ast, serialize_to_asciidoc
 from asciidoctrine.nodes import Node, Paragraph, Section, Span
 
 
@@ -32,9 +32,8 @@ class FormattingLinter:
             for block in node.blocks:
                 # Example rule: Strip completely empty paragraphs
                 if isinstance(block, Paragraph) and not block.inlines:
-                    self.warnings.append(
-                        f"Line {getattr(block, 'start_line', '?')}: Removed empty Paragraph block"
-                    )
+                    line = block.location.start_line if block.location else "?"
+                    self.warnings.append(f"Line {line}: Removed empty Paragraph block")
                     continue  # Skip / remove this block
                 fixed_blocks.append(self.lint_and_fix(block))
             node.blocks = fixed_blocks
@@ -58,11 +57,12 @@ class FormattingLinter:
         # Rule 1: Warn on and clean up obsolete unconstrained monospace double backticks
         if (
             isinstance(node, Span)
-            and node.variant == "monospace"
+            and node.variant == "code"
             and node.form == "unconstrained"
         ):
+            line = node.location.start_line if node.location else "?"
             self.warnings.append(
-                f"Line {getattr(node, 'start_line', '?')}: Found unconstrained monospace double-backticks. "
+                f"Line {line}: Found unconstrained monospace double-backticks. "
                 "Standardizing to constrained single-backticks."
             )
             node.form = "constrained"
@@ -72,8 +72,9 @@ class FormattingLinter:
             if "style" in node.attributes and node.attributes["style"] == "source":
                 # Ensure a language is set if style is source
                 if "language" not in node.attributes:
+                    line = node.location.start_line if node.location else "?"
                     self.warnings.append(
-                        f"Line {getattr(node, 'start_line', '?')}: Verbatim source block lacks a declared language."
+                        f"Line {line}: Verbatim source block lacks a declared language."
                     )
 
 
@@ -103,7 +104,7 @@ print("Hello World")
     print("==========================\n")
 
     # 1. Parse the original document to AST
-    ast = parse_to_ast(sample_asciidoc)
+    ast = parse_ast(sample_asciidoc)
 
     # 2. Run our formatting linter & fixer
     linter = FormattingLinter()

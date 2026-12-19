@@ -15,7 +15,7 @@ AsciiDoctrine is designed to provide a structured, type-safe representation of A
 * *TCK Validation*: Ensures standard-compliant rendering by validating its pipeline against the official AsciiDoc Technology Compatibility Kit (TCK) test suites.
 * *Precise Source Coordinate Mapping & User-Friendly Diagnostics*: Enables robust IDE integrations, clear human-readable compiler error diagnostics with translated terminal tokens, and syntactical formatting tools by attaching optional line and column coordinates to every structural block and inline element.
 * *Attribute and Macro Resolution & Graceful Cross-References*: Implements standard AsciiDoc dynamic attribute substitutions, conditional preprocessor passes, multi-file includes, block/inline macros, and resilient cross-reference resolution that records non-fatal warnings instead of hard crashes.
-* *Docinfo Metadata Integration*: Discovers shared and private docinfo files (`docinfo.html`, `<docname>-docinfo.html`), performs attribute substitution, and injects header/footer markup into HTML output while respecting `safe_mode` boundaries.
+* *Docinfo Metadata Integration*: Discovers shared and private docinfo files (`docinfo.html`, `<docname>-docinfo.html`), performs attribute substitution, and injects header/footer markup into resolved `Docinfo` metadata while respecting loader confinement boundaries (`FsLoader(confined=True)`).
 * *Wasm and Pyodide Portability*: Runs seamlessly inside browsers and serverless sandboxes via pure-Python, zero-native-dependency Pyodide builds.
 
 This documentation is authored in AsciiDoc and compiled using *Golem* (`golem-docs`).
@@ -42,60 +42,69 @@ pip install asciidoctrine
 
 == Quick Start
 
-AsciiDoctrine implements a two-pass resolution pipeline. First, parse the raw source to a syntax-level AST. Then, resolve the AST to a semantic, queryable Abstract Semantic Graph (ASG):
+AsciiDoctrine implements a two-pass resolution pipeline. First, parse the raw source to a syntax-level `Document` AST with `parse_ast()`. Then, resolve it with `SemanticResolver` (or call `parse()` directly) and optionally convert to an ASG dictionary with `serialize_to_asg()`:
 
 [source,python]
 ----
-from asciidoctrine import parse_to_asg, parse_to_ast
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine import SemanticResolver, parse, parse_ast, serialize_to_asg
+from asciidoctrine.nodes import Section
 
 source = """
 == Section Title
 This is a *bold* word and a [.highlight]#key concept# in a paragraph.
 """
 
-# 1. Parse raw source to syntax-level AST
-ast = parse_to_ast(source)
+# 1. Parse raw source to syntax-level Document AST
+ast = parse_ast(source)
 
-# 2. Resolve to semantic ASG (resolves attributes, includes, and filters comments)
-resolver = ASGResolver()
-asg = resolver.resolve(ast)
+# 2. Resolve to semantic Document (resolves attributes, footnotes, xrefs, and filters comments)
+resolver = SemanticResolver()
+doc = resolver.resolve(ast)
 
 # Or parse and resolve in one call:
-asg = parse_to_asg(source)
+doc = parse(source)
 
-# Iterate through sections in the ASG blocks list
-for block in asg.get("blocks", []):
-    if block.get("name") == "section":
-        # The title is a list of inline nodes in the ASG schema
-        title_nodes = block.get("title", [])
-        title_text = "".join(node.get("value", "") for node in title_nodes if node.get("name") == "text")
-        print(f"Found section: {title_text}")
+# Inspect typed nodes directly
+for section in doc.find_all(Section):
+    print(f"Found section: {section.title_text}")
+
+# Serialize to an ASG JSON-compatible dictionary
+asg = serialize_to_asg(doc, include_locations=False)
+assert asg["blocks"][0]["name"] == "section"
 ----
 
 === Multi-File Workspace Resolution
 
-To parse an entire folder directory of AsciiDoc files and resolve interdocument cross-references (`\xref:other.adoc#anchor[]` or `\<<other.adoc#anchor,label>>`), use `WorkspaceBuilder`:
+To parse an entire directory of AsciiDoc files (via `FsLoader(confined=True)` by default, or `MemoryLoader` for in-memory workspaces) and resolve interdocument cross-references (`\xref:other.adoc#anchor[]` or `\<<other.adoc#anchor,label>>`), use `WorkspaceBuilder`:
 
 [source,python]
 ----
-from asciidoctrine import WorkspaceBuilder
+from asciidoctrine import Document, MemoryLoader, WorkspaceBuilder
 
-# 1. Initialize builder targeting your documentation root
-builder = WorkspaceBuilder("/path/to/docs")
+loader = MemoryLoader(
+    {
+        "index.adoc": "= Home\n\nSee xref:subfolder/chapter1.adoc#intro[].\n",
+        "subfolder/chapter1.adoc": "== [[intro]]Chapter 1\n\nContent.\n",
+    },
+    base_dir="/workspace",
+)
+
+# 1. Initialize builder targeting your workspace root (or pass a disk path for FsLoader(confined=True))
+builder = WorkspaceBuilder("/workspace", loader=loader)
 
 # 2. Run 3-pass pipeline (scan -> index symbols -> resolve cross-references)
-asg_graphs = builder.build()
+documents: dict[str, Document] = builder.build()
 
-# Access resolved ASG dictionary for any relative file ID
-doc_asg = asg_graphs["subfolder/chapter1.adoc"]
+# Access the resolved semantic Document for any relative file ID
+doc = documents["subfolder/chapter1.adoc"]
+assert doc.name == "document"
 ----
 
 ---
 
 == ASG Representation
 
-Calling `asg.to_dict()` yields a structured, spec-compliant representation matching the official AsciiDoc Language ASG schema:
+Calling `serialize_to_asg(doc, include_locations=False)` yields a structured, spec-compliant representation matching the official AsciiDoc Language ASG schema:
 
 [source,json]
 ----
@@ -189,10 +198,10 @@ The parser operates in a multi-pass pipeline to handle the inherent complexity o
                             |  [Abstract Syntax Tree (AST)]---+
                             v
            +---------------------------------+
-           |       ASG Semantic Resolver     |
+           |        SemanticResolver         |
            +---------------------------------+
                             |
-                            |  [Abstract Semantic Graph (ASG)]
+                            |  [Resolved Document / ASG]
                             v
            +---------------------------------+
            |       Publishing Backends       |

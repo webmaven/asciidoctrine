@@ -138,11 +138,11 @@ pytest -n0 --cov=src --cov-report=term-missing -k "not functional"
    - Ensure the new release section is documented at the top of `CHANGELOG.adoc`.
 
 3. **Verify Documentation and Sandboxes**:
-   - Rebuild HTML documentation locally to ensure zero errors:
+   - Rebuild HTML documentation locally with Golem and verify links to ensure zero errors:
 +
 [source,bash]
 ----
-sphinx-build -a -E -b html docs docs/_build/html
+golem build --clean && golem check --strict
 ----
 
 4. **Verify GHA Status on main**:

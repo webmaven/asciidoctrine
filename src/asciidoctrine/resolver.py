@@ -91,9 +91,16 @@ class SemanticResolver(NodeTransformer):
 
     *Parameters:*
 
-    `catalog`:: Optional `WorkspaceCatalog` for multi-file workspace resolution. Defaults to a new empty catalog.
-    `current_file_id`:: Relative file ID of the document being resolved (defaults to `"root"`).
-    `macro_handlers`:: Optional mapping of macro names to `MacroHandler` callables for expanding custom block and inline macros.
+    `catalog`:: Optional `WorkspaceCatalog` for multi-file workspace resolution.
+    `current_file_id`:: Relative file ID of the document being resolved (`"root"`).
+    `macro_handlers`:: Optional mapping of macro names to `MacroHandler` callables.
+    `loader`:: Optional `FileProvider` passed to `resolve_docinfo()`.
+    `base_dir`:: Optional base directory passed to `resolve_docinfo()`.
+
+    *Attributes:*
+
+    `diagnostics`:: `list[AsciiDocDiagnostic]` collected during the resolution pass.
+    `footnotes`:: Property returning collected `list[FootnoteEntry]` items.
     """
 
     def __init__(

@@ -107,17 +107,16 @@ class Node:
     Base class for all Abstract Syntax Tree (AST) nodes in AsciiDoc.
 
     `Node` provides tree navigation, child collection indexing, attribute management,
-    and serialization methods to convert nodes into ASG-compatible dictionaries or
-    traverse them recursively.
+    and traversal helpers (`walk()`, `find_all()`, `find_first()`, `pretty()`).
+    Use `serialize_to_asg(node)` to convert nodes into ASG-compatible dictionaries.
 
     *Attributes:*
 
-    `children`:: List of generic child `Node` instances.
     `name`:: Canonical node name identifier (e.g. `"document"`, `"section"`, `"paragraph"`).
-    `type`:: Structural node categorization (e.g. `"block"`, `"inline"`, `"string"`, `"metadata"`).
-    `attributes`:: Mapping of AsciiDoc element attributes (e.g. id, role, title, style, options).
+    `type`:: Structural node categorization (`"block"`, `"inline"`, `"string"`, `"metadata"`).
+    `attributes`:: Mapping of AsciiDoc element attributes (e.g. id, role, style, options).
     `title`:: Optional `Title` node or title AST representation.
-    `location`:: Optional source location coordinate map containing line and column indices.
+    `location`:: Optional `SourceSpan` with inclusive 1-based line and column coordinates.
 
     *Example:*
 
@@ -493,22 +492,21 @@ class Document(BlockNode):
     """
     The root node of an AsciiDoc document AST.
 
-    `Document` encapsulates the top-level structure of an AsciiDoc file,
-    including the optional document `Header` (with title, authors, revision, and document attributes),
-    injected `Docinfo` metadata, body block elements, and footnotes.
+    `Document` encapsulates the top-level structure of an AsciiDoc file, including the
+    optional document `Header` (title, authors, revision, and document attributes),
+    injected `Docinfo` metadata, body block elements, footnotes, and diagnostics.
 
     *Attributes:*
 
     `blocks`:: List of top-level `BlockNode` elements constituting the document body.
-    `header`:: Optional `Header` node containing document title, authors, and document-level attributes.
+    `header`:: Optional `Header` node with document title, authors, revision, and attrs.
     `docinfo`:: Optional `Docinfo` node holding injected raw HTML header/footer content.
-    `base_dir`:: Base directory path used during parsing to resolve relative file includes.
-    `safe_mode`:: Security confinement level (0 = unsafe, 1 = safe, 2 = server).
-    `is_preprocessed`:: Boolean flag indicating if directives were expanded during preprocessing.
+    `base_dir`:: Base directory path used during parsing to resolve relative includes.
+    `is_preprocessed`:: Boolean flag indicating if directives were expanded.
     `included_files`:: List of file path strings included during document preprocessing.
-    `footnotes`:: List of resolved footnote dictionaries collected across the document.
-    `loader`:: Optional `FileProvider` instance used to read source documents and included resources.
-    `title`:: Optional document title, represented as a `Title` node or normalized from a sequence of inline AST nodes.
+    `footnotes`:: `list[FootnoteEntry]` of resolved footnotes collected across the document.
+    `diagnostics`:: `list[AsciiDocDiagnostic]` collected by permissive parsing or resolution.
+    `title`:: Optional document title `Title` node.
 
     *Example:*
 
@@ -2110,8 +2108,8 @@ class ExtensionBlock(BlockNode):
     A canonical block node for domain-specific plugin and macro extensions.
 
     Keeps `node.name == "extension"` while carrying a semantic `kind` identifier
-    (serialized as `"kind"` in `to_dict()`), so `NodeVisitor` dispatch remains intact
-    and downstream renderers can route on `kind`.
+    (serialized as `"kind"` by `serialize_to_asg()`), so `NodeVisitor` dispatch
+    remains intact and downstream renderers can route on `kind`.
 
     *Attributes:*
 
@@ -2154,14 +2152,15 @@ class Table(BlockNode):
     """
     A block-level node representing a structured table.
 
-    Tables in AsciiDoc are enclosed in +|===+ delimiters and consist of one or more `TableRow`
-    elements containing `TableCell` instances. Tables support column specifications, cell alignments,
-    spans (colspans, rowspans), and nested block-level content.
+    Tables in AsciiDoc are enclosed in +|===+ delimiters and consist of one or more
+    `TableRow` elements containing `TableCell` instances. Tables support column
+    specifications, cell alignments, spans (colspans, rowspans), nested block-level
+    content, and `partition_rows() -> TableSections`.
 
     *Attributes:*
 
     `rows`:: List of `TableRow` instances composing the rows of the table.
-    `columns`:: Optional list of resolved column metadata dictionaries.
+    `columns`:: Optional `list[ColumnSpec] | None` of resolved column specifications.
     `attributes`:: Block attributes mapping (e.g., `"cols"`, `"options"`, `"title"`, `"id"`).
 
     *Example:*

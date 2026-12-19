@@ -14,7 +14,7 @@ pip install asciidoctrine
 
 [source,python]
 ----
-from asciidoctrine import parse_to_ast, parse_to_asg
+from asciidoctrine import parse, parse_ast, serialize_to_asg
 
 source = """= Hello AsciiDoc
 :author: Ada Lovelace
@@ -22,8 +22,9 @@ source = """= Hello AsciiDoc
 Welcome to *AsciiDoctrine*.
 """
 
-ast = parse_to_ast(source)
-asg = parse_to_asg(source)
+ast = parse_ast(source)
+doc = parse(source)
+asg = serialize_to_asg(doc, include_locations=False)
 print(asg["name"], len(asg["blocks"]))
 ----
 
@@ -31,17 +32,18 @@ print(asg["name"], len(asg["blocks"]))
 
 [source,python]
 ----
-from asciidoctrine import NodeVisitor, Paragraph, parse_to_ast
+from asciidoctrine import NodeVisitor, parse_ast
+from asciidoctrine.nodes import Paragraph
 
 class ParagraphCounter(NodeVisitor):
     def __init__(self) -> None:
         self.count = 0
 
-    def visit_Paragraph(self, node: Paragraph) -> None:
+    def visit_paragraph(self, node: Paragraph) -> None:
         self.count += 1
 
 counter = ParagraphCounter()
-counter.visit(parse_to_ast("First.\n\nSecond.\n"))
+counter.visit(parse_ast("First.\n\nSecond.\n"))
 assert counter.count == 2
 ----
 
@@ -49,8 +51,8 @@ assert counter.count == 2
 
 [source,python]
 ----
-from asciidoctrine import parse_to_ast, serialize_to_asciidoc
+from asciidoctrine import parse_ast, serialize_to_asciidoc
 
-doc = parse_to_ast("= Title\n\nBody text.\n")
+doc = parse_ast("= Title\n\nBody text.\n")
 print(serialize_to_asciidoc(doc))
 ----
