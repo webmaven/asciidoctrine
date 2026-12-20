@@ -1,0 +1,8 @@
+[
+  {
+    "name": "menu",
+    "type": "inline",
+    "menu": "File",
+    "items": ["Save", "As"]
+  }
+]

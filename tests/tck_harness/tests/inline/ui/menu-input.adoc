@@ -1,0 +1,4 @@
+= UI macro
+:experimental:
+
+menu:File[Save > As]
