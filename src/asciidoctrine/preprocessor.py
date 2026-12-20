@@ -9,11 +9,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from .errors import (
+    AsciiDocDiagnostic,
     CircularIncludeError,
     PreprocessorError,
     PreprocessorWarning,
 )
 from .loader import FileProvider, FsLoader
+from .nodes import SourceSpan
 
 
 @dataclass
@@ -34,6 +36,7 @@ class ConditionalStack:
     def __init__(self, strict: bool = True) -> None:
         self.stack: list[ConditionalFrame] = []
         self.strict = strict
+        self.last_warning: str | None = None
 
     def push(self, active: bool, name: str, directive: str) -> None:
         self.stack.append(
@@ -41,6 +44,7 @@ class ConditionalStack:
         )
 
     def pop(self, name: str = "") -> ConditionalFrame | None:
+        self.last_warning = None
         if not self.stack:
             return None
 
@@ -49,8 +53,8 @@ class ConditionalStack:
             msg = f"Mismatched endif target: expected '{top.name}', got '{name}'"
             if self.strict:
                 raise PreprocessorError(msg)
-            else:
-                warnings.warn(msg, PreprocessorWarning, stacklevel=2)
+            self.last_warning = msg
+            warnings.warn(msg, PreprocessorWarning, stacklevel=2)
 
         return self.stack.pop()
 
@@ -114,6 +118,36 @@ class Preprocessor:
         self.is_preprocessed = False
         self.included_files_set: set[str] = set()
         self.line_map: dict[int, tuple[str, int]] = {}
+        self.diagnostics: list[AsciiDocDiagnostic] = []
+
+    def _record_warning(
+        self,
+        code: str,
+        message: str,
+        current_file: str,
+        line_num: int,
+        *,
+        target: str | None = None,
+        emit_warning: bool = True,
+    ) -> None:
+        span = SourceSpan(
+            start_line=line_num,
+            start_col=1,
+            end_line=line_num,
+            end_col=1,
+            file=None if current_file == "<root>" else current_file,
+        )
+        self.diagnostics.append(
+            AsciiDocDiagnostic(
+                severity="warning",
+                code=code,
+                message=message,
+                target=target,
+                span=span,
+            )
+        )
+        if emit_warning:
+            warnings.warn(message, PreprocessorWarning, stacklevel=3)
 
     def _parse_ifeval_operand(self, val: str) -> Any:
         """
@@ -354,14 +388,14 @@ class Preprocessor:
                     if current_file != "<root>"
                     else "<root>"
                 )
-                warnings.warn(
+                self._record_warning(
+                    "missing-include",
                     f"Include file not found: {target_file_path}",
-                    PreprocessorWarning,
-                    stacklevel=2,
+                    current_file,
+                    line_num,
+                    target=include_path,
                 )
-                return (
-                    f"Unresolved directive in {parent_file} - include::{include_path}[]"
-                )
+                return f"Unresolved directive in {parent_file} - include::{include_path}[]\n"
             raise PreprocessorError(f"Include file not found: {target_file_path}")
 
         # Check if target_file_path is already in the include stack
@@ -538,11 +572,13 @@ class Preprocessor:
         )
 
         if len(delimiter_stack) != initial_depth:
-            warnings.warn(
+            self._record_warning(
+                "unbalanced-delimiters",
                 f"Include file '{include_path}' has unbalanced block delimiters. "
                 f"Block delimiters should not be opened or closed across file boundaries.",
-                PreprocessorWarning,
-                stacklevel=2,
+                current_file,
+                line_num,
+                target=include_path,
             )
 
         return processed_content
@@ -589,6 +625,15 @@ class Preprocessor:
         if endif_match:
             target_name = endif_match.group(1).strip()
             conditional_stack.pop(target_name)
+            if conditional_stack.last_warning is not None:
+                self._record_warning(
+                    "unbalanced-conditional",
+                    conditional_stack.last_warning,
+                    current_file,
+                    line_num,
+                    target=target_name or None,
+                    emit_warning=False,
+                )
             return True
 
         # 2. ifdef::attr[] or ifdef::attr[shorthand]
@@ -727,12 +772,14 @@ class Preprocessor:
                 if line_strip == expected_closer:
                     # Check same-length nesting violation
                     if metadata_pending:
-                        warnings.warn(
+                        self._record_warning(
+                            "verbatim-nesting",
                             f"Same-length nesting of verbatim block '{in_verbatim}' with delimiter '{line_strip}' "
                             f"detected at line {line_num}. This violates the AsciiDoc specification and will terminate "
                             f"the outer block prematurely.",
-                            PreprocessorWarning,
-                            stacklevel=2,
+                            current_file,
+                            line_num,
+                            target=in_verbatim,
                         )
                     # Convert to synthetic outer end tag
                     line = f"--ASCIIDOCTRINE_OUTER_{in_verbatim.upper()}_END_{len(line_strip)}--\n"

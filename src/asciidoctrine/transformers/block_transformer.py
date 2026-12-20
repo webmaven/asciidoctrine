@@ -854,17 +854,27 @@ class BlockTransformer(BaseTransformer):
     def open_block_legacy(self, meta: Any, children: list[Any]) -> Open:
         import warnings
 
-        warnings.warn(
-            "The legacy '--' open block delimiter is deprecated. Use '~~~~' (or longer) tilde delimiters instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return cast(
+        from ..errors import AsciiDocDiagnostic
+
+        msg = "The legacy '--' open block delimiter is deprecated. Use '~~~~' (or longer) tilde delimiters instead."
+        warnings.warn(msg, DeprecationWarning, stacklevel=2)
+        node = cast(
             Open,
             self._set_location_from_children(
                 self._build_open_block(children), children
             ),
         )
+        diag_list: list[AsciiDocDiagnostic] | None = getattr(self, "diagnostics", None)
+        if diag_list is not None:
+            diag_list.append(
+                AsciiDocDiagnostic(
+                    severity="warning",
+                    code="deprecated-syntax",
+                    message=msg,
+                    span=node.location,
+                )
+            )
+        return node
 
     @v_args(meta=True)
     def open_block_4(self, meta: Any, children: list[Any]) -> Open:

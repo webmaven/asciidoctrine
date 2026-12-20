@@ -198,3 +198,62 @@ def test_exception_hierarchy_and_document_diagnostics() -> None:
     assert "malformed_dlist_term" in codes
     assert "unresolved_xref" in codes
     assert all(isinstance(d, AsciiDocDiagnostic) for d in doc.diagnostics)
+
+
+def test_preprocessor_and_legacy_delimiter_diagnostics_on_document(
+    tmp_path: Any,
+) -> None:
+    """Preprocessor and legacy '--' warnings populate Document.diagnostics with accurate spans."""
+    from asciidoctrine import FsLoader, parse_ast, parse_ast_file
+
+    # 1. Missing include (strict=False) records missing-include with accurate line
+    doc_missing = parse_ast(
+        "= Doc\n\ninclude::does-not-exist.adoc[]\n",
+        base_dir=tmp_path,
+        strict=False,
+    )
+    missing_diags = [d for d in doc_missing.diagnostics if d.code == "missing-include"]
+    assert len(missing_diags) == 1
+    assert missing_diags[0].severity == "warning"
+    assert missing_diags[0].line == 3
+    assert missing_diags[0].target == "does-not-exist.adoc"
+
+    # 2. Legacy '--' open block records deprecated-syntax in strict=True with accurate line + file
+    adoc_file = tmp_path / "legacy.adoc"
+    adoc_file.write_text("= Title\n\n--\nInside open block.\n--\n", encoding="utf-8")
+    doc_legacy = parse_ast_file(
+        adoc_file,
+        loader=FsLoader(base_dir=tmp_path, confined=True),
+        strict=True,
+    )
+    dep_diags = [d for d in doc_legacy.diagnostics if d.code == "deprecated-syntax"]
+    assert len(dep_diags) == 1
+    assert dep_diags[0].severity == "warning"
+    assert dep_diags[0].line == 3
+    assert dep_diags[0].file is not None and dep_diags[0].file.endswith("legacy.adoc")
+
+    # 3. Mismatched endif:: (strict=False) records unbalanced-conditional at line 3
+    doc_cond = parse_ast(
+        ":foo:\nifdef::foo[]\nendif::bar[]\n",
+        strict=False,
+    )
+    cond_diags = [d for d in doc_cond.diagnostics if d.code == "unbalanced-conditional"]
+    assert len(cond_diags) == 1
+    assert cond_diags[0].line == 3
+
+    # 4. Unbalanced block delimiters across an include:: record unbalanced-delimiters in strict=True
+    part_open = tmp_path / "open_half.adoc"
+    part_open.write_text("====\nOpened inside include\n", encoding="utf-8")
+    part_close = tmp_path / "close_half.adoc"
+    part_close.write_text("Closed inside include\n====\n", encoding="utf-8")
+    doc_unbal = parse_ast(
+        "= Doc\n\ninclude::open_half.adoc[]\ninclude::close_half.adoc[]\n",
+        base_dir=tmp_path,
+        strict=True,
+    )
+    unbal_diags = [
+        d for d in doc_unbal.diagnostics if d.code == "unbalanced-delimiters"
+    ]
+    assert len(unbal_diags) == 2
+    assert unbal_diags[0].line == 3
+    assert unbal_diags[1].line == 4

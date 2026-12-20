@@ -12,7 +12,7 @@ from lark import Discard, Lark, Token, Transformer, v_args
 from lark.exceptions import UnexpectedInput
 
 from ..attributes import resolve_node_to_string
-from ..errors import AsciiDocSyntaxError, _format_expected_terminals
+from ..errors import AsciiDocDiagnostic, AsciiDocSyntaxError, _format_expected_terminals
 from ..grammar import DEFAULT_GRAMMAR
 from ..list_continuations import merge_consecutive_lists
 from ..nodes import (
@@ -118,6 +118,7 @@ class AsciiDocTransformer(
         self._extra_opaque_schemes = extra_opaque_schemes
         self._inline_parser_factory = inline_parser_factory
         self.attributes: dict[str, list[Node]] = {}
+        self.diagnostics: list[AsciiDocDiagnostic] = []
 
     def _parse_raw_inline_token(self, tok: Token) -> list[Node]:
         raw = str(tok.value)

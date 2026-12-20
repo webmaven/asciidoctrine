@@ -273,12 +273,13 @@ def _parse_ast_impl(
             filepath=origin_file,
         ) from e
     try:
-        ast_root = document_transformer.AsciiDocTransformer(
+        transformer = document_transformer.AsciiDocTransformer(
             strict=strict,
             extra_authority_schemes=tuple(extra_authority_schemes or ()),
             extra_opaque_schemes=tuple(extra_opaque_schemes or ()),
             inline_parser_factory=_get_inline_parser,
-        ).transform(tree)
+        )
+        ast_root = transformer.transform(tree)
     except VisitError as e:
         if isinstance(e.orig_exc, errors.AsciiDocSyntaxError):
             try:
@@ -304,6 +305,54 @@ def _parse_ast_impl(
 
     if filepath is not None:
         _stamp_file_on_spans(ast_root, filepath)
+
+    for pre_diag in preprocessor.diagnostics:
+        if (
+            pre_diag.span is not None
+            and pre_diag.span.file is None
+            and filepath is not None
+        ):
+            pre_diag = errors.AsciiDocDiagnostic(
+                severity=pre_diag.severity,
+                code=pre_diag.code,
+                message=pre_diag.message,
+                target=pre_diag.target,
+                span=SourceSpan(
+                    start_line=pre_diag.span.start_line,
+                    start_col=pre_diag.span.start_col,
+                    end_line=pre_diag.span.end_line,
+                    end_col=pre_diag.span.end_col,
+                    file=filepath,
+                ),
+            )
+        ast_root.diagnostics.append(pre_diag)
+
+    for tr_diag in transformer.diagnostics:
+        span = tr_diag.span
+        if span is not None:
+            origin_file, origin_line = preprocessor.line_map.get(
+                span.start_line, (span.file, span.start_line)
+            )
+            if origin_file == "<root>":
+                origin_file = filepath
+            elif origin_file is None:
+                origin_file = filepath
+            line_delta = origin_line - span.start_line
+            span = SourceSpan(
+                start_line=origin_line,
+                start_col=span.start_col,
+                end_line=span.end_line + line_delta,
+                end_col=span.end_col,
+                file=origin_file,
+            )
+            tr_diag = errors.AsciiDocDiagnostic(
+                severity=tr_diag.severity,
+                code=tr_diag.code,
+                message=tr_diag.message,
+                target=tr_diag.target,
+                span=span,
+            )
+        ast_root.diagnostics.append(tr_diag)
 
     source_lines = processed_source.splitlines()
     if strict:
