@@ -75,18 +75,18 @@ def test_parse_ast_file_and_parse_file(tmp_path: Path):
 
 
 def test_lark_parser_syntax_errors_and_unclosed_footnote():
-    from asciidoctrine import errors as err_mod
+    from asciidoctrine import _lark_diagnostics as diag_mod
     from asciidoctrine.errors import AsciiDocSyntaxError
 
     # 1. _check_unclosed_inline_footnote handles nested brackets and malformed footnotes
     with pytest.raises(AsciiDocSyntaxError, match="Unclosed inline footnote"):
-        err_mod._check_unclosed_inline_footnote(
+        diag_mod._check_unclosed_inline_footnote(
             "See footnote:[outer [inner] unclosed\n",
             {1: ("<root>", 1)},
             RuntimeError("orig"),
         )
     # Closed footnote followed by no raise
-    err_mod._check_unclosed_inline_footnote(
+    diag_mod._check_unclosed_inline_footnote(
         "See footnote:[closed [ok]] fine\n",
         {1: ("<root>", 1)},
         RuntimeError("orig"),
@@ -96,7 +96,7 @@ def test_lark_parser_syntax_errors_and_unclosed_footnote():
     class FakeExc:
         expected = {"__ANON_0", "__ANON_1"}
 
-    assert err_mod._format_expected_terminals(FakeExc()) == ""
+    assert diag_mod._format_expected_terminals(FakeExc()) == ""
 
 
 def test_parse_inlines_empty_and_raw_inline_edge_cases():
@@ -354,21 +354,12 @@ def test_resolve_list_continuations_edge_cases():
     assert len(res_solo) == 1
 
 
-def test_earley_helpers_and_cache_fallback(monkeypatch, tmp_path):
+def test_earley_helpers_and_cache_fallback():
     from lark.grammar import NonTerminal, Rule
 
     from asciidoctrine import earley_optimizer as eo
     from asciidoctrine import lark_parser as lp
     from asciidoctrine.earley_optimizer import Item
-
-    # _get_cache_dir fallback on OSError
-    monkeypatch.setattr(lp.platformdirs, "user_cache_dir", lambda _name: str(tmp_path))
-
-    def fail_touch(*_a, **_kw):
-        raise OSError("read-only")
-
-    monkeypatch.setattr(lp.Path, "touch", fail_touch)
-    assert lp._get_cache_dir() == lp.Path(lp.tempfile.gettempdir())
 
     # _FastItem.__eq__ paths
     r = Rule(NonTerminal("s"), [])

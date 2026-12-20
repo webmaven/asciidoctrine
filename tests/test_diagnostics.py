@@ -5,11 +5,11 @@ import pytest
 from lark.exceptions import UnexpectedInput, UnexpectedToken
 
 from asciidoctrine import serialize_to_asg
-from asciidoctrine.errors import (
+from asciidoctrine._lark_diagnostics import (
     _TERMINAL_NAMES,
-    AsciiDocSyntaxError,
     _format_expected_terminals,
 )
+from asciidoctrine.errors import AsciiDocSyntaxError
 from asciidoctrine.lark_parser import (
     parse_ast,
     parse_inlines,

@@ -1,7 +1,6 @@
 import pytest
 
 from asciidoctrine.lark_parser import (
-    _get_cache_dir,
     _get_document_parser,
     _get_inline_parser,
     clear_caches,
@@ -99,28 +98,3 @@ def test_legacy_ast_cache_removed():
     assert not hasattr(lp, "_cached_parse_to_ast")
     with pytest.raises(TypeError):
         parse_ast("= Hello", use_cache=True)  # type: ignore[call-arg]
-
-
-def test_get_cache_dir_returns_writable_path():
-    """Verify _get_cache_dir returns an existing, writable Path."""
-    import os
-
-    cache_dir = _get_cache_dir()
-    assert cache_dir.exists()
-    assert cache_dir.is_dir()
-    assert os.access(cache_dir, os.W_OK)
-
-
-def test_get_cache_dir_fallback_on_unwritable(monkeypatch, tmp_path):
-    """Verify _get_cache_dir falls back to tempfile.gettempdir() when user cache dir fails."""
-    import tempfile
-    from pathlib import Path
-
-    import asciidoctrine.lark_parser as lp
-
-    def fail_user_cache_dir(*args, **kwargs):
-        return str(tmp_path / "nonexistent" / "deep" / "\x00invalid")
-
-    monkeypatch.setattr("platformdirs.user_cache_dir", fail_user_cache_dir)
-    cache_dir = lp._get_cache_dir()
-    assert cache_dir == Path(tempfile.gettempdir())

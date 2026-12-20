@@ -11,8 +11,9 @@ from typing import Any, cast
 from lark import Discard, Lark, Token, Transformer, v_args
 from lark.exceptions import UnexpectedInput
 
+from .._lark_diagnostics import _format_expected_terminals
 from ..attributes import resolve_node_to_string
-from ..errors import AsciiDocDiagnostic, AsciiDocSyntaxError, _format_expected_terminals
+from ..errors import AsciiDocDiagnostic, AsciiDocSyntaxError
 from ..grammar import DEFAULT_GRAMMAR
 from ..list_continuations import merge_consecutive_lists
 from ..nodes import (

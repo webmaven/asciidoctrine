@@ -32,10 +32,8 @@ from .header import DocumentHeaderInfo, parse_header
 from .lark_parser import (
     clear_caches,
     might_contain_listings,
-    parse,
     parse_ast,
     parse_ast_file,
-    parse_file,
     parse_inlines,
 )
 from .loader import FileProvider, FsLoader, MemoryLoader
@@ -52,6 +50,7 @@ from .nodes import (
     SourceSpan,
     TableSections,
 )
+from .pipeline import parse, parse_file
 from .preprocessor import IncludeScanResult, scan_includes
 from .resolver import (
     MacroHandler,

@@ -11,7 +11,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar, cast
 
-from . import workspace
+from . import catalog as _catalog
 from .attributes import resolve_attribute_map, substitute_attributes
 from .columns import parse_cols
 from .docinfo import resolve_docinfo
@@ -105,14 +105,14 @@ class SemanticResolver(NodeTransformer):
 
     def __init__(
         self,
-        catalog: workspace.WorkspaceCatalog | None = None,
+        catalog: _catalog.WorkspaceCatalog | None = None,
         current_file_id: str = "root",
         macro_handlers: Mapping[str, MacroHandler] | None = None,
         *,
         loader: FileProvider | None = None,
         base_dir: str | os.PathLike[str] | None = None,
     ) -> None:
-        self.catalog = catalog if catalog is not None else workspace.WorkspaceCatalog()
+        self.catalog = catalog if catalog is not None else _catalog.WorkspaceCatalog()
         self.current_file_id: str = current_file_id
         self.loader = loader
         self.base_dir = base_dir
@@ -473,7 +473,7 @@ class SemanticResolver(NodeTransformer):
 def resolve(
     node: NodeT,
     *,
-    catalog: workspace.WorkspaceCatalog | None = None,
+    catalog: _catalog.WorkspaceCatalog | None = None,
     current_file_id: str = "root",
     macro_handlers: Mapping[str, MacroHandler] | None = None,
     loader: FileProvider | None = None,

@@ -6,34 +6,26 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Any
 
-import platformdirs
 from lark import Lark
 from lark.exceptions import UnexpectedInput, VisitError
 
-from . import auditor, errors, grammar, list_continuations
+from . import _lark_diagnostics, auditor, errors, grammar, list_continuations
 from .earley_optimizer import optimize_earley_parser
 from .loader import FileProvider
 from .nodes import Document, Node, Paragraph, SourceSpan, Text
 from .preprocessor import Preprocessor
 from .transformers import document_transformer
 
-if TYPE_CHECKING:
-    from .resolver import MacroHandler
-    from .workspace import WorkspaceCatalog
-
 __all__ = [
     "clear_caches",
     "might_contain_listings",
-    "parse",
     "parse_ast",
     "parse_ast_file",
-    "parse_file",
     "parse_inlines",
 ]
 
@@ -102,31 +94,6 @@ def _build_plain_prose_document(
 _PARSER_LOCK = threading.RLock()
 _DOCUMENT_PARSERS: dict[tuple[str, float, tuple[str, ...], tuple[str, ...]], Lark] = {}
 _INLINE_PARSERS: dict[tuple[str, float, tuple[str, ...], tuple[str, ...]], Lark] = {}
-
-
-def _get_cache_dir() -> Path:
-    """
-    Resolve the cache directory for asciidoctrine grammar and artifacts.
-
-    Attempts to use `platformdirs.user_cache_dir("asciidoctrine")`. If that directory
-    cannot be created or is not writable, falls back to `tempfile.gettempdir()`.
-
-    *Returns:*
-
-    `Path` instance representing a writable cache directory.
-    """
-    try:
-        cache_dir = Path(platformdirs.user_cache_dir("asciidoctrine"))
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        probe = cache_dir / ".asciidoctrine_cache_probe"
-        try:
-            probe.touch()
-            probe.unlink()
-        except OSError:
-            return Path(tempfile.gettempdir())
-        return cache_dir
-    except (OSError, ValueError):
-        return Path(tempfile.gettempdir())
 
 
 def clear_caches() -> None:
@@ -340,7 +307,7 @@ def _parse_ast_impl(
         origin_file, origin_line = preprocessor.line_map.get(e.line, (None, e.line))
         if (origin_file is None or origin_file == "<root>") and filepath is not None:
             origin_file = filepath
-        expected_str = errors._format_expected_terminals(e)
+        expected_str = _lark_diagnostics._format_expected_terminals(e)
         context_display = f"{context}\n{expected_str}" if expected_str else context
         message = (
             f"Syntax error at line {origin_line}, column {e.column}.\n{context_display}"
@@ -348,7 +315,7 @@ def _parse_ast_impl(
         if origin_file and origin_file != "<root>":
             message = f"Syntax error in {os.path.basename(origin_file)} at line {origin_line}, column {e.column}.\n{context_display}"
         try:
-            errors._check_unclosed_inline_footnote(
+            _lark_diagnostics._check_unclosed_inline_footnote(
                 processed_source, preprocessor.line_map, e
             )
         except errors.AsciiDocSyntaxError as fn_err:
@@ -373,7 +340,7 @@ def _parse_ast_impl(
     except VisitError as e:
         if isinstance(e.orig_exc, errors.AsciiDocSyntaxError):
             try:
-                errors._check_unclosed_inline_footnote(
+                _lark_diagnostics._check_unclosed_inline_footnote(
                     processed_source, preprocessor.line_map, e.orig_exc
                 )
             except errors.AsciiDocSyntaxError as fn_err:
@@ -592,132 +559,12 @@ def parse_ast_file(
     )
 
 
-def parse(
-    source: str,
-    *,
-    base_dir: str | os.PathLike[str] | None = None,
-    preprocess_directives: bool = True,
-    strict: bool = True,
-    extra_authority_schemes: Sequence[str] | None = None,
-    extra_opaque_schemes: Sequence[str] | None = None,
-    loader: FileProvider | None = None,
-    catalog: WorkspaceCatalog | None = None,
-    current_file_id: str = "root",
-    macro_handlers: Mapping[str, MacroHandler] | None = None,
-) -> Document:
-    """
-    Parse raw AsciiDoc source text and resolve it into a semantic `Document`.
+def __getattr__(name: str) -> Any:
+    if name in ("parse", "parse_file"):
+        from . import pipeline
 
-    *Parameters:*
-
-    `source`:: Raw AsciiDoc document text.
-    `base_dir`:: Optional base directory for resolving includes and docinfo.
-    `preprocess_directives`:: When `True`, expand `include::` and conditionals.
-    `strict`:: When `True`, raise on syntax errors; otherwise attach diagnostics.
-    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
-    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
-    `loader`:: Optional `FileProvider` used for includes and docinfo.
-    `catalog`:: Optional `WorkspaceCatalog` for cross-file xref resolution.
-    `current_file_id`:: Relative file ID of the document (defaults to `"root"`).
-    `macro_handlers`:: Optional mapping of macro names to `MacroHandler` callables.
-
-    *Returns:*
-
-    A semantically resolved `Document`.
-
-    *Raises:*
-
-    `AsciiDocSyntaxError`:: On syntax errors when `strict=True`.
-    `PreprocessorError`:: On invalid or missing directives when `strict=True`.
-    `AsciiDocConfinementError`:: When an include violates loader confinement.
-    """
-    from .resolver import SemanticResolver
-
-    doc = parse_ast(
-        source,
-        base_dir=base_dir,
-        preprocess_directives=preprocess_directives,
-        strict=strict,
-        extra_authority_schemes=extra_authority_schemes,
-        extra_opaque_schemes=extra_opaque_schemes,
-        loader=loader,
-    )
-    return SemanticResolver(
-        catalog=catalog,
-        current_file_id=current_file_id,
-        macro_handlers=macro_handlers,
-        loader=loader,
-        base_dir=doc.base_dir,
-    ).resolve(doc, in_place=True)
-
-
-def parse_file(
-    path: str | os.PathLike[str],
-    *,
-    base_dir: str | os.PathLike[str] | None = None,
-    preprocess_directives: bool = True,
-    strict: bool = True,
-    extra_authority_schemes: Sequence[str] | None = None,
-    extra_opaque_schemes: Sequence[str] | None = None,
-    loader: FileProvider | None = None,
-    catalog: WorkspaceCatalog | None = None,
-    current_file_id: str | None = None,
-    macro_handlers: Mapping[str, MacroHandler] | None = None,
-) -> Document:
-    """
-    Read a UTF-8 AsciiDoc file and parse + resolve it into a semantic `Document`.
-
-    *Parameters:*
-
-    `path`:: Path to the AsciiDoc source file (resolved via `loader` if provided).
-    `base_dir`:: Optional base directory for file, include, and docinfo resolution.
-    `preprocess_directives`:: When `True`, expand `include::` and conditionals.
-    `strict`:: When `True`, raise on syntax errors; otherwise attach diagnostics.
-    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
-    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
-    `loader`:: Optional `FileProvider` for reading `path`, includes, and docinfo.
-    `catalog`:: Optional `WorkspaceCatalog` for cross-file xref resolution.
-    `current_file_id`:: Optional file ID override; derived from `path` if omitted.
-    `macro_handlers`:: Optional mapping of macro names to `MacroHandler` callables.
-
-    *Returns:*
-
-    A semantically resolved `Document` with `location.file` stamped.
-
-    *Raises:*
-
-    `FileNotFoundError`:: If `path` does not exist.
-    `AsciiDocSyntaxError`:: On syntax errors when `strict=True`.
-    `PreprocessorError`:: On invalid or missing directives when `strict=True`.
-    `AsciiDocConfinementError`:: When `path` or an include violates confinement.
-    """
-    from .resolver import SemanticResolver
-
-    source, effective_base, display_path = _read_via_loader_or_path(
-        path, base_dir=base_dir, loader=loader
-    )
-    doc = _parse_ast_impl(
-        source=source,
-        base_dir=effective_base,
-        preprocess_directives=preprocess_directives,
-        strict=strict,
-        extra_authority_schemes=extra_authority_schemes,
-        extra_opaque_schemes=extra_opaque_schemes,
-        loader=loader,
-        filepath=display_path,
-    )
-    resolved_file_id = (
-        current_file_id
-        if current_file_id is not None
-        else _derive_file_id(display_path, effective_base)
-    )
-    return SemanticResolver(
-        catalog=catalog,
-        current_file_id=resolved_file_id,
-        macro_handlers=macro_handlers,
-        loader=loader,
-        base_dir=effective_base,
-    ).resolve(doc, in_place=True)
+        return getattr(pipeline, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def parse_inlines(
@@ -759,7 +606,7 @@ def parse_inlines(
         tree = parser.parse(source)
     except UnexpectedInput as e:
         context = e.get_context(source)
-        expected_str = errors._format_expected_terminals(e)
+        expected_str = _lark_diagnostics._format_expected_terminals(e)
         context_display = f"{context}\n{expected_str}" if expected_str else context
         message = (
             f"Syntax error at line {e.line}, column {e.column}.\n{context_display}"
