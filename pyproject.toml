@@ -84,7 +84,7 @@ quote-style = "double"
 line-ending = "lf"
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.11"
 strict = true
 packages = ["asciidoctrine"]
 mypy_path = "src"
