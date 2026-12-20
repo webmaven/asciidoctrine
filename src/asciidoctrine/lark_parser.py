@@ -233,6 +233,7 @@ def _parse_ast_impl(
     extra_opaque_schemes: Sequence[str] | None = None,
     loader: FileProvider | None = None,
     filepath: str | None = None,
+    emit_warnings: bool = True,
 ) -> Document:
     first_lf = source.find("\n")
     if first_lf != -1 and first_lf > 0 and source[first_lf - 1] == "\r":
@@ -281,6 +282,7 @@ def _parse_ast_impl(
         preprocess_directives=preprocess_directives,
         strict=strict,
         loader=loader,
+        emit_warnings=emit_warnings,
     )
     processed_source = preprocessor.process(source)
 
@@ -440,6 +442,7 @@ def parse_ast(
     extra_authority_schemes: Sequence[str] | None = None,
     extra_opaque_schemes: Sequence[str] | None = None,
     loader: FileProvider | None = None,
+    emit_warnings: bool = True,
 ) -> Document:
     """
     Parse raw AsciiDoc source text into an unresolved syntax-level `Document` AST.
@@ -472,6 +475,7 @@ def parse_ast(
         extra_authority_schemes=extra_authority_schemes,
         extra_opaque_schemes=extra_opaque_schemes,
         loader=loader,
+        emit_warnings=emit_warnings,
     )
 
 
@@ -519,6 +523,7 @@ def parse_ast_file(
     extra_authority_schemes: Sequence[str] | None = None,
     extra_opaque_schemes: Sequence[str] | None = None,
     loader: FileProvider | None = None,
+    emit_warnings: bool = True,
 ) -> Document:
     """
     Read a UTF-8 AsciiDoc file and parse it into an unresolved `Document` AST.
@@ -556,6 +561,7 @@ def parse_ast_file(
         extra_opaque_schemes=extra_opaque_schemes,
         loader=loader,
         filepath=display_path,
+        emit_warnings=emit_warnings,
     )
 
 

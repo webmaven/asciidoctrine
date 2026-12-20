@@ -31,6 +31,7 @@ def parse(
     catalog: WorkspaceCatalog | None = None,
     current_file_id: str = "root",
     macro_handlers: Mapping[str, MacroHandler] | None = None,
+    emit_warnings: bool = True,
 ) -> Document:
     """Parse raw AsciiDoc source text and resolve it into a semantic `Document`."""
     doc = parse_ast(
@@ -41,6 +42,7 @@ def parse(
         extra_authority_schemes=extra_authority_schemes,
         extra_opaque_schemes=extra_opaque_schemes,
         loader=loader,
+        emit_warnings=emit_warnings,
     )
     return SemanticResolver(
         catalog=catalog,
@@ -63,6 +65,7 @@ def parse_file(
     catalog: WorkspaceCatalog | None = None,
     current_file_id: str | None = None,
     macro_handlers: Mapping[str, MacroHandler] | None = None,
+    emit_warnings: bool = True,
 ) -> Document:
     """Read a UTF-8 AsciiDoc file and parse + resolve it into a semantic `Document`."""
     source, effective_base, display_path = _read_via_loader_or_path(
@@ -77,6 +80,7 @@ def parse_file(
         extra_opaque_schemes=extra_opaque_schemes,
         loader=loader,
         filepath=display_path,
+        emit_warnings=emit_warnings,
     )
     resolved_file_id = (
         current_file_id

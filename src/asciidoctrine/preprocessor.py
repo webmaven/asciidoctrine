@@ -32,6 +32,7 @@ def scan_includes(
     base_dir: str | os.PathLike[str] | None = None,
     loader: FileProvider | None = None,
     strict: bool = False,
+    emit_warnings: bool = False,
 ) -> IncludeScanResult:
     """Scan *source* for ``include::`` dependencies using `Preprocessor` only (no Lark parsing)."""
     normalized = source.replace("\r\n", "\n").replace("\r", "\n")
@@ -43,6 +44,7 @@ def scan_includes(
         preprocess_directives=True,
         strict=strict,
         loader=loader,
+        emit_warnings=emit_warnings,
     )
     preprocessor.process(normalized)
     return IncludeScanResult(
@@ -66,9 +68,10 @@ class ConditionalStack:
     named endif matching and validation.
     """
 
-    def __init__(self, strict: bool = True) -> None:
+    def __init__(self, strict: bool = True, *, emit_warnings: bool = True) -> None:
         self.stack: list[ConditionalFrame] = []
         self.strict = strict
+        self.emit_warnings = emit_warnings
         self.last_warning: str | None = None
 
     def push(self, active: bool, name: str, directive: str) -> None:
@@ -87,7 +90,8 @@ class ConditionalStack:
             if self.strict:
                 raise PreprocessorError(msg)
             self.last_warning = msg
-            warnings.warn(msg, PreprocessorWarning, stacklevel=2)
+            if self.emit_warnings:
+                warnings.warn(msg, PreprocessorWarning, stacklevel=2)
 
         return self.stack.pop()
 
@@ -111,6 +115,8 @@ class Preprocessor:
         attributes: dict[str, str] | None = None,
         strict: bool = True,
         loader: FileProvider | None = None,
+        *,
+        emit_warnings: bool = True,
     ) -> None:
         """
         Initializes the preprocessor.
@@ -144,6 +150,7 @@ class Preprocessor:
         self.preprocess_directives = preprocess_directives
         self.attributes = attributes or {}
         self.strict = strict
+        self.emit_warnings = emit_warnings
         self.include_regex = re.compile(r"^include::([^\[]+)\[(.*)\]\s*$")
         self.delimiter_regex = re.compile(
             r"^\s*(?:-{4,}|\.{4,}|\+{4,}|/{4,}|={4,}|\*{4,}|_{4,}|-{2}|\|===)\s*$"
@@ -179,7 +186,7 @@ class Preprocessor:
                 span=span,
             )
         )
-        if emit_warning:
+        if emit_warning and self.emit_warnings:
             warnings.warn(message, PreprocessorWarning, stacklevel=3)
 
     def _parse_ifeval_operand(self, val: str) -> Any:
@@ -735,7 +742,9 @@ class Preprocessor:
         )
         processed_lines: list[str] = []
         metadata_pending = False
-        conditional_stack = ConditionalStack(strict=self.strict)
+        conditional_stack = ConditionalStack(
+            strict=self.strict, emit_warnings=self.emit_warnings
+        )
 
         def is_metadata(l_strip: str) -> bool:
             if l_strip.startswith("//") and not re.match(r"^/{4,}$", l_strip):

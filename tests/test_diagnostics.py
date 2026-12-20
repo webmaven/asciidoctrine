@@ -257,3 +257,38 @@ def test_preprocessor_and_legacy_delimiter_diagnostics_on_document(
     assert len(unbal_diags) == 2
     assert unbal_diags[0].line == 3
     assert unbal_diags[1].line == 4
+
+
+def test_emit_warnings_false_suppresses_preprocessor_warnings(tmp_path: Any) -> None:
+    """emit_warnings=False records structured diagnostics without emitting PreprocessorWarning."""
+    import warnings
+
+    from asciidoctrine import PreprocessorWarning, parse_ast, scan_includes
+
+    source = "= Doc\n\ninclude::does-not-exist.adoc[]\n"
+
+    with warnings.catch_warnings(record=True) as caught_quiet:
+        warnings.simplefilter("always")
+        doc_quiet = parse_ast(
+            source, base_dir=tmp_path, strict=False, emit_warnings=False
+        )
+    assert [
+        w for w in caught_quiet if issubclass(w.category, PreprocessorWarning)
+    ] == []
+    assert [d.code for d in doc_quiet.diagnostics] == ["missing-include"]
+    assert doc_quiet.diagnostics[0].line == 3
+
+    with warnings.catch_warnings(record=True) as caught_scan:
+        warnings.simplefilter("always")
+        scan_result = scan_includes(source, base_dir=tmp_path)
+    assert [w for w in caught_scan if issubclass(w.category, PreprocessorWarning)] == []
+    assert [d.code for d in scan_result.diagnostics] == ["missing-include"]
+
+    with warnings.catch_warnings(record=True) as caught_loud:
+        warnings.simplefilter("always")
+        doc_loud = parse_ast(source, base_dir=tmp_path, strict=False)
+    assert (
+        len([w for w in caught_loud if issubclass(w.category, PreprocessorWarning)])
+        == 1
+    )
+    assert [d.code for d in doc_loud.diagnostics] == ["missing-include"]
