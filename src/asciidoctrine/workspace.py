@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from .errors import AsciiDocDiagnostic
 from .lark_parser import parse_ast
-from .loader import FileProvider, FsLoader, MemoryLoader
+from .loader import FileProvider, FsLoader
 from .nodes import Document, Node
 
 if TYPE_CHECKING:
@@ -185,10 +185,7 @@ class WorkspaceBuilder:
             file_id = self._get_file_id(file_path)
             raw_content = self.loader.read_text(file_path)
 
-            if isinstance(self.loader, MemoryLoader):
-                parent_dir = posixpath.dirname(file_path.replace("\\", "/"))
-            else:
-                parent_dir = str(Path(file_path).parent)
+            parent_dir = self.loader.parent_dir(file_path)
 
             if self.parser is not None:
                 ast_root = (

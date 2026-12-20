@@ -5,7 +5,6 @@ Lark Earley parser orchestration, parser cache management, and public parse entr
 from __future__ import annotations
 
 import os
-import posixpath
 import re
 import tempfile
 import threading
@@ -19,7 +18,7 @@ from lark.exceptions import UnexpectedInput, VisitError
 
 from . import auditor, errors, grammar, list_continuations
 from .earley_optimizer import optimize_earley_parser
-from .loader import FileProvider, MemoryLoader
+from .loader import FileProvider
 from .nodes import Document, Node, Paragraph, SourceSpan, Text
 from .preprocessor import Preprocessor
 from .transformers import document_transformer
@@ -521,10 +520,8 @@ def _read_via_loader_or_path(
         source = loader.read_text(resolved)
         if base_dir is not None:
             effective_base = os.fspath(base_dir)
-        elif isinstance(loader, MemoryLoader):
-            effective_base = posixpath.dirname(resolved.replace("\\", "/")) or "/"
         else:
-            effective_base = str(Path(resolved).parent)
+            effective_base = loader.parent_dir(resolved)
         return source, effective_base, resolved
 
     file_path = Path(os.fspath(path))

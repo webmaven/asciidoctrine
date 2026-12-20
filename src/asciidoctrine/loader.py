@@ -93,6 +93,19 @@ class FileProvider(ABC):
         """
         pass
 
+    def parent_dir(self, path: str | os.PathLike[str]) -> str:
+        """
+        Returns the parent directory of *path* in this provider's path convention.
+
+        Defaults to POSIX-style `/` directory resolution so virtual providers work
+        identically across Windows and POSIX hosts; OS-backed providers such as
+        `FsLoader` override this to use host `Path` semantics.
+
+        `path`::
+          Path identifier whose parent directory should be returned.
+        """
+        return posixpath.dirname(os.fspath(path).replace("\\", "/")) or "/"
+
 
 class FsLoader(FileProvider):
     """
@@ -208,6 +221,10 @@ class FsLoader(FileProvider):
                     continue
                 matches.append(resolved_p)
         return sorted(matches)
+
+    def parent_dir(self, path: str | os.PathLike[str]) -> str:
+        """Returns the host filesystem parent directory for *path*."""
+        return str(Path(os.fspath(path)).parent)
 
 
 class MemoryLoader(FileProvider):
@@ -337,3 +354,7 @@ class MemoryLoader(FileProvider):
                 if fnmatch.fnmatch(filename, pattern):
                     matches.append(file_path)
         return sorted(matches)
+
+    def parent_dir(self, path: str | os.PathLike[str]) -> str:
+        """Returns the POSIX-style parent directory for a virtual path."""
+        return posixpath.dirname(os.fspath(path).replace("\\", "/")) or "/"

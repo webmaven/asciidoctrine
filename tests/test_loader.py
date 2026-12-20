@@ -202,3 +202,78 @@ def test_parse_file_and_parse_ast_file_with_loaders(tmp_path: Path):
         parse_ast_file(outside, loader=fs_loader)
     with pytest.raises(AsciiDocConfinementError):
         parse_file("../secret.adoc", loader=fs_loader)
+
+
+def test_custom_virtual_file_provider_uses_posix_parent_dir() -> None:
+    """Custom FileProvider subclasses inherit POSIX parent_dir() without MemoryLoader checks."""
+    import fnmatch
+    import os
+    import posixpath
+
+    from asciidoctrine import FileProvider, WorkspaceBuilder, parse_file
+
+    class DictVirtualProvider(FileProvider):
+        def __init__(self, files: dict[str, str], root: str = "/virt") -> None:
+            self._root = root.rstrip("/") or "/"
+            self._files = {
+                posixpath.normpath(posixpath.join(self._root, k.lstrip("/"))): v
+                for k, v in files.items()
+            }
+
+        def resolve_path(
+            self,
+            path: str | os.PathLike[str],
+            base_dir: str | os.PathLike[str] | None = None,
+        ) -> str:
+            raw = os.fspath(path)
+            if "\\" in raw:
+                raise AssertionError(f"Unexpected backslash path: {raw!r}")
+            if raw.startswith("/"):
+                return posixpath.normpath(raw)
+            base = os.fspath(base_dir) if base_dir is not None else self._root
+            if "\\" in base:
+                raise AssertionError(f"Unexpected backslash base_dir: {base!r}")
+            return posixpath.normpath(posixpath.join(base, raw))
+
+        def read_text(self, path: str | os.PathLike[str]) -> str:
+            resolved = self.resolve_path(path)
+            if resolved not in self._files:
+                raise FileNotFoundError(resolved)
+            return self._files[resolved]
+
+        def exists(self, path: str | os.PathLike[str]) -> bool:
+            return self.resolve_path(path) in self._files
+
+        def is_file(self, path: str | os.PathLike[str]) -> bool:
+            return self.resolve_path(path) in self._files
+
+        def find_files(
+            self,
+            pattern: str = "*.adoc",
+            base_dir: str | os.PathLike[str] | None = None,
+        ) -> list[str]:
+            root = self.resolve_path(base_dir or self._root)
+            prefix = root if root.endswith("/") else root + "/"
+            return sorted(
+                p
+                for p in self._files
+                if p.startswith(prefix)
+                and fnmatch.fnmatch(posixpath.basename(p), pattern)
+            )
+
+    provider = DictVirtualProvider(
+        {
+            "guide/index.adoc": "= Guide\n\ninclude::part.adoc[]\n",
+            "guide/part.adoc": "Included virtual content.\n",
+        }
+    )
+
+    doc = parse_file("guide/index.adoc", loader=provider)
+    assert doc.base_dir == "/virt/guide"
+    assert "Included virtual content." in doc.plain_text
+
+    ws = WorkspaceBuilder(workspace_root="/virt", loader=provider)
+    docs = ws.build()
+    assert "guide/index.adoc" in docs
+    assert docs["guide/index.adoc"].base_dir == "/virt/guide"
+    assert "Included virtual content." in docs["guide/index.adoc"].plain_text
