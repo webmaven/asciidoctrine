@@ -1,0 +1,17 @@
+[
+  {
+    "name": "indexterm",
+    "type": "inline",
+    "primary": "Hidden",
+    "secondary": "Sub",
+    "visible": false,
+    "variant": "flow_triple",
+    "inlines": [
+      {
+        "name": "text",
+        "type": "string",
+        "value": "Hidden, Sub"
+      }
+    ]
+  }
+]
