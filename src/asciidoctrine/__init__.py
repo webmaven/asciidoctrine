@@ -50,6 +50,7 @@ from .nodes import (
     SourceSpan,
     TableSections,
 )
+from .preprocessor import IncludeScanResult, scan_includes
 from .resolver import (
     MacroHandler,
     SemanticResolver,
@@ -68,6 +69,8 @@ __all__ = [
     "parse_file",
     "parse_ast_file",
     "parse_inlines",
+    "scan_includes",
+    "IncludeScanResult",
     "clear_caches",
     "AsciiDocError",
     "AsciiDocSyntaxError",

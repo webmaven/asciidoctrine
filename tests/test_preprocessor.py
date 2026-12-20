@@ -1248,3 +1248,45 @@ def test_verbatim_listing_ast_with_bracketed_lines():
 
     assert len(doc.blocks) == 1
     assert doc.blocks[0].name == "listing"
+
+
+def test_scan_includes_parity_and_skips_lark(tmp_path, monkeypatch):
+    """scan_includes matches parse_ast().included_files without invoking Lark."""
+    import asciidoctrine
+    from asciidoctrine import IncludeScanResult, lark_parser, parse_ast, scan_includes
+
+    assert "scan_includes" in asciidoctrine.__all__
+    assert "IncludeScanResult" in asciidoctrine.__all__
+
+    nested = tmp_path / "nested.adoc"
+    nested.write_text("Nested line.\n", encoding="utf-8")
+    part_a = tmp_path / "part_a.adoc"
+    part_a.write_text("Part A\n\ninclude::nested.adoc[]\n", encoding="utf-8")
+    part_skip = tmp_path / "part_skip.adoc"
+    part_skip.write_text("Skipped.\n", encoding="utf-8")
+
+    src = (
+        "= Root\n"
+        ":enable_a:\n\n"
+        "ifdef::enable_a[]\n"
+        "include::part_a.adoc[]\n"
+        "endif::[]\n"
+        "ifdef::not_set[]\n"
+        "include::part_skip.adoc[]\n"
+        "endif::[]\n"
+    )
+    expected = parse_ast(src, base_dir=tmp_path).included_files
+
+    def _fail_parser(*args, **kwargs):
+        raise AssertionError("Lark parser must not be invoked by scan_includes()")
+
+    monkeypatch.setattr(lark_parser, "_get_document_parser", _fail_parser)
+    result = scan_includes(src, base_dir=tmp_path)
+    assert isinstance(result, IncludeScanResult)
+    assert list(result.included_files) == expected
+    assert str(part_skip.resolve()) not in result.included_files
+    assert result.diagnostics == ()
+
+    missing = scan_includes("= Root\n\ninclude::nope.adoc[]\n", base_dir=tmp_path)
+    assert missing.included_files == ()
+    assert any(d.code == "missing-include" for d in missing.diagnostics)

@@ -18,6 +18,39 @@ from .loader import FileProvider, FsLoader
 from .nodes import SourceSpan
 
 
+@dataclass(frozen=True, slots=True)
+class IncludeScanResult:
+    """Result of preprocessing-only include dependency discovery."""
+
+    included_files: tuple[str, ...]
+    diagnostics: tuple[AsciiDocDiagnostic, ...] = ()
+
+
+def scan_includes(
+    source: str,
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+    loader: FileProvider | None = None,
+    strict: bool = False,
+) -> IncludeScanResult:
+    """Scan *source* for ``include::`` dependencies using `Preprocessor` only (no Lark parsing)."""
+    normalized = source.replace("\r\n", "\n").replace("\r", "\n")
+    if normalized and not normalized.endswith("\n"):
+        normalized += "\n"
+    base_dir_str = os.fspath(base_dir) if base_dir is not None else None
+    preprocessor = Preprocessor(
+        base_dir_str,
+        preprocess_directives=True,
+        strict=strict,
+        loader=loader,
+    )
+    preprocessor.process(normalized)
+    return IncludeScanResult(
+        included_files=tuple(sorted(preprocessor.included_files_set)),
+        diagnostics=tuple(preprocessor.diagnostics),
+    )
+
+
 @dataclass
 class ConditionalFrame:
     """Represents a frame on the preprocessor conditional stack."""
