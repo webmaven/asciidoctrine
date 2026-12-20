@@ -593,3 +593,42 @@ def test_parse_file_and_parse_ast_file_with_memory_and_confined_fs_loader(
         parse_ast_file("../outside.adoc", loader=fs_loader)
     with pytest.raises(AsciiDocConfinementError):
         parse_file(outside, loader=fs_loader)
+
+
+def test_plain_prose_fast_path_skips_lark_and_might_contain_listings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """parse_ast() skips Lark for plain prose with exact span parity and exports might_contain_listings."""
+    import asciidoctrine
+    from asciidoctrine import lark_parser, might_contain_listings, parse_ast
+    from asciidoctrine.transformers.document_transformer import is_plain_prose
+
+    assert "might_contain_listings" in asciidoctrine.__all__
+    assert might_contain_listings("Plain paragraph only.") is False
+    assert might_contain_listings("----\nx = 1\n----\n") is True
+    assert might_contain_listings("[source,python]\n----\npass\n----\n") is True
+    assert might_contain_listings("include::snippet.adoc[]\n") is True
+    assert might_contain_listings(">>> 1 + 1\n2\n") is True
+
+    sample = "Line one.\nLine two.\n\nSecond paragraph."
+    assert is_plain_prose(sample) is True
+    assert is_plain_prose("Has *bold* markup.") is False
+    assert is_plain_prose("1. Ordered item") is False
+    assert is_plain_prose("== Heading") is False
+
+    def _fail_parser(*args: object, **kwargs: object) -> object:
+        raise AssertionError("Lark parser must not be invoked for plain prose")
+
+    monkeypatch.setattr(lark_parser, "_get_document_parser", _fail_parser)
+    doc = parse_ast(sample)
+    assert len(doc.blocks) == 2
+    assert doc.blocks[0].plain_text == "Line one.\nLine two."
+    assert doc.blocks[0].location.start_line == 1
+    assert doc.blocks[0].location.end_line == 2
+    assert doc.blocks[0].location.end_col == len("Line two.")
+    assert doc.blocks[1].plain_text == "Second paragraph."
+    assert doc.blocks[1].location.start_line == 4
+    assert doc.blocks[1].location.end_col == len("Second paragraph.")
+
+    empty_doc = parse_ast("")
+    assert empty_doc.blocks == []

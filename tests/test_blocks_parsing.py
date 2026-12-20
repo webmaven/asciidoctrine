@@ -598,7 +598,7 @@ print("test")
 
         with patch("lark.Lark.parse", side_effect=MockUnexpectedInput()):
             with self.assertRaises(AsciiDocSyntaxError) as context:
-                parse_ast("dummy source")
+                parse_ast("== dummy source\n")
 
         err = context.exception
         self.assertEqual(err.line, 5)

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
@@ -19,7 +20,7 @@ from lark.exceptions import UnexpectedInput, VisitError
 from . import auditor, errors, grammar, list_continuations
 from .earley_optimizer import optimize_earley_parser
 from .loader import FileProvider, MemoryLoader
-from .nodes import Document, Node, SourceSpan, Text
+from .nodes import Document, Node, Paragraph, SourceSpan, Text
 from .preprocessor import Preprocessor
 from .transformers import document_transformer
 
@@ -29,12 +30,75 @@ if TYPE_CHECKING:
 
 __all__ = [
     "clear_caches",
+    "might_contain_listings",
     "parse",
     "parse_ast",
     "parse_ast_file",
     "parse_file",
     "parse_inlines",
 ]
+
+_LISTING_TRIGGER_RE = re.compile(
+    r"^\s*(?:----|\.\.\.\.|\[source|\[listing|>>>)|include::",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+
+def might_contain_listings(source: str) -> bool:
+    """Return True if *source* may contain an AsciiDoc listing/code block or include."""
+    return bool(_LISTING_TRIGGER_RE.search(source))
+
+
+def _build_plain_prose_document(
+    source: str,
+    *,
+    had_trailing_newline: bool,
+    line_ending: str,
+    base_dir: str | None,
+    filepath: str | None,
+) -> Document:
+    """Build a Document AST for plain-prose strings with exact 1-based SourceSpans."""
+    paragraphs: list[Paragraph] = []
+    lines = source.splitlines()
+    chunk_lines: list[str] = []
+    start_line = 1
+
+    def _flush(end_line: int) -> None:
+        if not chunk_lines:
+            return
+        text_val = "\n".join(chunk_lines)
+        end_col = max(1, len(chunk_lines[-1]))
+        span = SourceSpan(
+            start_line=start_line,
+            start_col=1,
+            end_line=end_line,
+            end_col=end_col,
+            file=filepath,
+        )
+        text_node = Text(value=text_val)
+        text_node.location = span
+        para = Paragraph(inlines=[text_node])
+        para.location = span
+        paragraphs.append(para)
+        chunk_lines.clear()
+
+    for lineno, line in enumerate(lines, start=1):
+        if line.strip():
+            if not chunk_lines:
+                start_line = lineno
+            chunk_lines.append(line.strip())
+        else:
+            _flush(lineno - 1)
+    _flush(len(lines))
+
+    doc = Document(blocks=paragraphs)
+    doc.had_trailing_newline = had_trailing_newline
+    doc.line_ending = line_ending
+    doc.is_preprocessed = False
+    doc.included_files = []
+    doc.base_dir = base_dir
+    return doc
+
 
 _PARSER_LOCK = threading.RLock()
 _DOCUMENT_PARSERS: dict[tuple[str, float, tuple[str, ...], tuple[str, ...]], Lark] = {}
@@ -215,10 +279,37 @@ def _parse_ast_impl(
     )
 
     source = source.replace("\r\n", "\n").replace("\r", "\n")
+    base_dir_str = os.fspath(base_dir) if base_dir is not None else None
+
+    if (
+        not extra_authority_schemes
+        and not extra_opaque_schemes
+        and document_transformer.is_plain_prose(source)
+    ):
+        effective_base = (
+            os.path.abspath(base_dir_str)
+            if base_dir_str is not None and loader is None
+            else (
+                base_dir_str
+                if base_dir_str is not None
+                else (
+                    getattr(loader, "base_dir", None)
+                    if loader is not None
+                    else os.path.abspath(os.getcwd())
+                )
+            )
+        )
+        return _build_plain_prose_document(
+            source,
+            had_trailing_newline=had_trailing_newline,
+            line_ending=line_ending,
+            base_dir=effective_base,
+            filepath=filepath,
+        )
+
     if source and not source.endswith("\n"):
         source += "\n"
 
-    base_dir_str = os.fspath(base_dir) if base_dir is not None else None
     preprocessor = Preprocessor(
         base_dir_str,
         preprocess_directives=preprocess_directives,

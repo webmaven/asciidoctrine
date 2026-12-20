@@ -30,6 +30,7 @@ from .footnotes import FootnoteEntry
 from .header import DocumentHeaderInfo, parse_header
 from .lark_parser import (
     clear_caches,
+    might_contain_listings,
     parse,
     parse_ast,
     parse_ast_file,
@@ -69,6 +70,7 @@ __all__ = [
     "parse_file",
     "parse_ast_file",
     "parse_inlines",
+    "might_contain_listings",
     "scan_includes",
     "IncludeScanResult",
     "clear_caches",

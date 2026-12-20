@@ -51,6 +51,9 @@ from .table_layout import build_table_rows, infer_table_column_count
 Children = list[Any]
 Transformed = Node | Any | dict[str, Any] | list[Any] | str
 
+_INLINE_TRIGGER_CHARS = frozenset("*_`#[]{}<>~^\\+:@")
+_LINE_START_TRIGGER_CHARS = frozenset("=*-./|'+ \t")
+_ORDERED_LIST_LINE_RE = re.compile(r"^(?:\d+|[a-zA-Z])\.\s")
 _INLINE_TRIGGER_RE = re.compile(
     r"[*_`#\[\]{}<>~^\\\n\r]"
     r'|"`|`"' + r"|\'`|`\'"
@@ -59,6 +62,22 @@ _INLINE_TRIGGER_RE = re.compile(
     r"|(?:footnote|footnoteref|indexterm|image|icon|link|anchor|xref|menu|kbd|btn|stem|asciimath|latexmath|pass|mailto|data|tel|sms):"
     r"|(?:https?|ftps?|file|ircs?|wss?|git|ssh)://"
 )
+
+
+def is_plain_prose(source: str) -> bool:
+    """Return True if *source* contains no AsciiDoc block or inline triggers."""
+    if "\r" in source or ";;" in source or "((" in source or "))" in source:
+        return False
+    if any(ch in _INLINE_TRIGGER_CHARS for ch in source):
+        return False
+    for line in source.splitlines():
+        if not line.strip():
+            continue
+        if line[0] in _LINE_START_TRIGGER_CHARS:
+            return False
+        if _ORDERED_LIST_LINE_RE.match(line):
+            return False
+    return True
 
 
 def _shift_node_locations(node: Node, line_off: int, col_off: int) -> None:

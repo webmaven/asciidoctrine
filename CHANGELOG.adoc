@@ -15,6 +15,7 @@
   - Added root `AsciiDocError` exception parenting `AsciiDocSyntaxError(AsciiDocError, ValueError)`, `AsciiDocConfinementError(AsciiDocError, PermissionError)`, `PreprocessorError(AsciiDocError)`, and `CircularIncludeError(PreprocessorError)`.
   - Added frozen/slotted `AsciiDocDiagnostic` (with single-source `span: SourceSpan | None` and `.file`/`.line`/`.column` properties) and `Document.diagnostics: list[AsciiDocDiagnostic]`, populated by preprocessor warnings (`missing-include`, `unbalanced-delimiters`, `unbalanced-conditional`, `verbatim-nesting`), legacy `--` open-block deprecation (`deprecated-syntax`), permissive `parse_ast(strict=False)`, and `SemanticResolver.resolve()`.
 - Added `scan_includes()` and frozen/slotted `IncludeScanResult(included_files, diagnostics)` to discover direct and nested conditional `include::` dependencies via `Preprocessor` only without invoking Lark parsers.
+- Added an internal O(N) plain-prose fast-path (`is_plain_prose()`) inside `_parse_ast_impl` and exported `might_contain_listings(source: str) -> bool` in `asciidoctrine.__all__` so downstream packages do not maintain duplicate AsciiDoc trigger tables.
   - Migrated `SemanticResolver.diagnostics` and `WorkspaceBuilder.diagnostics` to `list[AsciiDocDiagnostic]`.
 * **Engine-Agnostic Public Parse/Resolve API & `Loader.confined` (Phase 8, Task 8.2):**
   - Demoted Lark internals (`_get_document_parser`, `_get_inline_parser`), renamed `clear_parser_cache()` -> `clear_caches()`, and removed `grammar_file` from public parse signatures.

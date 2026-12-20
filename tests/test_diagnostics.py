@@ -97,7 +97,7 @@ def test_parse_ast_unexpected_token_translation(
     monkeypatch.setattr(parser_instance, "parse", fake_parse)
 
     with pytest.raises(AsciiDocSyntaxError) as exc_info:
-        parse_ast("dummy content")
+        parse_ast("== dummy content\n")
 
     err = exc_info.value
     err_str = str(err)
