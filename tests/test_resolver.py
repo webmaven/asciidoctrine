@@ -1536,7 +1536,7 @@ def test_task_2_5_extracted_modules_warnings_and_table_alignment(tmp_path) -> No
     from asciidoctrine.lark_parser import parse_ast
     from asciidoctrine.workspace import WorkspaceBuilder, WorkspaceCatalog
 
-    assert "parse_cols" not in asciidoctrine.__all__
+    assert "parse_cols" in asciidoctrine.__all__
     assert "resolve_docinfo" not in asciidoctrine.__all__
     assert "FootnoteRegistry" not in asciidoctrine.__all__
     assert "SemanticResolver" in asciidoctrine.__all__

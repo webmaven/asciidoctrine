@@ -325,7 +325,7 @@ class SemanticResolver(NodeTransformer):
             macro_node.name = macro_name
             macro_node.type = "inline"
             macro_node.location = node.location
-            macro_node.is_macro = True  # type: ignore[attr-defined]
+            macro_node.is_macro = True
             res = self.macro_handlers[macro_name](macro_node, self)
             if isinstance(res, Node):
                 out.append(res)

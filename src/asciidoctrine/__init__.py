@@ -13,10 +13,11 @@ Core features include:
 * `WorkspaceBuilder`: Orchestrate multi-pass directory or in-memory parsing and cross-reference resolution.
 * `clear_caches()`: Clear compiled parser caches.
 * `serialize_to_asciidoc()` / `serialize_to_asg()`: Serialize `Node` trees to AsciiDoc text or ASG JSON dicts.
+* `from asciidoctrine import nodes`: Canonical namespace for all typed AST node classes.
 """
 
 from .asg_serializer import serialize_to_asg
-from .columns import ColumnSpec
+from .columns import ColumnSpec, parse_cols
 from .errors import (
     AsciiDocConfinementError,
     AsciiDocDiagnostic,
@@ -96,6 +97,7 @@ __all__ = [
     "Icon",
     "SourceSpan",
     "ColumnSpec",
+    "parse_cols",
     "FootnoteEntry",
     "TableSections",
     "NodeVisitor",

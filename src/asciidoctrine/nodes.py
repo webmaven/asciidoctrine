@@ -1,3 +1,10 @@
+"""Canonical AST node namespace for AsciiDoctrine.
+
+Import the full set of typed AsciiDoc AST node classes via::
+
+    from asciidoctrine import nodes
+"""
+
 from __future__ import annotations
 
 import difflib
@@ -444,7 +451,10 @@ class InlineNode(Node):
     *Attributes:*
 
     `inlines`:: List of child inline-level `Node` instances contained within this node.
+    `is_macro`:: `True` when this inline node represents a custom inline macro invocation.
     """
+
+    is_macro: bool = False
 
     def append(self, child: Node) -> None:
         cast(ChildCollection, getattr(self, "inlines")).append(child)  # noqa: B009

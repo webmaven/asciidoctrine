@@ -63,10 +63,10 @@ def test_task_8_1_exports_in_all() -> None:
         "partition_table_rows",
         "resolve_docinfo",
         "FootnoteRegistry",
-        "parse_cols",
     )
     for name in removed:
         assert name not in asciidoctrine.__all__
+    assert "parse_cols" in asciidoctrine.__all__
 
 
 def test_document_title_property() -> None:
