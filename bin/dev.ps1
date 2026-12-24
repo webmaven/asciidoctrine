@@ -80,11 +80,17 @@ try {
     function Test-LineEndings {
         $dirty = @(git status --porcelain | ForEach-Object { $_.Substring(3).Trim('"') } | Where-Object { $_ -and (Test-Path $_) })
         if ($dirty.Count -eq 0) { return }
-        $crlf = @(git ls-files --eol -- @dirty | Where-Object { $_ -match 'eol=lf\s+' -and $_ -match '\bw/crlf\b' })
+        $crlf = @(git ls-files --eol -- @dirty | Where-Object { $_ -match 'eol=lf\s+' -and $_ -match '\bw/crlf\b' } | ForEach-Object { ($_ -split "`t", 2)[1] })
         if ($crlf.Count -gt 0) {
-            Write-Host 'CRLF detected in modified/staged LF-pinned files:' -ForegroundColor Red
-            $crlf | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
-            throw 'Line-ending check failed (w/crlf). Normalize modified files to LF before committing.'
+            Write-Host "Auto-normalizing $($crlf.Count) working-tree file(s) to LF:" -ForegroundColor Yellow
+            $crlf | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+            @'
+import pathlib, sys
+for arg in sys.argv[1:]:
+    p = pathlib.Path(arg)
+    p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n"))
+'@ | & $Python - @crlf
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to normalize CRLF files to LF.' }
         }
     }
 
