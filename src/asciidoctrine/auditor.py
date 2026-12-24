@@ -5,10 +5,29 @@ Post-parse AST syntax auditors for strict and permissive AsciiDoc modes.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from .errors import AsciiDocDiagnostic, AsciiDocSyntaxError
 from .nodes import Node, NodeVisitor, SourceSpan
+
+
+def _extract_non_code_text(nodes: Sequence[Node]) -> str:
+    """Concatenate prose text while masking literal `Span(variant='code')` subtrees."""
+    parts: list[str] = []
+    for child in nodes:
+        if (
+            getattr(child, "name", "") == "span"
+            and getattr(child, "variant", "") == "code"
+        ):
+            parts.append("\ufffc")
+            continue
+        if getattr(child, "name", "") == "text":
+            parts.append(getattr(child, "value", ""))
+        inlines = getattr(child, "inlines", None)
+        if inlines:
+            parts.append(_extract_non_code_text(inlines))
+    return "".join(parts)
 
 
 class ASTSyntaxAuditor(NodeVisitor):
@@ -72,13 +91,7 @@ class ASTSyntaxAuditor(NodeVisitor):
         else:
             line_idx = 1
 
-        text_content = ""
-        for child in getattr(node, "inlines", []):
-            text_content += "".join(
-                getattr(sub, "value", "")
-                for sub in child.walk()
-                if getattr(sub, "name", "") == "text"
-            )
+        text_content = _extract_non_code_text(getattr(node, "inlines", ()))
 
         lines = text_content.splitlines()
         for offset, line in enumerate(lines):

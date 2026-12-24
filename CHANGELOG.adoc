@@ -3,6 +3,12 @@
 
 == Unreleased
 
+=== Fixed
+* **Inline Monospace, End-of-Line `INLINE_BREAK` & Strict Code-Span Auditing (Issues pass:[#197], pass:[#198], pass:[#199]):**
+  - Anchored `INLINE_BREAK` (`/ \+(?=\r?\n|\Z)/`) to end-of-line and guarded Pass-2 suffix-trimming so mid-line `" +"` inside monospace spans (`` `1/2 + 3/4` ``) or formatted prose never emits unintended `Break` nodes (Issue pass:[#197]).
+  - Ordered inline passthrough, monospace (`monospace.25`, `unconstrained_monospace.25`), and flow indexterm (`inline_indexterm_flow_triple.6`, `inline_indexterm_flow_double.4`) priorities with a low-priority `raw_backtick.-50` fallback so `((...))`, `(((...)))`, and macro-like substrings inside backticks remain literal code spans (Issue pass:[#198]).
+  - Masked `Span(variant="code")` subtrees in `ASTSyntaxAuditor.visit_paragraph()` so literal inline code spans such as `` `[0, 1)` ``, `` `image::logo.png` ``, `` `[[unclosed` ``, and `` `::` `` do not trigger false-positive strict syntax errors (Issue pass:[#199]).
+
 === Changed
 * **1.0 API Hardening & Security Fixes (Phase 8 Review Pass):**
   - Routed `parse_file()` / `parse_ast_file()` through `loader` when provided (enforcing `confined=True` and supporting `MemoryLoader`), derived relative POSIX `current_file_id`, and hardened `FsLoader` with `os.path.realpath()` against symlink escapes.

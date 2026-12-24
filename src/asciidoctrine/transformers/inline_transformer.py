@@ -49,6 +49,12 @@ class InlineTransformer(BaseTransformer):
     _ESCAPED_AUTOLINK_RE = re.compile(
         r"\\((?:https?|ftp|file|irc)://|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,5})"
     )
+    _MONOSPACE_ESCAPED_MACRO_RE = re.compile(
+        r"(\\+)(?=(?:footnote:|footnoteref:|indexterm:|"
+        r"image:(?!:)|icon:(?!:)|link:(?!:)|anchor:(?!:)|xref:(?!:)|menu:(?!:)|"
+        r"kbd:\[|btn:\[|stem:\[|asciimath:\[|latexmath:\[|pass:\[|"
+        r"\[\[\[|\[\[|<<|\(\())"
+    )
 
     # attributes: Dict[str, PyList[Node]]  # Will be provided by main transformer
 
@@ -433,15 +439,23 @@ class InlineTransformer(BaseTransformer):
         )
         return cast(Span, self._set_location_from_children(span, children))
 
+    def _unescape_monospace_nodes(self, nodes: list[Node]) -> list[Node]:
+        for node in nodes:
+            if isinstance(node, Text) and "\\" in node.value:
+                node.value = self._MONOSPACE_ESCAPED_MACRO_RE.sub(
+                    lambda m: m.group(1)[:-1], node.value
+                )
+        return nodes
+
     @v_args(meta=True)
     def monospace_content(self, meta: Any, children: list[Any]) -> list[Node]:
-        return self.text_content(meta, children)  # type: ignore
+        return self._unescape_monospace_nodes(self.text_content(meta, children))
 
     @v_args(meta=True)
     def unconstrained_monospace_content(
         self, meta: Any, children: list[Any]
     ) -> list[Node]:
-        return self.text_content(meta, children)  # type: ignore
+        return self._unescape_monospace_nodes(self.text_content(meta, children))
 
     @v_args(meta=True)
     def monospace(self, meta: Any, children: list[Any]) -> Span:
@@ -457,6 +471,9 @@ class InlineTransformer(BaseTransformer):
     def unconstrained_monospace(self, meta: Any, children: list[Any]) -> Span:
         span = Span(variant="code", form="unconstrained", inlines=children[0])
         return cast(Span, self._set_location_from_children(span, children))
+
+    def raw_backtick(self, children: list[Any]) -> Text:
+        return self._token_to_text_node(cast(Token, children[0]))
 
     @v_args(meta=True)
     def marked(self, meta: Any, children: list[Any]) -> Span:

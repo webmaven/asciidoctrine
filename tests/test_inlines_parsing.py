@@ -1380,6 +1380,83 @@ class TestInlineParsing(TestInlines):
             [{"name": "text", "type": "string", "value": "Pragmatic Programmer"}],
         )
 
+    def test_mid_line_space_plus_not_parsed_as_inline_break(self):
+        from asciidoctrine import parse_inlines
+
+        # 1. Mid-line " +" inside constrained and unconstrained monospace spans
+        doc1 = parse_ast("Terms (`1/2 + 3/4`, `a + b / c`, ``x + y``) end.\n")
+        inlines1 = doc1.blocks[0].inlines
+        self.assertFalse(any(n.name == "break" for n in doc1.blocks[0].walk()))
+        code_values = [
+            n.plain_text
+            for n in inlines1
+            if isinstance(n, Span) and n.variant == "code"
+        ]
+        self.assertEqual(code_values, ["1/2 + 3/4", "a + b / c", "x + y"])
+
+        # 2. Mid-line " +" in prose (short and >32-char suffix-trimmed lines)
+        doc2 = parse_ast(
+            "*Sum:* a + b = c and more trailing prose after thirty-two characters.\n"
+        )
+        self.assertFalse(any(n.name == "break" for n in doc2.blocks[0].walk()))
+        self.assertEqual(
+            doc2.blocks[0].plain_text,
+            "Sum: a + b = c and more trailing prose after thirty-two characters.",
+        )
+
+        # 3. Genuine end-of-line " +" still produces a Break node
+        doc3 = parse_ast(
+            "This is a long first line exceeding thirty-two characters +\nSecond line\n"
+        )
+        self.assertEqual(sum(1 for n in doc3.blocks[0].walk() if n.name == "break"), 1)
+        self.assertTrue(any(n.name == "break" for n in parse_inlines("First line +")))
+        self.assertFalse(
+            any(n.name == "break" for n in parse_inlines("First line + second"))
+        )
+
+    def test_monospace_preserves_indexterm_parens_and_macro_syntax(self):
+        # 1. Double/triple parens inside backticks must stay code spans, not IndexTerm
+        source = (
+            "Args (`sqrt(x)`, `bb(R)`, `overset(a)(b)`), while double parens "
+            "(`((a+b))`, `(((x)))`, ``((m, n))``) stay intact.\n"
+        )
+        doc = parse_ast(source)
+        para = doc.blocks[0]
+        self.assertFalse(any(n.name == "indexterm" for n in para.walk()))
+        code_values = [
+            n.plain_text
+            for n in para.inlines
+            if isinstance(n, Span) and n.variant == "code"
+        ]
+        self.assertEqual(
+            code_values,
+            ["sqrt(x)", "bb(R)", "overset(a)(b)", "((a+b))", "(((x)))", "((m, n))"],
+        )
+
+        # 2. Multiple macro-like substrings inside one code span must not split backticks
+        doc_macros = parse_ast(
+            "Code `indexterm:[a] [[[bib]]] xref:x[] xref:y[] stem:[z]` end.\n"
+        )
+        para_macros = doc_macros.blocks[0]
+        code_spans = [
+            n
+            for n in para_macros.inlines
+            if isinstance(n, Span) and n.variant == "code"
+        ]
+        self.assertEqual(len(code_spans), 1)
+        self.assertEqual(
+            code_spans[0].plain_text,
+            "indexterm:[a] [[[bib]]] xref:x[] xref:y[] stem:[z]",
+        )
+
+        # 3. Genuine flow indexterms and unmatched backticks outside code spans still work
+        doc_live = parse_ast(
+            "Lone ` backtick with ((flow term)) and (((primary, secondary))).\n"
+        )
+        indexterms = [n for n in doc_live.blocks[0].inlines if n.name == "indexterm"]
+        self.assertEqual(len(indexterms), 2)
+        self.assertIn("`", doc_live.blocks[0].plain_text)
+
 
 if __name__ == "__main__":
     unittest.main()

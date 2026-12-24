@@ -228,3 +228,26 @@ def test_syntax_error_formatted_diagnostic():
     # When context is None, falls back to message
     err_no_context = AsciiDocSyntaxError("Plain syntax error message")
     assert str(err_no_context) == "Plain syntax error message"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "`[0, 1)`\n",
+        "`image::logo.png`\n",
+        "`[[unclosed`\n",
+        "`::`\n",
+        "`footnote:[unclosed`\n",
+        "|===\n| Interval | `[0, 1)`\n| Macro | `image::logo.png`\n|===\n",
+    ],
+)
+def test_code_spans_with_block_like_syntax_allowed_in_strict_mode(source: str) -> None:
+    """Literal inline code spans must not trigger strict paragraph syntax errors."""
+    doc = parse_ast(source, strict=True)
+    assert doc.blocks
+
+
+def test_unbalanced_bracket_outside_code_span_still_errors_in_strict_mode() -> None:
+    """Unbalanced brackets in non-code prose must still fail even when code spans exist."""
+    with pytest.raises(AsciiDocSyntaxError, match="Malformed block attribute list"):
+        parse_ast("[unclosed attribute with `arr[0]` inside\n", strict=True)

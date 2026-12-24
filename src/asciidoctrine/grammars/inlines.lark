@@ -4,7 +4,7 @@ text_content: inline_element+
 
 attribute_reference.2: LBRACE ATTR_NAME RBRACE
 
-?base_inline: attribute_reference | inline_attribute_list | double_quoted | single_quoted | inline_image | icon_inline | inline_indexterm_macro | inline_indexterm_flow_triple | inline_indexterm_flow_double | inline_anchor | inline_xref | inline_bibref | inline_link | bare_url_link | bare_email_link | inline_break | inline_kbd | inline_button | inline_menu | inline_callout | inline_stem | inline_asciimath | inline_latexmath | inline_pass_macro | inline_triple_plus | WHITESPACE | COLON | WORD_WITH_UNDERSCORE | WORD | NUMBER | LBRACE | RBRACE | EQUALS | LSQB | BACKTICK | LT | GT | PLUS | LPAR | RPAR
+?base_inline: attribute_reference | inline_attribute_list | double_quoted | single_quoted | inline_image | icon_inline | inline_indexterm_macro | inline_indexterm_flow_triple | inline_indexterm_flow_double | inline_anchor | inline_xref | inline_bibref | inline_link | bare_url_link | bare_email_link | inline_break | inline_kbd | inline_button | inline_menu | inline_callout | inline_stem | inline_asciimath | inline_latexmath | inline_pass_macro | inline_triple_plus | WHITESPACE | COLON | WORD_WITH_UNDERSCORE | WORD | NUMBER | LBRACE | RBRACE | EQUALS | LSQB | raw_backtick | LT | GT | PLUS | LPAR | RPAR
 
 ?inline_element: unconstrained_bold | bold | unconstrained_italic | italic | unconstrained_monospace | monospace | unconstrained_marked | marked | superscript | subscript | footnote | footnoteref | base_inline | RSQB | ASTERISK | UNDERSCORE | CIRCUMFLEX | TILDE | HASH
 
@@ -39,8 +39,8 @@ inline_callout: "<" NUMBER ">"
 inline_stem.10: "stem:[" [ATTR_LIST_CONTENT] "]"
 inline_asciimath.10: "asciimath:[" [ATTR_LIST_CONTENT] "]"
 inline_latexmath.10: "latexmath:[" [ATTR_LIST_CONTENT] "]"
-inline_pass_macro.20: "pass:[" [PASS_MACRO_CONTENT] "]"
-inline_triple_plus.20: "+++" [PASS_TRIPLE_CONTENT] "+++"
+inline_pass_macro.30: "pass:[" [PASS_MACRO_CONTENT] "]"
+inline_triple_plus.30: "+++" [PASS_TRIPLE_CONTENT] "+++"
 
 
 inline_image.10: IMAGE_PREFIX (TARGET | URI) inline_attribute_list
@@ -66,9 +66,9 @@ TARGET: /[^\[\n ]+/
 footnote.10: "footnote:" "[" footnote_text_content "]"
 footnoteref.10: "footnoteref:" "[" [FN_ID] ["," [WHITESPACE] footnote_text_content] "]"
 
-inline_indexterm_macro.20: "indexterm:[" [ATTR_LIST_CONTENT] "]"
-inline_indexterm_flow_triple.30: "(((" text_content ")))"
-inline_indexterm_flow_double.20: "((" text_content "))"
+inline_indexterm_macro.10: "indexterm:[" [ATTR_LIST_CONTENT] "]"
+inline_indexterm_flow_triple.6: "(((" text_content ")))"
+inline_indexterm_flow_double.4: "((" text_content "))"
 
 // Text that allows substitutions but NOT formatting (for now, simplistic)
 literal_content: /[^\n`]+/ 
@@ -78,8 +78,9 @@ unconstrained_bold.3: "**" bold_content "**"
 italic.2: OPEN_UNDERSCORE italic_content CLOSE_UNDERSCORE
 unconstrained_italic.3: "__" italic_content "__"
 
-monospace.10: OPEN_BACKTICK monospace_content CLOSE_BACKTICK
-unconstrained_monospace.10: "``" unconstrained_monospace_content "``"
+monospace.25: OPEN_BACKTICK monospace_content CLOSE_BACKTICK
+unconstrained_monospace.25: "``" unconstrained_monospace_content "``"
+raw_backtick.-50: BACKTICK
 
 monospace_content: (attribute_reference | MONOSPACE_TEXT)+
 unconstrained_monospace_content: (attribute_reference | UNCONSTRAINED_MONOSPACE_TEXT)+
@@ -115,6 +116,6 @@ HASH: "#"
 LT: "<"
 GT: ">"
 PLUS: "+"
-INLINE_BREAK.15: " +"
+INLINE_BREAK.15: / \+(?=\r?\n|\Z)/
 LPAR: "("
 RPAR: ")"

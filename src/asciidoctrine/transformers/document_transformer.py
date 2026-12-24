@@ -183,6 +183,8 @@ class AsciiDocTransformer(
             for m in _INLINE_TRIGGER_RE.finditer(raw, last_end):
                 last_end = m.end()
             cut_s = raw.find(" ", last_end)
+            while cut_s != -1 and raw[p_end:cut_s].endswith(" +"):
+                cut_s = raw.find(" ", cut_s + 1)
             if cut_s != -1 and (len(raw) - cut_s) >= 16:
                 s_start = cut_s
                 suffix = raw[s_start:]
