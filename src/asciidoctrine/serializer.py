@@ -7,6 +7,8 @@ from typing import Any
 from .nodes import Node, NodeVisitor
 from .serializer_metadata import format_block_metadata, format_macro_attributes
 
+__all__ = ["AsciiDocSerializerVisitor", "serialize_to_asciidoc"]
+
 
 class AsciiDocSerializerVisitor(NodeVisitor):
     """
@@ -1112,6 +1114,25 @@ class AsciiDocSerializerVisitor(NodeVisitor):
         """
         for inline in getattr(node, "inlines", []):
             self.visit(inline)
+
+    def visit_extension(self, node: Node) -> None:
+        """Serialize an `ExtensionInline` or `ExtensionBlock` node."""
+        if node.type == "inline":
+            kind = str(getattr(node, "kind", "") or "extension")
+            target = str(
+                getattr(node, "target", "") or node.attributes.get("target", "")
+            )
+            attr_str = format_macro_attributes(node, default_first_attr="style")
+            self.write(f"{kind}:{target}[{attr_str}]")
+            return
+        if getattr(node, "blocks", None) or getattr(node, "inlines", None):
+            self.generic_visit(node)
+            return
+        kind = str(getattr(node, "kind", "") or "extension")
+        target = str(getattr(node, "target", "") or node.attributes.get("target", ""))
+        attr_str = format_macro_attributes(node, default_first_attr="style")
+        self.write_block_metadata(node)
+        self.write(f"{kind}::{target}[{attr_str}]\n")
 
     def visit_docinfo(self, node: Node) -> None:
         """

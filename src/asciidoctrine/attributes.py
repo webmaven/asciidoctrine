@@ -1,6 +1,12 @@
 import re
 from typing import Any
 
+__all__ = [
+    "resolve_attribute_map",
+    "resolve_node_to_string",
+    "substitute_attributes",
+]
+
 
 def substitute_attributes(text: str, attributes: dict[str, str]) -> str:
     """Replace {name} with attribute values in text."""

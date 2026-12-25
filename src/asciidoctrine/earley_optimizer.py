@@ -23,6 +23,8 @@ from lark.grammar import NonTerminal
 from lark.utils import dedup_list
 from lark.visitors import Discard
 
+__all__ = ["optimize_earley_parser", "regex_first_chars"]
+
 if TYPE_CHECKING:
     from lark.parsers.earley_common import Item as _ItemBase
 

@@ -4,6 +4,7 @@ Multi-document workspace symbol catalog and build orchestration.
 
 from __future__ import annotations
 
+import copy
 import os
 import posixpath
 from collections.abc import Callable, Mapping
@@ -14,7 +15,7 @@ from .errors import AsciiDocDiagnostic
 from .lark_parser import parse_ast
 from .loader import FileProvider, FsLoader
 from .nodes import Document
-from .resolver import MacroHandler, SemanticResolver
+from .resolver import MacroHandler, SemanticResolver, _assign_document_section_ids
 
 __all__ = ["WorkspaceCatalog", "WorkspaceBuilder"]
 
@@ -88,6 +89,7 @@ class WorkspaceBuilder:
         self.macro_handlers = macro_handlers
         self.catalog = WorkspaceCatalog()
         self.raw_documents: dict[str, Document] = {}
+        self._indexed_documents: dict[str, Document] = {}
         self.resolved_documents: dict[str, Document] = {}
         self.diagnostics: list[AsciiDocDiagnostic] = []
 
@@ -131,31 +133,45 @@ class WorkspaceBuilder:
                     base_dir=parent_dir,
                     loader=self.loader,
                     strict=self.strict,
+                    extra_inline_macros=tuple(self.macro_handlers.keys())
+                    if self.macro_handlers
+                    else None,
                 )
 
             self.raw_documents[file_id] = ast_root
 
     def index_workspace_symbols(self) -> None:
-        """Pass 2: Walk saved un-mutated AST trees to populate `WorkspaceCatalog`."""
+        """Pass 2: Index staged AST copies (with auto-assigned section IDs) into `WorkspaceCatalog`."""
+        self._indexed_documents = {}
         for file_id, ast_tree in self.raw_documents.items():
-            self.catalog.index_document(file_id, ast_tree)
+            staged = copy.deepcopy(ast_tree)
+            _assign_document_section_ids(staged)
+            self._indexed_documents[file_id] = staged
+            self.catalog.index_document(file_id, staged)
 
     def resolve_workspace_semantics(self) -> None:
         """Pass 3: Resolve attributes and bind cross-file references via `SemanticResolver`."""
         for file_id, ast_tree in self.raw_documents.items():
+            staged = self._indexed_documents.pop(file_id, None)
             resolver = SemanticResolver(
                 catalog=self.catalog,
                 current_file_id=file_id,
                 macro_handlers=self.macro_handlers,
                 loader=self.loader,
+                assign_section_ids=staged is None,
             )
-            self.resolved_documents[file_id] = resolver.resolve(ast_tree)
+            self.resolved_documents[file_id] = (
+                resolver.resolve(staged, in_place=True)
+                if staged is not None
+                else resolver.resolve(ast_tree)
+            )
             self.diagnostics.extend(resolver.diagnostics)
 
     def build(self) -> dict[str, Document]:
         """Run Pass 1 -> Pass 2 -> Pass 3 and return resolved `Document` nodes keyed by file ID."""
         self.catalog = WorkspaceCatalog()
         self.raw_documents = {}
+        self._indexed_documents = {}
         self.resolved_documents = {}
         self.diagnostics = []
         self.discover_and_parse_project()

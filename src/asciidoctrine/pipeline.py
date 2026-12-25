@@ -3,94 +3,97 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from typing import Unpack
 
-from .catalog import WorkspaceCatalog
-from .lark_parser import (
-    _derive_file_id,
-    _parse_ast_impl,
-    _read_via_loader_or_path,
-    parse_ast,
-)
-from .loader import FileProvider
+from .lark_parser import ParseOptions, parse_ast, parse_ast_file
+from .loader import derive_file_id
 from .nodes import Document
-from .resolver import MacroHandler, SemanticResolver
+from .resolver import ResolveOptions, SemanticResolver
 
-__all__ = ["parse", "parse_file"]
+__all__ = ["FullParseOptions", "parse", "parse_file"]
+
+
+class FullParseOptions(ParseOptions, ResolveOptions, total=False):
+    """Combined parse + semantic resolution keyword options for `parse()` and `parse_file()`."""
+
+
+def _extract_parse_options(options: FullParseOptions) -> ParseOptions:
+    parse_opts: ParseOptions = {}
+    if "base_dir" in options:
+        parse_opts["base_dir"] = options["base_dir"]
+    if "preprocess_directives" in options:
+        parse_opts["preprocess_directives"] = options["preprocess_directives"]
+    if "strict" in options:
+        parse_opts["strict"] = options["strict"]
+    if "extra_authority_schemes" in options:
+        parse_opts["extra_authority_schemes"] = options["extra_authority_schemes"]
+    if "extra_opaque_schemes" in options:
+        parse_opts["extra_opaque_schemes"] = options["extra_opaque_schemes"]
+    if "loader" in options:
+        parse_opts["loader"] = options["loader"]
+    if "emit_warnings" in options:
+        parse_opts["emit_warnings"] = options["emit_warnings"]
+
+    explicit_macros = options.get("extra_inline_macros")
+    macro_handlers = options.get("macro_handlers")
+    if explicit_macros or macro_handlers:
+        merged: list[str] = list(explicit_macros or ())
+        if macro_handlers:
+            for k in macro_handlers:
+                if k not in merged:
+                    merged.append(k)
+        parse_opts["extra_inline_macros"] = tuple(merged)
+
+    return parse_opts
 
 
 def parse(
     source: str,
-    *,
-    base_dir: str | os.PathLike[str] | None = None,
-    preprocess_directives: bool = True,
-    strict: bool = True,
-    extra_authority_schemes: Sequence[str] | None = None,
-    extra_opaque_schemes: Sequence[str] | None = None,
-    loader: FileProvider | None = None,
-    catalog: WorkspaceCatalog | None = None,
-    current_file_id: str = "root",
-    macro_handlers: Mapping[str, MacroHandler] | None = None,
-    emit_warnings: bool = True,
+    **options: Unpack[FullParseOptions],
 ) -> Document:
     """Parse raw AsciiDoc source text and resolve it into a semantic `Document`."""
-    doc = parse_ast(
-        source,
-        base_dir=base_dir,
-        preprocess_directives=preprocess_directives,
-        strict=strict,
-        extra_authority_schemes=extra_authority_schemes,
-        extra_opaque_schemes=extra_opaque_schemes,
-        loader=loader,
-        emit_warnings=emit_warnings,
-    )
+    parse_opts = _extract_parse_options(options)
+    doc = parse_ast(source, **parse_opts)
+    current_file_id = options.get("current_file_id")
     return SemanticResolver(
-        catalog=catalog,
-        current_file_id=current_file_id,
-        macro_handlers=macro_handlers,
-        loader=loader,
+        catalog=options.get("catalog"),
+        current_file_id=current_file_id if current_file_id is not None else "root",
+        macro_handlers=options.get("macro_handlers"),
+        loader=options.get("loader"),
         base_dir=doc.base_dir,
+        assign_section_ids=options.get("assign_section_ids", True),
+        xref_ext=options.get("xref_ext"),
     ).resolve(doc, in_place=True)
 
 
 def parse_file(
     path: str | os.PathLike[str],
-    *,
-    base_dir: str | os.PathLike[str] | None = None,
-    preprocess_directives: bool = True,
-    strict: bool = True,
-    extra_authority_schemes: Sequence[str] | None = None,
-    extra_opaque_schemes: Sequence[str] | None = None,
-    loader: FileProvider | None = None,
-    catalog: WorkspaceCatalog | None = None,
-    current_file_id: str | None = None,
-    macro_handlers: Mapping[str, MacroHandler] | None = None,
-    emit_warnings: bool = True,
+    **options: Unpack[FullParseOptions],
 ) -> Document:
     """Read a UTF-8 AsciiDoc file and parse + resolve it into a semantic `Document`."""
-    source, effective_base, display_path = _read_via_loader_or_path(
-        path, base_dir=base_dir, loader=loader
-    )
-    doc = _parse_ast_impl(
-        source=source,
-        base_dir=effective_base,
-        preprocess_directives=preprocess_directives,
-        strict=strict,
-        extra_authority_schemes=extra_authority_schemes,
-        extra_opaque_schemes=extra_opaque_schemes,
-        loader=loader,
-        filepath=display_path,
-        emit_warnings=emit_warnings,
-    )
+    parse_opts = _extract_parse_options(options)
+    doc = parse_ast_file(path, **parse_opts)
+    effective_base = doc.base_dir or ""
+    loader = options.get("loader")
+    if doc.location is not None and doc.location.file:
+        display_path = doc.location.file
+    elif loader is not None:
+        display_path = loader.resolve_path(path, base_dir=options.get("base_dir"))
+    else:
+        display_path = os.fspath(path)
+
+    current_file_id = options.get("current_file_id")
     resolved_file_id = (
         current_file_id
         if current_file_id is not None
-        else _derive_file_id(display_path, effective_base)
+        else derive_file_id(display_path, effective_base)
     )
     return SemanticResolver(
-        catalog=catalog,
+        catalog=options.get("catalog"),
         current_file_id=resolved_file_id,
-        macro_handlers=macro_handlers,
+        macro_handlers=options.get("macro_handlers"),
         loader=loader,
-        base_dir=effective_base,
+        base_dir=effective_base or None,
+        assign_section_ids=options.get("assign_section_ids", True),
+        xref_ext=options.get("xref_ext"),
     ).resolve(doc, in_place=True)

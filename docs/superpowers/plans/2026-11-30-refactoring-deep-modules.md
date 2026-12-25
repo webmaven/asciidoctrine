@@ -600,7 +600,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
 
 #### Tier 5 — Post-Review Pre-1.0 Breaking API Cleanups: Tier P1 Waves 1–4 (Strict Topological Order: L0 -> L1 -> L2 -> L3)
 
-- [ ] **Task 8.17 (`asciidoctrine` [L0] — Wave 1A: `Unpack[ParseOptions]` / `ResolveOptions`, Pass-2 `ExtensionInline`, `slugify_id()` + `xref_ext`, `get_engine_digest()` & Cycle/Shim Cleanup):**
+- [x] **Task 8.17 (`asciidoctrine` [L0] — Wave 1A: `Unpack[ParseOptions]` / `ResolveOptions`, Pass-2 `ExtensionInline`, `slugify_id()` + `xref_ext`, `get_engine_digest()` & Cycle/Shim Cleanup):**
   - **Revises / Supersedes:** Revises Task 4.1 (`ExtensionBlock` & `MacroHandler` post-parse `_inline_macro_re`), Task 8.2 (`23f4f08`, `parse`/`parse_ast`/`resolve` signatures), and `778138e` (`pipeline.py` <-> `lark_parser.py` split leaving `lark_parser.__getattr__` shim and duplicated `_derive_file_id`).
   - **Why (Architectural Reasoning — Simplicity Check Applied):**
     1. *Pushback on `ParseOptions` dataclass wrapper:* Wrapping keyword arguments in `options=ParseOptions(...)` adds import/instantiation ceremony for every caller or creates dual-path ambiguity if combined with kwargs. Using PEP 692 `TypedDict(total=False)` + `typing.Unpack[ParseOptions]` / `Unpack[ResolveOptions]` (matching `asciidoctype.RenderOptions` in `8e5d029`) eliminates copy-pasted signatures across `parse_ast`, `parse_ast_file`, `parse`, `parse_file`, `resolve`, and `asciidoctype.render_source` while preserving 100% flat, idiomatic keyword calls!

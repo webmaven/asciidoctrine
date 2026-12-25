@@ -3,6 +3,14 @@
 
 == Unreleased
 
+=== Added
+* **`ParseOptions` / `ResolveOptions` / `FullParseOptions`, Pass-2 `ExtensionInline`, `slugify_id()`, `xref_ext` & `get_engine_digest()`:**
+  - Added PEP 692 `TypedDict(total=False)` option contracts (`ParseOptions`, `ResolveOptions`, `FullParseOptions`) used via `**options: Unpack[...]` across `parse_ast()`, `parse_ast_file()`, `parse()`, `parse_file()`, and `resolve()`.
+  - Added typed `ExtensionInline(InlineNode)` (`kind`, `target`, `inlines`, `attributes`) and `extra_inline_macros` Pass-2 grammar compilation (auto-populated from `macro_handlers.keys()` in `parse()`, `parse_file()`, and `WorkspaceBuilder`), replacing post-parse regex scraping in `SemanticResolver.visit_text()` with exact `SourceSpan`s, `\` escape handling, and zero Earley overhead when unused.
+  - Added `slugify_id(text, *, prefix="_", separator="_") -> str` and `SemanticResolver(..., assign_section_ids=True, xref_ext=None)` to assign collision-safe section IDs (honoring `:idprefix:` / `:idseparator:`) before `WorkspaceCatalog` indexing and optionally rewrite interdocument `.adoc` xref targets after catalog lookup.
+  - Added `get_engine_digest() -> str` returning a deterministic SHA-256 hex digest over `__version__` and `.lark` grammar sources for downstream build-cache fingerprinting.
+  - Moved `read_via_loader_or_path()` and `derive_file_id()` into `asciidoctrine.loader`, removed private cross-imports from `pipeline.py`, deleted the `lark_parser.__getattr__` shim, and declared explicit `__all__` on all public submodules.
+
 === Fixed
 * **`resolve_docinfo()` Confinement Enforcement, `base_dir` Override & Header Block-Comment Parity:**
   - Propagated `AsciiDocConfinementError` unconditionally in `resolve_docinfo()` instead of swallowing confinement escapes on `:docinfofiles:` inside a broad `except Exception:`, narrowed file-read fallbacks to `(OSError, UnicodeDecodeError)`, and honored explicit `base_dir=` overrides when resolving through a `FileProvider`.

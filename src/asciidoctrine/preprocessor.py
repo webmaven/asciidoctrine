@@ -17,6 +17,14 @@ from .errors import (
 from .loader import FileProvider, FsLoader
 from .nodes import SourceSpan
 
+__all__ = [
+    "ConditionalFrame",
+    "ConditionalStack",
+    "IncludeScanResult",
+    "Preprocessor",
+    "scan_includes",
+]
+
 
 @dataclass(frozen=True, slots=True)
 class IncludeScanResult:

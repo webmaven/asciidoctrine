@@ -1674,11 +1674,12 @@ def test_resolve_include_locations_false_and_tck_adapter():
     assert "location" not in parsed
 
 
-def test_task_4_1_macro_handlers_block_and_inline() -> None:
-    """SemanticResolver(macro_handlers=...) expands custom block and inline macros (#185)."""
+def test_macro_handlers_expand_block_and_pass2_inline_extensions() -> None:
+    """SemanticResolver(macro_handlers=...) expands custom block and Pass-2 ExtensionInline macros."""
     import asciidoctrine
     from asciidoctrine import (
         ExtensionBlock,
+        ExtensionInline,
         MacroHandler,
         Node,
         parse_ast,
@@ -1696,9 +1697,13 @@ def test_task_4_1_macro_handlers_block_and_inline() -> None:
         )
 
     def handle_badge(node: Node, resolver: SemanticResolver) -> list[Node]:
-        return [Text(f"[{node.attributes.get('target')}]")]
+        assert isinstance(node, ExtensionInline)
+        return [Text(f"[{node.target}]")]
 
-    doc = parse_ast("widget::hero[size=lg]\n\nStatus: badge:v2.0[color=green] ok.\n")
+    doc = parse_ast(
+        "widget::hero[size=lg]\n\nStatus: badge:v2.0[color=green] ok.\n",
+        extra_inline_macros=["badge"],
+    )
     resolver = SemanticResolver(
         macro_handlers={"widget": handle_widget, "badge": handle_badge}
     )

@@ -128,6 +128,7 @@ class AsciiDocTransformer(
         grammar_file: str | None = None,
         extra_authority_schemes: tuple[str, ...] = (),
         extra_opaque_schemes: tuple[str, ...] = (),
+        extra_inline_macros: tuple[str, ...] = (),
         inline_parser_factory: Callable[..., Lark] | None = None,
         *args: Any,
         **kwargs: Any,
@@ -137,6 +138,7 @@ class AsciiDocTransformer(
         self._grammar_file = grammar_file or DEFAULT_GRAMMAR
         self._extra_authority_schemes = extra_authority_schemes
         self._extra_opaque_schemes = extra_opaque_schemes
+        self._extra_inline_macros = extra_inline_macros
         self._inline_parser_factory = inline_parser_factory
         self.attributes: dict[str, list[Node]] = {}
         self.diagnostics: list[AsciiDocDiagnostic] = []
@@ -145,7 +147,11 @@ class AsciiDocTransformer(
         raw = str(tok.value)
         if not raw:
             return []
-        has_custom = bool(self._extra_authority_schemes or self._extra_opaque_schemes)
+        has_custom = bool(
+            self._extra_authority_schemes
+            or self._extra_opaque_schemes
+            or self._extra_inline_macros
+        )
         has_loc = (
             tok.line is not None
             and tok.column is not None
@@ -200,6 +206,7 @@ class AsciiDocTransformer(
             grammar_file=self._grammar_file,
             extra_authority_schemes=self._extra_authority_schemes,
             extra_opaque_schemes=self._extra_opaque_schemes,
+            extra_inline_macros=self._extra_inline_macros,
         )
         try:
             inline_tree = parser.parse(middle)
@@ -309,6 +316,7 @@ class AsciiDocTransformer(
         doc = Document(final_blocks)
         if header:
             doc.header = header
+            doc._unset_attributes = set(header._unset_attributes)
             implicit_attrs: dict[str, list[Node]] = {
                 k: [Text(v)] for k, v in header.get_implicit_attributes().items()
             }
@@ -409,11 +417,14 @@ class AsciiDocTransformer(
                 revision = Revision(text_lines[1])
 
         attributes: dict[str, Any] = {}
+        unset_attributes: set[str] = set()
         for child in children:
             if isinstance(child, AttributeEntry):
                 if child.value == "!":
                     attributes.pop(child.attribute_name, None)
+                    unset_attributes.add(child.attribute_name)
                 elif child.attribute_name in self.attributes:
+                    unset_attributes.discard(child.attribute_name)
                     attributes[child.attribute_name] = self.attributes[
                         child.attribute_name
                     ]
@@ -421,6 +432,7 @@ class AsciiDocTransformer(
         header = Header(
             title=title, authors=authors, revision=revision, attributes=attributes
         )
+        header._unset_attributes = unset_attributes
         header_children = [c for c in children if not isinstance(c, Comment)]
         return cast(Header, self._set_location_from_children(header, header_children))
 

@@ -35,8 +35,8 @@ def main() -> None:
         if contents and not contents.endswith("\n"):
             contents += "\n"
 
-        # Parse and resolve to Document, then serialize for TCK
-        doc = parse(contents)
+        # Parse and resolve to Document (TCK expects un-anchored sections to omit auto IDs)
+        doc = parse(contents, assign_section_ids=False)
 
         output: Any
         if parse_type == "inline":

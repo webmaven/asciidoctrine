@@ -20,6 +20,15 @@ from .nodes import (
     Text,
 )
 
+__all__ = [
+    "find_deepest_active_list_item",
+    "is_continuation_paragraph",
+    "merge_consecutive_lists",
+    "resolve_block_internals",
+    "resolve_list_continuations",
+    "split_continuation_paragraphs",
+]
+
 
 def is_continuation_paragraph(node: Node) -> bool:
     """Return `True` if `node` is a standalone `+` list-continuation paragraph."""

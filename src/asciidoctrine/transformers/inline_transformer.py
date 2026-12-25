@@ -6,10 +6,12 @@ from typing import Any, cast
 
 from lark import Token, v_args
 
+from ..grammar import BUILTIN_INLINE_MACROS
 from ..nodes import (
     Break,
     Button,
     Callout,
+    ExtensionInline,
     Icon,
     IndexTerm,
     InlineImage,
@@ -331,6 +333,7 @@ class InlineTransformer(BaseTransformer):
                     node,
                     (
                         Ref,
+                        ExtensionInline,
                         InlineImage,
                         Icon,
                         Kbd,
@@ -440,11 +443,28 @@ class InlineTransformer(BaseTransformer):
         return cast(Span, self._set_location_from_children(span, children))
 
     def _unescape_monospace_nodes(self, nodes: list[Node]) -> list[Node]:
+        extra_macros: tuple[str, ...] = getattr(self, "_extra_inline_macros", ())
+        custom_re: re.Pattern[str] | None = None
+        if extra_macros:
+            custom_re = getattr(self, "_custom_monospace_escaped_macro_re", None)
+            if custom_re is None:
+                custom_names = [
+                    cleaned
+                    for m in extra_macros
+                    if (cleaned := m.strip().lower())
+                    and cleaned not in BUILTIN_INLINE_MACROS
+                ]
+                if custom_names:
+                    alts = "|".join(re.escape(name) for name in custom_names)
+                    custom_re = re.compile(rf"(\\+)(?=(?:{alts}):(?!:))")
+                    self._custom_monospace_escaped_macro_re = custom_re
         for node in nodes:
             if isinstance(node, Text) and "\\" in node.value:
                 node.value = self._MONOSPACE_ESCAPED_MACRO_RE.sub(
                     lambda m: m.group(1)[:-1], node.value
                 )
+                if custom_re is not None:
+                    node.value = custom_re.sub(lambda m: m.group(1)[:-1], node.value)
         return nodes
 
     @v_args(meta=True)
@@ -579,6 +599,24 @@ class InlineTransformer(BaseTransformer):
         raw_attr = getattr(attrs, "raw", "")
         icon._source_text = f"icon:{target}[{raw_attr}]"
         return cast(Icon, self._set_location_from_children(icon, children))
+
+    @v_args(meta=True)
+    def inline_extension(self, meta: Any, children: list[Any]) -> ExtensionInline:
+        prefix_tok = children[0]
+        kind = str(prefix_tok.value).rstrip(":").lower()
+        rest = children[1:]
+        target = ""
+        attrs: dict[str, Any] = {}
+        if rest and isinstance(rest[0], Token) and rest[0].type in ("TARGET", "URI"):
+            target = str(rest[0].value)
+            if len(rest) > 1 and isinstance(rest[1], dict):
+                attrs = rest[1]
+        elif rest and isinstance(rest[0], dict):
+            attrs = rest[0]
+        raw_attr = getattr(attrs, "raw", "")
+        ext = ExtensionInline(kind=kind, target=target, attributes=dict(attrs))
+        ext._source_text = f"{kind}:{target}[{raw_attr}]"
+        return cast(ExtensionInline, self._set_location_from_children(ext, children))
 
     def _split_target_and_label(self, nodes: list[Node]) -> tuple[str, list[Node]]:
         """Split inline nodes on the first comma into `(target, label_nodes)`."""

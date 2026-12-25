@@ -55,7 +55,7 @@ def test_local_tck(adoc_path: str) -> None:
         expected = clean_asg_for_tck(json.load(f))
 
     ast = parse_ast(source)
-    resolved = resolve(ast)
+    resolved = resolve(ast, assign_section_ids=False)
     asg = cast(dict, serialize_to_asg(resolved))
 
     if parse_type == "inline":

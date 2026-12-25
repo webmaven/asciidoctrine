@@ -392,5 +392,16 @@ To facilitate producing a TCK-compliant Resolved Abstract Semantic Graph (ASG), 
   1. Split `grammar.lark` into four explicit EBNF modules under `src/asciidoctrine/grammars/`: `shared.lark` (common terminals), `blocks.lark` (Pass-1 block grammar), `pass1_bindings.lark` (Pass-1 raw-line & block-macro bindings), and `inlines.lark` (Pass-2 inline grammar).
   2. Assembled Pass-1 (`blocks + pass1_bindings + shared`) and Pass-2 (`inlines + shared`) dynamically in `src/asciidoctrine/grammar.py` (with custom URI scheme injection and cache key validation), eliminating fragile marker-comment slicing.
 
+### 38. Pass-2 `ExtensionInline` Dynamic Injection & `WORD` Negative-Lookahead Sync (Task 8.17)
+- **Problem**: Post-parse `_inline_macro_re` scanning inside `SemanticResolver.visit_text()` lost exact `SourceSpan`s, ignored AsciiDoc `\` macro escapes, and mutated `InlineNode.name`. Conversely, matching arbitrary `word:target[...]` unconditionally in `inlines.lark` would misparse prose like `dict:str[int]` and inflate Earley charts for every document.
+- **What Didn't Work**:
+  - Adding only `CUSTOM_INLINE_MACRO_PREFIX.5: /(?<![a-zA-Z0-9_-])(?:badge):(?!:)/` and `inline_extension.10` in `load_inline_grammar()` left backslash-escaped `\badge:v2.0[color=green]` broken: because `WORD` in `shared.lark` permits `\` and only stops before built-in macro prefixes in its negative lookahead, the lexer greedily consumed `\badge` as a single 6-character `WORD` token before `CUSTOM_INLINE_MACRO_PREFIX` was ever reached, leaving the literal `\` intact.
+  - Using a naive `[^)]+` regex to patch `WORD:` failed because `WORD:`'s existing lookahead contains nested closing parentheses (`(?!:)`, `(?<![a-zA-Z0-9])`).
+- **Solution**:
+  1. In `grammar.load_inline_grammar(..., extra_inline_macros=...)`, when `extra_inline_macros` is `None`/empty, return the unmodified grammar string so default Earley chart size has **`ItemsDelta == +0.0%`**.
+  2. When custom names are registered (validated, deduplicated, filtered against `BUILTIN_INLINE_MACROS`, sorted longest-first), inject `prefix_re = (?<![a-zA-Z0-9_-])(?:...):(?!:)` into **both** `CUSTOM_INLINE_MACRO_PREFIX.5` and `WORD`'s negative lookahead (matching up to `))[^ `), and prepend `inline_extension | ` to `?base_inline:`.
+  3. `InlineTransformer.inline_extension` emits typed `ExtensionInline(kind, target, attributes)` with `_source_text` and exact `_set_location_from_children()` spans, so `\` escapes flow automatically through `_handle_macro_escape()` and `mybadge:foo[]` / `badge::foo[]` remain untouched.
+
+
 
 

@@ -28,8 +28,10 @@ from .errors import (
     PreprocessorWarning,
 )
 from .footnotes import FootnoteEntry
+from .grammar import get_engine_digest
 from .header import DocumentHeaderInfo, parse_header
 from .lark_parser import (
+    ParseOptions,
     clear_caches,
     might_contain_listings,
     parse_ast,
@@ -41,6 +43,7 @@ from .nodes import (
     BlockNode,
     Document,
     ExtensionBlock,
+    ExtensionInline,
     Icon,
     InlineImage,
     InlineNode,
@@ -50,12 +53,14 @@ from .nodes import (
     SourceSpan,
     TableSections,
 )
-from .pipeline import parse, parse_file
+from .pipeline import FullParseOptions, parse, parse_file
 from .preprocessor import IncludeScanResult, scan_includes
 from .resolver import (
     MacroHandler,
+    ResolveOptions,
     SemanticResolver,
     resolve,
+    slugify_id,
 )
 from .serializer import serialize_to_asciidoc
 from .workspace import WorkspaceBuilder, WorkspaceCatalog
@@ -65,6 +70,9 @@ __version__ = "0.3.0a1"
 
 __all__ = [
     "__version__",
+    "ParseOptions",
+    "ResolveOptions",
+    "FullParseOptions",
     "parse",
     "parse_ast",
     "parse_file",
@@ -74,6 +82,8 @@ __all__ = [
     "scan_includes",
     "IncludeScanResult",
     "clear_caches",
+    "get_engine_digest",
+    "slugify_id",
     "AsciiDocError",
     "AsciiDocSyntaxError",
     "AsciiDocConfinementError",
@@ -92,6 +102,7 @@ __all__ = [
     "Document",
     "DocumentHeaderInfo",
     "ExtensionBlock",
+    "ExtensionInline",
     "InlineImage",
     "Icon",
     "SourceSpan",

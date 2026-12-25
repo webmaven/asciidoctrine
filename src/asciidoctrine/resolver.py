@@ -9,7 +9,7 @@ import os
 import posixpath
 import re
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict, TypeVar, Unpack, cast
 
 from . import catalog as _catalog
 from .attributes import resolve_attribute_map, substitute_attributes
@@ -22,11 +22,12 @@ from .nodes import (
     Attributes,
     Docinfo,
     Document,
+    ExtensionInline,
     IndexTerm,
-    InlineNode,
     Node,
     NodeTransformer,
     Ref,
+    Section,
     SourceSpan,
     Table,
     Text,
@@ -37,7 +38,122 @@ if TYPE_CHECKING:
 
 NodeT = TypeVar("NodeT", bound=Node)
 
-__all__ = ["SemanticResolver", "MacroHandler", "resolve"]
+__all__ = [
+    "MacroHandler",
+    "ResolveOptions",
+    "SemanticResolver",
+    "resolve",
+    "slugify_id",
+]
+
+_ADOC_EXTENSIONS: tuple[str, ...] = (".asciidoc", ".adoc", ".asc", ".ad")
+
+
+def slugify_id(text: str, *, prefix: str = "_", separator: str = "_") -> str:
+    """Generate a canonical AsciiDoc section ID slug from *text*."""
+    parts = re.findall(r"[a-z0-9]+", text.lower())
+    if not parts:
+        return ""
+    return f"{prefix}{separator.join(parts)}"
+
+
+def _assign_document_section_ids(
+    doc: Document,
+    *,
+    raw_attributes: dict[str, Any] | None = None,
+    resolved_attributes: dict[str, str] | None = None,
+) -> None:
+    """Populate collision-safe slug IDs on un-anchored sections in document order.
+
+    Honors `:!sectids:` / `:sectids!:` (in header or body), `:idprefix:`, and `:idseparator:`.
+    """
+    attrs = (
+        raw_attributes if raw_attributes is not None else getattr(doc, "attributes", {})
+    )
+    resolved = (
+        resolved_attributes
+        if resolved_attributes is not None
+        else resolve_attribute_map(attrs)
+    )
+    idprefix = resolved["idprefix"] if "idprefix" in resolved else "_"
+    idseparator = resolved["idseparator"] if "idseparator" in resolved else "_"
+    collision_sep = idseparator if idseparator else "_"
+
+    header_unset: set[str] = set(getattr(doc, "_unset_attributes", ()))
+    if doc.header is not None:
+        header_unset.update(getattr(doc.header, "_unset_attributes", ()))
+    sectids_enabled = (
+        "sectids" not in header_unset
+        and "!sectids" not in attrs
+        and "sectids!" not in attrs
+        and not ("sectids" in attrs and attrs["sectids"] is None)
+    )
+
+    seen_ids: set[str] = set()
+    for existing in doc.walk():
+        if existing.id:
+            seen_ids.add(str(existing.id))
+        if (
+            isinstance(existing, Ref)
+            and existing.variant == "anchor"
+            and existing.target
+        ):
+            seen_ids.add(str(existing.target))
+
+    def _walk_blocks(blocks: list[Node]) -> None:
+        nonlocal sectids_enabled, idprefix, idseparator, collision_sep
+        for block in blocks:
+            if isinstance(block, AttributeEntry):
+                if block.attribute_name == "sectids":
+                    sectids_enabled = block.value != "!"
+                elif block.attribute_name == "idprefix":
+                    idprefix = "_" if block.value == "!" else str(block.value)
+                elif block.attribute_name == "idseparator":
+                    idseparator = "_" if block.value == "!" else str(block.value)
+                    collision_sep = idseparator if idseparator else "_"
+                continue
+            if isinstance(block, Attributes):
+                for attr_name, info in block.attributes.items():
+                    val = info.get("value", "") if isinstance(info, dict) else info
+                    if attr_name == "sectids":
+                        sectids_enabled = val != "!"
+                    elif attr_name == "idprefix":
+                        idprefix = "_" if val == "!" else str(val)
+                    elif attr_name == "idseparator":
+                        idseparator = "_" if val == "!" else str(val)
+                        collision_sep = idseparator if idseparator else "_"
+                continue
+            if isinstance(block, Section):
+                if sectids_enabled and not block.id and block.title is not None:
+                    title_text = substitute_attributes(block.title.plain_text, resolved)
+                    base_id = slugify_id(
+                        title_text, prefix=idprefix, separator=idseparator
+                    )
+                    if base_id:
+                        candidate = base_id
+                        suffix_num = 2
+                        while candidate in seen_ids:
+                            candidate = f"{base_id}{collision_sep}{suffix_num}"
+                            suffix_num += 1
+                        block.id = candidate
+                        seen_ids.add(candidate)
+            for child_coll in block.get_child_collections().values():
+                if child_coll:
+                    _walk_blocks(child_coll)
+
+    _walk_blocks(doc.blocks)
+
+
+class ResolveOptions(TypedDict, total=False):
+    """Keyword options accepted by `resolve()` and `parse()` / `parse_file()`."""
+
+    catalog: _catalog.WorkspaceCatalog | None
+    current_file_id: str | None
+    macro_handlers: Mapping[str, MacroHandler] | None
+    loader: FileProvider | None
+    base_dir: str | os.PathLike[str] | None
+    assign_section_ids: bool
+    xref_ext: str | None
 
 
 class MacroHandler(Protocol):
@@ -46,7 +162,7 @@ class MacroHandler(Protocol):
 
     *Parameters:*
 
-    `node`:: The macro `Node` (`BlockNode` or `InlineNode`) with `name`, `attributes`, and `location`.
+    `node`:: The macro `Node` (`BlockNode`, `ExtensionInline`, or `InlineNode`) with `name`, `attributes`, and `location`.
     `resolver`:: The active `SemanticResolver` instance providing `attributes`, `catalog`, and `diagnostics`.
 
     *Returns:*
@@ -59,25 +175,6 @@ class MacroHandler(Protocol):
         node: Node,
         resolver: SemanticResolver,
     ) -> Node | Sequence[Node] | None: ...
-
-
-def _parse_inline_macro_attrs(raw: str) -> dict[str, Any]:
-    """Parse lightweight `key=val` / positional attribute string from an inline macro."""
-    attrs: dict[str, Any] = {}
-    if not raw.strip():
-        return attrs
-    positional = 1
-    for part in raw.split(","):
-        token = part.strip()
-        if not token:
-            continue
-        if "=" in token:
-            k, v = token.split("=", 1)
-            attrs[k.strip()] = v.strip().strip("\"'")
-        else:
-            attrs[str(positional)] = token.strip("\"'")
-            positional += 1
-    return attrs
 
 
 class SemanticResolver(NodeTransformer):
@@ -111,22 +208,22 @@ class SemanticResolver(NodeTransformer):
         *,
         loader: FileProvider | None = None,
         base_dir: str | os.PathLike[str] | None = None,
+        assign_section_ids: bool = True,
+        xref_ext: str | None = None,
     ) -> None:
         self.catalog = catalog if catalog is not None else _catalog.WorkspaceCatalog()
         self.current_file_id: str = current_file_id
         self.loader = loader
         self.base_dir = base_dir
+        self.assign_section_ids: bool = assign_section_ids
+        if xref_ext is None:
+            self.xref_ext: str | None = None
+        elif xref_ext == "" or xref_ext.startswith("."):
+            self.xref_ext = xref_ext
+        else:
+            self.xref_ext = f".{xref_ext}"
         self.macro_handlers: dict[str, MacroHandler] = (
             {k.lower(): v for k, v in macro_handlers.items()} if macro_handlers else {}
-        )
-        self._inline_macro_re: re.Pattern[str] | None = (
-            re.compile(
-                r"(?<!\\)\b("
-                + "|".join(re.escape(k) for k in self.macro_handlers)
-                + r"):([^:\[\]\s][^\[\]\s]*)\[([^\]]*)\]"
-            )
-            if self.macro_handlers
-            else None
         )
         self.attributes: dict[str, Any] = {}
         self.resolved_attributes: dict[str, Any] = {}
@@ -135,19 +232,29 @@ class SemanticResolver(NodeTransformer):
 
     def visit(self, node: Node, **kwargs: Any) -> Any:
         """Dispatch to registered `macro_handlers` for macro nodes before standard visiting."""
-        if (
-            self.macro_handlers
-            and getattr(node, "is_macro", False)
-            and node.name.lower() in self.macro_handlers
-        ):
-            handler = self.macro_handlers[node.name.lower()]
-            result = handler(node, self)
-            if result is None:
-                return None
-            if isinstance(result, Node):
-                return result
-            return list(result)
+        if self.macro_handlers:
+            macro_key: str | None = None
+            if isinstance(node, ExtensionInline):
+                macro_key = node.kind.lower()
+            elif getattr(node, "is_macro", False):
+                macro_key = node.name.lower()
+            if macro_key is not None and macro_key in self.macro_handlers:
+                handler = self.macro_handlers[macro_key]
+                result = handler(node, self)
+                if result is None:
+                    return None
+                if isinstance(result, Node):
+                    return result
+                return list(result)
         return super().visit(node, **kwargs)
+
+    def _assign_section_ids(self, doc: Document) -> None:
+        """Populate collision-safe slug IDs on un-anchored sections before catalog indexing."""
+        _assign_document_section_ids(
+            doc,
+            raw_attributes=self.attributes,
+            resolved_attributes=self.resolved_attributes,
+        )
 
     @property
     def footnotes(self) -> list[FootnoteEntry]:
@@ -175,6 +282,9 @@ class SemanticResolver(NodeTransformer):
             self.attributes = getattr(target, "attributes", {})
             self.resolved_attributes = resolve_attribute_map(self.attributes)
             effective_file_id = self.current_file_id
+
+            if self.assign_section_ids:
+                self._assign_section_ids(target)
 
             if f"{effective_file_id}#" not in self.catalog.by_fqid:
                 self.catalog.index_document(effective_file_id, target)
@@ -303,39 +413,9 @@ class SemanticResolver(NodeTransformer):
 
         return node
 
-    def visit_text(self, node: Text, **kwargs: Any) -> Node | list[Node]:
+    def visit_text(self, node: Text, **kwargs: Any) -> Node:
         node.value = substitute_attributes(node.value, self.resolved_attributes)
-        if self._inline_macro_re is None or ":" not in node.value:
-            return node
-
-        matches = list(self._inline_macro_re.finditer(node.value))
-        if not matches:
-            return node
-
-        out: list[Node] = []
-        pos = 0
-        for m in matches:
-            if m.start() > pos:
-                out.append(Text(node.value[pos : m.start()]))
-            macro_name = m.group(1).lower()
-            target = m.group(2)
-            attrs = _parse_inline_macro_attrs(m.group(3))
-            attrs["target"] = target
-            macro_node = InlineNode(attributes=attrs)
-            macro_node.name = macro_name
-            macro_node.type = "inline"
-            macro_node.location = node.location
-            macro_node.is_macro = True
-            res = self.macro_handlers[macro_name](macro_node, self)
-            if isinstance(res, Node):
-                out.append(res)
-            elif res is not None:
-                out.extend(res)
-            pos = m.end()
-
-        if pos < len(node.value):
-            out.append(Text(node.value[pos:]))
-        return out
+        return node
 
     def visit_attributes(self, node: Attributes, **kwargs: Any) -> Node:
         for attr_info in node.attributes.values():
@@ -467,28 +547,39 @@ class SemanticResolver(NodeTransformer):
                 node.resolved_file_target = resolved_file
 
         node.resolved_anchor_target = target_anchor
+        if (
+            self.xref_ext is not None
+            and isinstance(node.target, str)
+            and "://" not in node.target
+        ):
+            path_part, sep, frag = node.target.partition("#")
+            lower_path = path_part.lower()
+            for adoc_ext in _ADOC_EXTENSIONS:
+                if lower_path.endswith(adoc_ext):
+                    new_path = path_part[: -len(adoc_ext)] + self.xref_ext
+                    node.target = f"{new_path}{sep}{frag}" if sep else new_path
+                    break
         return self.generic_visit(node, **kwargs)
 
 
 def resolve(
     node: NodeT,
     *,
-    catalog: _catalog.WorkspaceCatalog | None = None,
-    current_file_id: str = "root",
-    macro_handlers: Mapping[str, MacroHandler] | None = None,
-    loader: FileProvider | None = None,
-    base_dir: str | os.PathLike[str] | None = None,
     in_place: bool = False,
+    **options: Unpack[ResolveOptions],
 ) -> NodeT:
     """
     Resolve semantic elements, attributes, and cross-references on `node`.
 
     Thin delegate to `SemanticResolver(...).resolve(node, in_place=in_place)`.
     """
+    current_file_id = options.get("current_file_id")
     return SemanticResolver(
-        catalog=catalog,
-        current_file_id=current_file_id,
-        macro_handlers=macro_handlers,
-        loader=loader,
-        base_dir=base_dir,
+        catalog=options.get("catalog"),
+        current_file_id=current_file_id if current_file_id is not None else "root",
+        macro_handlers=options.get("macro_handlers"),
+        loader=options.get("loader"),
+        base_dir=options.get("base_dir"),
+        assign_section_ids=options.get("assign_section_ids", True),
+        xref_ext=options.get("xref_ext"),
     ).resolve(node, in_place=in_place)

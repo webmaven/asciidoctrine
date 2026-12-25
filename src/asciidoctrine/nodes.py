@@ -553,6 +553,7 @@ class Document(BlockNode):
         self.base_dir: str | None = base_dir
         self.footnotes: list[FootnoteEntry] = []
         self.diagnostics: list[AsciiDocDiagnostic] = []
+        self._unset_attributes: set[str] = set()
 
     @property
     def document_title(self) -> str | None:
@@ -877,6 +878,7 @@ class Header(Node):
         self.authors = authors or []
         self.revision = revision
         self.docinfo = docinfo
+        self._unset_attributes: set[str] = set()
 
     def get_implicit_attributes(self) -> dict[str, str]:
         """Compute implicit document attributes derived from header authors and revision."""
@@ -2150,6 +2152,33 @@ class ExtensionBlock(BlockNode):
             self.title = title
 
 
+class ExtensionInline(InlineNode):
+    """
+    A canonical inline node for domain-specific plugin and custom inline macro extensions.
+
+    Keeps `node.name == "extension"` and `node.type == "inline"` while carrying a semantic
+    `kind` identifier, `target`, child `inlines`, and `attributes` metadata.
+    """
+
+    def get_child_collections(self) -> dict[str, list[Node]]:
+        return {"inlines": self.inlines}
+
+    def __init__(
+        self,
+        kind: str,
+        target: str = "",
+        inlines: Sequence[Node] | None = None,
+        attributes: dict[str, Any] | None = None,
+    ):
+        super().__init__(attributes=attributes)
+        self.name = "extension"
+        self.type = "inline"
+        self.kind = kind
+        self.target: str = target
+        self.inlines: list[Node] = list(inlines) if inlines else []
+        self.is_macro = True
+
+
 class TableSections(NamedTuple):
     """Partitioned header, body, and footer rows of a `Table`."""
 
@@ -2581,6 +2610,7 @@ __all__ = [
     "Verse",
     "Open",
     "ExtensionBlock",
+    "ExtensionInline",
     "TableSections",
     "Table",
     "TableRow",

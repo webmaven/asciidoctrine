@@ -4,11 +4,83 @@ Grammar path constants, two-pass grammar builders, and custom URI scheme validat
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+from collections.abc import Sequence
+
+__all__ = [
+    "BUILTIN_INLINE_MACROS",
+    "DEFAULT_AUTHORITY_SCHEMES",
+    "DEFAULT_GRAMMAR",
+    "DEFAULT_OPAQUE_SCHEMES",
+    "GRAMMARS_DIR",
+    "RESERVED_SCHEMES_BLACKLIST",
+    "build_uri_terminal",
+    "get_engine_digest",
+    "get_grammar_mtime",
+    "load_block_grammar",
+    "load_inline_grammar",
+    "validate_custom_inline_macro",
+    "validate_custom_scheme",
+]
 
 GRAMMARS_DIR = os.path.join(os.path.dirname(__file__), "grammars")
 DEFAULT_GRAMMAR = GRAMMARS_DIR
+
+BUILTIN_INLINE_MACROS: frozenset[str] = frozenset(
+    {
+        "link",
+        "image",
+        "icon",
+        "anchor",
+        "xref",
+        "footnote",
+        "footnoteref",
+        "indexterm",
+        "kbd",
+        "btn",
+        "menu",
+        "stem",
+        "asciimath",
+        "latexmath",
+        "pass",
+    }
+)
+
+_CUSTOM_INLINE_MACRO_RE = re.compile(r"^[a-z][a-z0-9._-]*$")
+
+
+def validate_custom_inline_macro(name: str) -> str:
+    """Validate and normalize a custom Pass-2 inline macro name."""
+    cleaned = name.strip().lower()
+    if not cleaned or not _CUSTOM_INLINE_MACRO_RE.match(cleaned):
+        raise ValueError(
+            f"Custom inline macro name '{name}' must start with a lowercase ASCII letter "
+            "and contain only lowercase letters, digits, dots, underscores, or hyphens."
+        )
+    return cleaned
+
+
+def get_engine_digest(grammar_dir: str | os.PathLike[str] = DEFAULT_GRAMMAR) -> str:
+    """Return a deterministic SHA-256 hex digest over package version and `.lark` grammar sources."""
+    from . import __version__
+
+    hasher = hashlib.sha256()
+    hasher.update(f"version:{__version__}\n".encode())
+    base = os.fspath(grammar_dir)
+    if os.path.isdir(base):
+        for fname in sorted(f for f in os.listdir(base) if f.endswith(".lark")):
+            fpath = os.path.join(base, fname)
+            hasher.update(f"file:{fname}\n".encode())
+            with open(fpath, "rb") as fh:
+                hasher.update(fh.read())
+            hasher.update(b"\n")
+    elif os.path.isfile(base):
+        hasher.update(f"file:{os.path.basename(base)}\n".encode())
+        with open(base, "rb") as fh:
+            hasher.update(fh.read())
+    return hasher.hexdigest()
 
 
 def _read_grammar_part(base_dir: str, filename: str) -> str:
@@ -52,6 +124,7 @@ def load_inline_grammar(
     *,
     extra_authority_schemes: list[str] | None = None,
     extra_opaque_schemes: list[str] | None = None,
+    extra_inline_macros: Sequence[str] | None = None,
 ) -> str:
     """Assemble the Pass-2 inline-only Earley grammar via clean file concatenation."""
     if os.path.isdir(grammar_file):
@@ -74,6 +147,35 @@ def load_inline_grammar(
             inline_src,
             flags=re.MULTILINE,
         )
+
+    if extra_inline_macros:
+        normalized = [validate_custom_inline_macro(m) for m in extra_inline_macros]
+        custom_names = sorted(
+            {m for m in normalized if m not in BUILTIN_INLINE_MACROS},
+            key=len,
+            reverse=True,
+        )
+        if custom_names:
+            pattern = "|".join(re.escape(m) for m in custom_names)
+            prefix_re = f"(?<![a-zA-Z0-9_-])(?:{pattern}):(?!:)"
+            inline_src = re.sub(
+                r"^(WORD:\s*/\(\?:\(\?!\(\?:.+?)(\)\)\[\^ )",
+                lambda m: f"{m.group(1)}|{prefix_re}{m.group(2)}",
+                inline_src,
+                count=1,
+                flags=re.MULTILINE,
+            )
+            inline_src = re.sub(
+                r"^\?base_inline:\s*",
+                "?base_inline: inline_extension | ",
+                inline_src,
+                count=1,
+                flags=re.MULTILINE,
+            )
+            inline_src += (
+                "\ninline_extension.10: CUSTOM_INLINE_MACRO_PREFIX (TARGET | URI)? inline_attribute_list\n"
+                f"CUSTOM_INLINE_MACRO_PREFIX.5: /{prefix_re}/\n"
+            )
     return inline_src
 
 

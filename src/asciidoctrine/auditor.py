@@ -11,6 +11,8 @@ from typing import Any
 from .errors import AsciiDocDiagnostic, AsciiDocSyntaxError
 from .nodes import Node, NodeVisitor, SourceSpan
 
+__all__ = ["ASTSyntaxAuditor", "PermissiveSyntaxWarningAuditor"]
+
 
 def _extract_non_code_text(nodes: Sequence[Node]) -> str:
     """Concatenate prose text while masking literal `Span(variant='code')` subtrees."""

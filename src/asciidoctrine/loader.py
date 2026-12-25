@@ -16,7 +16,13 @@ from pathlib import Path
 
 from .errors import AsciiDocConfinementError
 
-__all__ = ["FileProvider", "FsLoader", "MemoryLoader"]
+__all__ = [
+    "FileProvider",
+    "FsLoader",
+    "MemoryLoader",
+    "derive_file_id",
+    "read_via_loader_or_path",
+]
 
 
 class FileProvider(ABC):
@@ -358,3 +364,39 @@ class MemoryLoader(FileProvider):
     def parent_dir(self, path: str | os.PathLike[str]) -> str:
         """Returns the POSIX-style parent directory for a virtual path."""
         return posixpath.dirname(os.fspath(path).replace("\\", "/")) or "/"
+
+
+def read_via_loader_or_path(
+    path: str | os.PathLike[str],
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+    loader: FileProvider | None = None,
+) -> tuple[str, str, str]:
+    """Return `(source, effective_base, display_filepath)` using `loader` if provided."""
+    if loader is not None:
+        resolved = loader.resolve_path(path, base_dir=base_dir)
+        source = loader.read_text(resolved)
+        if base_dir is not None:
+            effective_base = os.fspath(base_dir)
+        else:
+            effective_base = loader.parent_dir(resolved)
+        return source, effective_base, resolved
+
+    file_path = Path(os.fspath(path))
+    source = file_path.read_text(encoding="utf-8")
+    effective_base = (
+        os.fspath(base_dir) if base_dir is not None else str(file_path.parent)
+    )
+    return source, effective_base, str(file_path)
+
+
+def derive_file_id(filepath: str, base_dir: str) -> str:
+    """Derive a stable POSIX-style file identifier relative to *base_dir*."""
+    norm_file = filepath.replace("\\", "/")
+    norm_base = base_dir.replace("\\", "/").rstrip("/")
+    if norm_base and norm_file.startswith(norm_base + "/"):
+        return norm_file[len(norm_base) + 1 :]
+    try:
+        return Path(filepath).resolve().relative_to(Path(base_dir).resolve()).as_posix()
+    except ValueError:
+        return Path(filepath).name

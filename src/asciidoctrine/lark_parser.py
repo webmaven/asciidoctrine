@@ -8,26 +8,40 @@ import os
 import re
 import threading
 from collections.abc import Sequence
-from pathlib import Path
-from typing import Any
+from typing import TypedDict, Unpack
 
 from lark import Lark
 from lark.exceptions import UnexpectedInput, VisitError
 
 from . import _lark_diagnostics, auditor, errors, grammar, list_continuations
 from .earley_optimizer import optimize_earley_parser
-from .loader import FileProvider
+from .loader import FileProvider, read_via_loader_or_path
 from .nodes import Document, Node, Paragraph, SourceSpan, Text
 from .preprocessor import Preprocessor
 from .transformers import document_transformer
 
 __all__ = [
+    "ParseOptions",
     "clear_caches",
     "might_contain_listings",
     "parse_ast",
     "parse_ast_file",
     "parse_inlines",
 ]
+
+
+class ParseOptions(TypedDict, total=False):
+    """Keyword options accepted by `parse_ast()` and `parse_ast_file()`."""
+
+    base_dir: str | os.PathLike[str] | None
+    preprocess_directives: bool
+    strict: bool
+    extra_authority_schemes: Sequence[str] | None
+    extra_opaque_schemes: Sequence[str] | None
+    extra_inline_macros: Sequence[str] | None
+    loader: FileProvider | None
+    emit_warnings: bool
+
 
 _LISTING_TRIGGER_RE = re.compile(
     r"^\s*(?:----|\.\.\.\.|\[source|\[listing|>>>)|include::",
@@ -93,7 +107,9 @@ def _build_plain_prose_document(
 
 _PARSER_LOCK = threading.RLock()
 _DOCUMENT_PARSERS: dict[tuple[str, float, tuple[str, ...], tuple[str, ...]], Lark] = {}
-_INLINE_PARSERS: dict[tuple[str, float, tuple[str, ...], tuple[str, ...]], Lark] = {}
+_INLINE_PARSERS: dict[
+    tuple[str, float, tuple[str, ...], tuple[str, ...], tuple[str, ...]], Lark
+] = {}
 
 
 def clear_caches() -> None:
@@ -152,26 +168,25 @@ def _get_inline_parser(
     grammar_file: str = grammar.DEFAULT_GRAMMAR,
     extra_authority_schemes: tuple[str, ...] | None = None,
     extra_opaque_schemes: tuple[str, ...] | None = None,
+    extra_inline_macros: tuple[str, ...] | None = None,
 ) -> Lark:
     """
     Return a cached compiled Lark Earley parser for inline formatting parsing.
 
-    Recompiles only when grammar path, file modification timestamp, or custom URI schemes change.
-
-    *Parameters:*
-
-    `grammar_file`:: Path to the Lark EBNF grammar file.
-    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
-    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
-
-    *Returns:*
-
-    A compiled and optimized `Lark` Earley parser instance.
+    Recompiles only when grammar path, file modification timestamp, custom URI schemes,
+    or custom Pass-2 inline macro names change.
     """
     authority_schemes = tuple(extra_authority_schemes or ())
     opaque_schemes = tuple(extra_opaque_schemes or ())
+    inline_macros = tuple(extra_inline_macros or ())
     mtime = grammar.get_grammar_mtime(grammar_file)
-    cache_key = (grammar_file, mtime, authority_schemes, opaque_schemes)
+    cache_key = (
+        grammar_file,
+        mtime,
+        authority_schemes,
+        opaque_schemes,
+        inline_macros,
+    )
 
     with _PARSER_LOCK:
         if cache_key in _INLINE_PARSERS:
@@ -183,6 +198,7 @@ def _get_inline_parser(
             if authority_schemes
             else None,
             extra_opaque_schemes=list(opaque_schemes) if opaque_schemes else None,
+            extra_inline_macros=inline_macros or None,
         )
         parser = Lark(
             inline_grammar,
@@ -231,10 +247,17 @@ def _parse_ast_impl(
     strict: bool = True,
     extra_authority_schemes: Sequence[str] | None = None,
     extra_opaque_schemes: Sequence[str] | None = None,
+    extra_inline_macros: Sequence[str] | None = None,
     loader: FileProvider | None = None,
     filepath: str | None = None,
     emit_warnings: bool = True,
 ) -> Document:
+    validated_inline_macros: tuple[str, ...] = (
+        tuple(grammar.validate_custom_inline_macro(m) for m in extra_inline_macros)
+        if extra_inline_macros
+        else ()
+    )
+
     first_lf = source.find("\n")
     if first_lf != -1 and first_lf > 0 and source[first_lf - 1] == "\r":
         line_ending = "\r\n"
@@ -251,6 +274,7 @@ def _parse_ast_impl(
     if (
         not extra_authority_schemes
         and not extra_opaque_schemes
+        and not validated_inline_macros
         and document_transformer.is_plain_prose(source)
     ):
         effective_base = (
@@ -336,6 +360,7 @@ def _parse_ast_impl(
             strict=strict,
             extra_authority_schemes=tuple(extra_authority_schemes or ()),
             extra_opaque_schemes=tuple(extra_opaque_schemes or ()),
+            extra_inline_macros=validated_inline_macros,
             inline_parser_factory=_get_inline_parser,
         )
         ast_root = transformer.transform(tree)
@@ -435,142 +460,37 @@ def _parse_ast_impl(
 
 def parse_ast(
     source: str,
-    *,
-    base_dir: str | os.PathLike[str] | None = None,
-    preprocess_directives: bool = True,
-    strict: bool = True,
-    extra_authority_schemes: Sequence[str] | None = None,
-    extra_opaque_schemes: Sequence[str] | None = None,
-    loader: FileProvider | None = None,
-    emit_warnings: bool = True,
+    **options: Unpack[ParseOptions],
 ) -> Document:
     """
     Parse raw AsciiDoc source text into an unresolved syntax-level `Document` AST.
 
-    *Parameters:*
-
-    `source`:: Raw AsciiDoc document text.
-    `base_dir`:: Optional base directory for resolving `include::` directives.
-    `preprocess_directives`:: When `True`, expand `include::` and conditionals.
-    `strict`:: When `True`, raise on syntax errors; otherwise attach diagnostics.
-    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
-    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
-    `loader`:: Optional `FileProvider` used by the preprocessor for includes.
-
-    *Returns:*
-
-    An unresolved syntax-level `Document` AST.
-
-    *Raises:*
-
-    `AsciiDocSyntaxError`:: On syntax errors when `strict=True`.
-    `PreprocessorError`:: On invalid or missing directives when `strict=True`.
-    `AsciiDocConfinementError`:: When an include violates loader confinement.
+    Accepts keyword options defined in `ParseOptions` (`base_dir`, `preprocess_directives`,
+    `strict`, `extra_authority_schemes`, `extra_opaque_schemes`, `extra_inline_macros`,
+    `loader`, `emit_warnings`).
     """
-    return _parse_ast_impl(
-        source=source,
-        base_dir=base_dir,
-        preprocess_directives=preprocess_directives,
-        strict=strict,
-        extra_authority_schemes=extra_authority_schemes,
-        extra_opaque_schemes=extra_opaque_schemes,
-        loader=loader,
-        emit_warnings=emit_warnings,
-    )
-
-
-def _read_via_loader_or_path(
-    path: str | os.PathLike[str],
-    *,
-    base_dir: str | os.PathLike[str] | None = None,
-    loader: FileProvider | None = None,
-) -> tuple[str, str, str]:
-    """Return `(source, effective_base, display_filepath)` using `loader` if provided."""
-    if loader is not None:
-        resolved = loader.resolve_path(path, base_dir=base_dir)
-        source = loader.read_text(resolved)
-        if base_dir is not None:
-            effective_base = os.fspath(base_dir)
-        else:
-            effective_base = loader.parent_dir(resolved)
-        return source, effective_base, resolved
-
-    file_path = Path(os.fspath(path))
-    source = file_path.read_text(encoding="utf-8")
-    effective_base = (
-        os.fspath(base_dir) if base_dir is not None else str(file_path.parent)
-    )
-    return source, effective_base, str(file_path)
-
-
-def _derive_file_id(filepath: str, base_dir: str) -> str:
-    norm_file = filepath.replace("\\", "/")
-    norm_base = base_dir.replace("\\", "/").rstrip("/")
-    if norm_base and norm_file.startswith(norm_base + "/"):
-        return norm_file[len(norm_base) + 1 :]
-    try:
-        return Path(filepath).resolve().relative_to(Path(base_dir).resolve()).as_posix()
-    except ValueError:
-        return Path(filepath).name
+    return _parse_ast_impl(source=source, **options)
 
 
 def parse_ast_file(
     path: str | os.PathLike[str],
-    *,
-    base_dir: str | os.PathLike[str] | None = None,
-    preprocess_directives: bool = True,
-    strict: bool = True,
-    extra_authority_schemes: Sequence[str] | None = None,
-    extra_opaque_schemes: Sequence[str] | None = None,
-    loader: FileProvider | None = None,
-    emit_warnings: bool = True,
+    **options: Unpack[ParseOptions],
 ) -> Document:
     """
     Read a UTF-8 AsciiDoc file and parse it into an unresolved `Document` AST.
 
-    *Parameters:*
-
-    `path`:: Path to the AsciiDoc source file (resolved via `loader` if provided).
-    `base_dir`:: Optional base directory for file and `include::` resolution.
-    `preprocess_directives`:: When `True`, expand `include::` and conditionals.
-    `strict`:: When `True`, raise on syntax errors; otherwise attach diagnostics.
-    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
-    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
-    `loader`:: Optional `FileProvider` for reading `path` and any includes.
-
-    *Returns:*
-
-    An unresolved syntax-level `Document` AST with `location.file` stamped.
-
-    *Raises:*
-
-    `FileNotFoundError`:: If `path` does not exist.
-    `AsciiDocSyntaxError`:: On syntax errors when `strict=True`.
-    `PreprocessorError`:: On invalid or missing directives when `strict=True`.
-    `AsciiDocConfinementError`:: When `path` or an include violates confinement.
+    Accepts keyword options defined in `ParseOptions` (`base_dir`, `preprocess_directives`,
+    `strict`, `extra_authority_schemes`, `extra_opaque_schemes`, `extra_inline_macros`,
+    `loader`, `emit_warnings`).
     """
-    source, effective_base, display_path = _read_via_loader_or_path(
-        path, base_dir=base_dir, loader=loader
+    source, effective_base, display_path = read_via_loader_or_path(
+        path,
+        base_dir=options.get("base_dir"),
+        loader=options.get("loader"),
     )
-    return _parse_ast_impl(
-        source=source,
-        base_dir=effective_base,
-        preprocess_directives=preprocess_directives,
-        strict=strict,
-        extra_authority_schemes=extra_authority_schemes,
-        extra_opaque_schemes=extra_opaque_schemes,
-        loader=loader,
-        filepath=display_path,
-        emit_warnings=emit_warnings,
-    )
-
-
-def __getattr__(name: str) -> Any:
-    if name in ("parse", "parse_file"):
-        from . import pipeline
-
-        return getattr(pipeline, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    parse_opts: ParseOptions = options.copy()
+    parse_opts["base_dir"] = effective_base
+    return _parse_ast_impl(source=source, filepath=display_path, **parse_opts)
 
 
 def parse_inlines(
@@ -578,6 +498,7 @@ def parse_inlines(
     *,
     extra_authority_schemes: Sequence[str] | None = None,
     extra_opaque_schemes: Sequence[str] | None = None,
+    extra_inline_macros: Sequence[str] | None = None,
 ) -> list[Node]:
     """
     Parse an inline-only AsciiDoc string into a list of AST inline nodes.
@@ -587,26 +508,28 @@ def parse_inlines(
     `source`:: Raw inline AsciiDoc text.
     `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
     `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
-
-    *Returns:*
-
-    `list[Node]` of parsed inline AST nodes (empty list when `source` is empty).
-
-    *Raises:*
-
-    `AsciiDocSyntaxError`:: If inline syntax parsing fails.
+    `extra_inline_macros`:: Optional custom Pass-2 inline macro names (`ExtensionInline`).
     """
+    validated_inline_macros: tuple[str, ...] = (
+        tuple(grammar.validate_custom_inline_macro(m) for m in extra_inline_macros)
+        if extra_inline_macros
+        else ()
+    )
     if not source:
         return []
 
+    has_custom = bool(
+        extra_authority_schemes or extra_opaque_schemes or validated_inline_macros
+    )
     if not document_transformer._INLINE_TRIGGER_RE.search(source) and not (
-        (extra_authority_schemes or extra_opaque_schemes) and ":" in source
+        has_custom and ":" in source
     ):
         return [Text(source)]
 
     parser = _get_inline_parser(
         extra_authority_schemes=tuple(extra_authority_schemes or ()),
         extra_opaque_schemes=tuple(extra_opaque_schemes or ()),
+        extra_inline_macros=validated_inline_macros,
     )
     try:
         tree = parser.parse(source)
@@ -622,7 +545,10 @@ def parse_inlines(
         ) from e
     try:
         result = document_transformer.AsciiDocTransformer(
-            inline_parser_factory=_get_inline_parser
+            extra_authority_schemes=tuple(extra_authority_schemes or ()),
+            extra_opaque_schemes=tuple(extra_opaque_schemes or ()),
+            extra_inline_macros=validated_inline_macros,
+            inline_parser_factory=_get_inline_parser,
         ).transform(tree)
     except VisitError as e:
         if isinstance(e.orig_exc, errors.AsciiDocSyntaxError):
