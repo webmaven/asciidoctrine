@@ -3,11 +3,11 @@ start: document
 
 document: document_header_with_body | body_only
 
-document_header_with_body: (comment | blank_line)* document_header (blank_line block*)?
+document_header_with_body: (comment | outer_comment_block | blank_line)* document_header (blank_line block*)?
 body_only: block*
 
-document_header: document_title (attribute_entry | author_rev_line)*
-author_rev_line: WORD (WORD | WHITESPACE | COLON | AUTHOR_SPECIAL_CHARS)* _NEWLINE
+document_header: (attribute_entry (comment | outer_comment_block)*)* document_title (attribute_entry | comment | outer_comment_block | author_rev_line)*
+author_rev_line.-1: WORD (WORD | WHITESPACE | COLON | AUTHOR_SPECIAL_CHARS)* _NEWLINE
 document_title: DOC_TITLE_LEAD WHITESPACE text_content _NEWLINE
 
 AUTHOR_SPECIAL_CHARS: /[<>;,.@\-_]/
@@ -16,7 +16,7 @@ AUTHOR_SPECIAL_CHARS: /[<>;,.@\-_]/
 
 blank_line: [INDENTED_LITERAL_LEAD] _NEWLINE
 
-comment: "//" [COMMENT_CONTENT] _NEWLINE
+comment.10: "//" [COMMENT_CONTENT] _NEWLINE
 COMMENT_CONTENT: /[^\n]+/
 
 attributed_block: (block_metadata)* (section | ulist | olist | dlist | colist | table | listing_block | literal_block | passthrough_block | outer_listing_block | outer_literal_block | outer_passthrough_block | outer_comment_block | admonition | shorthand_admonition | sidebar | quote_block | open_block | example_block | indented_literal | paragraph)

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .attributes import resolve_attribute_map, substitute_attributes
+from .errors import AsciiDocConfinementError
 from .loader import FileProvider
 from .nodes import Document
 
@@ -63,9 +64,7 @@ def resolve_docinfo(
     if not docname:
         docname = "docinfo"
 
-    doc_loader: FileProvider | None = (
-        loader if loader is not None else getattr(doc, "loader", None)
-    )
+    doc_loader: FileProvider | None = loader
     effective_base = base_dir if base_dir is not None else doc.base_dir
     base_dir_path = (
         Path(os.fspath(effective_base)).resolve()
@@ -76,8 +75,8 @@ def resolve_docinfo(
     docinfodir = str(attrs.get("docinfodir", "")).strip()
     if doc_loader is not None:
         base_dir_str = (
-            str(doc.base_dir)
-            if doc.base_dir
+            os.fspath(effective_base)
+            if effective_base
             else getattr(doc_loader, "base_dir", os.getcwd())
         )
         target_dir_str = doc_loader.resolve_path(
@@ -96,21 +95,21 @@ def resolve_docinfo(
 
     def safe_read(rel_filename: str) -> str:
         if doc_loader is not None:
+            full_path = doc_loader.resolve_path(rel_filename, base_dir=target_dir_str)
             try:
-                full_path = doc_loader.resolve_path(
-                    rel_filename, base_dir=target_dir_str
-                )
                 if doc_loader.is_file(full_path):
                     return doc_loader.read_text(full_path)
-            except Exception:
+            except AsciiDocConfinementError:
+                raise
+            except (OSError, UnicodeDecodeError):
                 return ""
             return ""
         file_path = target_dir / rel_filename
-        if not file_path.is_file():
-            return ""
         try:
+            if not file_path.is_file():
+                return ""
             return file_path.read_text(encoding="utf-8")
-        except Exception:
+        except (OSError, UnicodeDecodeError):
             return ""
 
     if is_shared:

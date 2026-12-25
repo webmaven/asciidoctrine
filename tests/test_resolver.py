@@ -326,9 +326,10 @@ class TestResolveDocinfoFiles:
             assert "Version: 2.0" in head
 
     def test_confined_loader_blocks_escape(self) -> None:
-        """confined=True on FsLoader should block escape from base_dir."""
+        """confined=True on FsLoader and MemoryLoader raises AsciiDocConfinementError on escape."""
         from asciidoctrine.docinfo import resolve_docinfo
-        from asciidoctrine.loader import FsLoader
+        from asciidoctrine.errors import AsciiDocConfinementError
+        from asciidoctrine.loader import FsLoader, MemoryLoader
 
         with tempfile.TemporaryDirectory() as tmpdir:
             outside = tempfile.mkdtemp()
@@ -338,14 +339,67 @@ class TestResolveDocinfoFiles:
             doc_files = self._make_doc(
                 {"docinfofiles": str(outside_file)}, base_dir=tmpdir
             )
-            head, _ = resolve_docinfo(doc_files, loader=loader)
-            assert head == ""
+            with pytest.raises(AsciiDocConfinementError):
+                resolve_docinfo(doc_files, loader=loader)
+
+            doc_rel_escape = self._make_doc(
+                {"docinfofiles": "../outside-docinfo.html"}, base_dir=tmpdir
+            )
+            with pytest.raises(AsciiDocConfinementError):
+                resolve_docinfo(doc_rel_escape, loader=loader)
 
             doc_dir = self._make_doc(
                 {"docinfo": "shared", "docinfodir": outside}, base_dir=tmpdir
             )
-            with pytest.raises(PermissionError):
+            with pytest.raises(AsciiDocConfinementError):
                 resolve_docinfo(doc_dir, loader=loader)
+
+        mem_loader = MemoryLoader(
+            {"/workspace/docs/docinfo.html": "<ok/>"},
+            base_dir="/workspace/docs",
+            confined=True,
+        )
+        mem_doc_files = self._make_doc(
+            {"docinfofiles": "../../secret.html"}, base_dir="/workspace/docs"
+        )
+        with pytest.raises(AsciiDocConfinementError):
+            resolve_docinfo(mem_doc_files, loader=mem_loader)
+
+        mem_doc_dir = self._make_doc(
+            {"docinfo": "shared", "docinfodir": "../../"}, base_dir="/workspace/docs"
+        )
+        with pytest.raises(AsciiDocConfinementError):
+            resolve_docinfo(mem_doc_dir, loader=mem_loader)
+
+    def test_explicit_base_dir_overrides_doc_base_dir_with_loader(
+        self, tmp_path: Path
+    ) -> None:
+        """Explicit base_dir= overrides doc.base_dir when resolving via a loader."""
+        from asciidoctrine.docinfo import resolve_docinfo
+        from asciidoctrine.loader import FsLoader, MemoryLoader
+
+        root_dir = tmp_path / "root"
+        sub_dir = root_dir / "nested"
+        sub_dir.mkdir(parents=True)
+        (root_dir / "docinfo.html").write_text("<root-head/>", encoding="utf-8")
+        (sub_dir / "docinfo.html").write_text("<nested-head/>", encoding="utf-8")
+
+        fs_loader = FsLoader(base_dir=root_dir, confined=True)
+        doc = self._make_doc({"docinfo": "shared"}, base_dir=str(root_dir))
+        head, _ = resolve_docinfo(doc, loader=fs_loader, base_dir=sub_dir)
+        assert head == "<nested-head/>"
+
+        mem_loader = MemoryLoader(
+            {
+                "/ws/docinfo.html": "<ws-head/>",
+                "/ws/sub/docinfo.html": "<sub-head/>",
+            },
+            base_dir="/ws",
+            confined=True,
+        )
+        mem_doc = self._make_doc({"docinfo": "shared"}, base_dir="/ws")
+        mem_head, _ = resolve_docinfo(mem_doc, loader=mem_loader, base_dir="/ws/sub")
+        assert mem_head == "<sub-head/>"
 
 
 # ---------------------------------------------------------------------------
@@ -1497,6 +1551,7 @@ def test_resolver_docinfo_loader_error_confined_and_private_footer(tmp_path) -> 
 
 
 def test_resolver_resolve_uses_loader_and_confined_escape(tmp_path) -> None:
+    from asciidoctrine.errors import AsciiDocConfinementError
     from asciidoctrine.loader import FsLoader
     from asciidoctrine.resolver import SemanticResolver
 
@@ -1511,10 +1566,16 @@ def test_resolver_resolve_uses_loader_and_confined_escape(tmp_path) -> None:
     doc.attributes = {"docinfofiles": str(outside_file)}
     doc.id = "asg-doc-id"
     r = SemanticResolver(loader=FsLoader(base_dir=inside, confined=True))
-    resolved = r.resolve(doc)
+    with pytest.raises(AsciiDocConfinementError):
+        r.resolve(doc)
+
+    doc_missing = Document(base_dir=str(inside))
+    doc_missing.attributes = {"docinfofiles": "missing-docinfo.html"}
+    doc_missing.id = "asg-doc-id"
+    resolved = r.resolve(doc_missing)
     assert r.current_file_id == "root"
     assert resolved.docinfo is None
-    assert doc.docinfo is None
+    assert doc_missing.docinfo is None
 
 
 def test_workspace_builder_get_file_id_variants(tmp_path) -> None:

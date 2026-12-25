@@ -21,6 +21,7 @@ from ..nodes import (
     Audio,
     Author,
     BlockNode,
+    Comment,
     DiscreteHeading,
     Document,
     Header,
@@ -351,11 +352,11 @@ class AsciiDocTransformer(
 
     @v_args(meta=True)
     def document_header(self, meta: Any, children: Children) -> Header:
-        title = children[0]
+        title = next(c for c in children if isinstance(c, Title))
         authors = []
         revision = None
 
-        text_lines = [c for c in children[1:] if isinstance(c, list)]
+        text_lines = [c for c in children if isinstance(c, list)]
 
         if len(text_lines) > 0:
             line1_nodes = text_lines[0]
@@ -410,14 +411,18 @@ class AsciiDocTransformer(
         attributes: dict[str, Any] = {}
         for child in children:
             if isinstance(child, AttributeEntry):
-                attributes[child.attribute_name] = self.attributes.get(
-                    child.attribute_name, []
-                )
+                if child.value == "!":
+                    attributes.pop(child.attribute_name, None)
+                elif child.attribute_name in self.attributes:
+                    attributes[child.attribute_name] = self.attributes[
+                        child.attribute_name
+                    ]
 
         header = Header(
             title=title, authors=authors, revision=revision, attributes=attributes
         )
-        return cast(Header, self._set_location_from_children(header, children))
+        header_children = [c for c in children if not isinstance(c, Comment)]
+        return cast(Header, self._set_location_from_children(header, header_children))
 
     @v_args(meta=True)
     def author_rev_line(self, meta: Any, children: Children) -> list[Node]:

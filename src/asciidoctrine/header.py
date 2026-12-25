@@ -72,20 +72,22 @@ def _join_continuation_lines(
 
 
 def _is_block_comment_delim(stripped: str) -> bool:
-    return len(stripped) >= 4 and set(stripped) == {"/"}
+    return len(stripped) >= 4 and stripped[0] == "/" and stripped.strip("/") == ""
 
 
 def _has_remaining_body(lines: list[str], start_idx: int) -> bool:
     """Return True if any non-blank, non-comment line exists at or after `start_idx`."""
-    in_block_comment = False
+    comment_delim: str | None = None
     for line in lines[start_idx:]:
         stripped = line.strip()
+        if comment_delim is not None:
+            if stripped == comment_delim:
+                comment_delim = None
+            continue
         if not stripped:
             continue
         if _is_block_comment_delim(stripped):
-            in_block_comment = not in_block_comment
-            continue
-        if in_block_comment:
+            comment_delim = stripped
             continue
         if stripped.startswith("//"):
             continue
@@ -116,22 +118,29 @@ def parse_header(source: str) -> DocumentHeaderInfo:
     attributes: dict[str, str] = {}
     authors: list[str] = []
     revision: str | None = None
-    in_block_comment = False
+    comment_delim: str | None = None
+    header_started = False
 
     # 1. Skip leading blank lines, comments, and leading attribute entries before title
     while idx < n:
         line = lines[idx]
         stripped = line.strip()
-        if in_block_comment:
-            if stripped == "////":
-                in_block_comment = False
+        if comment_delim is not None:
+            if stripped == comment_delim:
+                comment_delim = None
             idx += 1
             continue
         if not stripped:
             idx += 1
+            if header_started:
+                return DocumentHeaderInfo(
+                    title=None,
+                    attributes=MappingProxyType(attributes),
+                    has_content_body=_has_remaining_body(lines, idx),
+                )
             continue
-        if stripped == "////":
-            in_block_comment = True
+        if _is_block_comment_delim(stripped):
+            comment_delim = stripped
             idx += 1
             continue
         if stripped.startswith("//"):
@@ -140,6 +149,7 @@ def parse_header(source: str) -> DocumentHeaderInfo:
 
         m_attr = _ATTR_ENTRY_RE.match(line)
         if m_attr:
+            header_started = True
             name = m_attr.group("name").lower()
             if m_attr.group("neg_lead") or m_attr.group("neg_trail"):
                 attributes.pop(name, None)
@@ -182,8 +192,9 @@ def parse_header(source: str) -> DocumentHeaderInfo:
             idx += 1
             break
         if _is_block_comment_delim(stripped):
+            open_delim = stripped
             idx += 1
-            while idx < n and not _is_block_comment_delim(lines[idx].strip()):
+            while idx < n and lines[idx].strip() != open_delim:
                 idx += 1
             if idx < n:
                 idx += 1

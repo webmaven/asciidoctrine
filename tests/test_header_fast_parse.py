@@ -151,3 +151,45 @@ def test_parse_header_leading_block_comment_and_pre_title_negation() -> None:
     assert "baz" not in info.attributes
     assert info.attributes["toc"] == "right"
     assert info.has_content_body is True
+
+
+def test_parse_header_extended_block_comment_delimiters_match_parse_ast() -> None:
+    """Block comments with >= 4 slashes close only on exact matching delimiter length."""
+    source = (
+        "//////\n"
+        "Extended 6-slash leading comment\n"
+        "////\n"
+        "= Ignored Inner Title Inside Comment\n"
+        ":ignored-pre: no\n"
+        "////\n"
+        "//////\n"
+        ":pre-attr: yes\n"
+        "= Real Document Title\n"
+        "//////\n"
+        "////\n"
+        ":ignored-post: no\n"
+        "////\n"
+        "//////\n"
+        ":post-attr: kept\n"
+        "\n"
+        "//////\n"
+        "////\n"
+        "Still inside post-header block comment, not body!\n"
+        "////\n"
+        "//////\n"
+    )
+    info = parse_header(source)
+    full = parse_ast(source)
+    assert full.header is not None and full.header.title is not None
+    assert info.title == full.header.title.plain_text == "Real Document Title"
+    assert info.attributes == {"pre-attr": "yes", "post-attr": "kept"}
+    assert info.has_content_body is False
+
+    # A blank line after pre-title attribute entries terminates the header before `= ...`
+    split_header = ":pre-attr: yes\n\n= Body Part Heading\n"
+    split_info = parse_header(split_header)
+    split_ast = parse_ast(split_header)
+    assert split_info.title is None
+    assert split_ast.header is None
+    assert split_info.attributes == {"pre-attr": "yes"}
+    assert split_info.has_content_body is True
