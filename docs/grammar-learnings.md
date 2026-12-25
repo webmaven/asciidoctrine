@@ -205,6 +205,14 @@ To facilitate producing a TCK-compliant Resolved Abstract Semantic Graph (ASG), 
   2. Updated the `italic.2` rule to `OPEN_UNDERSCORE italic_content CLOSE_UNDERSCORE`.
   3. Added `WORD_WITH_UNDERSCORE.3` terminal and elevated `ATTR_NAME.5` and `FN_ID.5` priorities to prevent attribute references (e.g. `{project_name}`) and footnote IDs from being tokenized as generic word tokens.
 
+### 21. Block Title Precedence After Prior Blocks & List Checklists (`7294d5c`, `bcb7b72`, Issues #119, #109)
+- **Problem**:
+  1. A block title line (`.My Title`) immediately following another block was absorbed as a paragraph continuation rather than attaching as `block_metadata` to the next block (Issue #119).
+  2. Ordered list styles (`[loweralpha]`, `start=`, `%reversed`) and unordered checklist items (`* [*] done`, `* [ ] todo`) lacked dedicated terminal/metadata wiring (Issue #109).
+- **Solution**:
+  1. Raised `block_title` rule priority (`block_title.5`) so standalone `.Title` lines reliably win over paragraph continuation (subsequently refined in §25 with `BLOCK_TITLE_PREFIX.10: /\.[^\s]/` to preserve dot-ordered lists).
+  2. Added optional `[CHECKBOX]` (`/[ \t]*\[[ *xX]\]/`) directly on `ulist_item.5` and `olist_item.5` and mapped list `numeration`, `start`, `reversed`, and `checked` state in `BlockTransformer`.
+
 ### 22. Verbatim Block Delimiter Protection Against Table Cells (Issue #116)
 - **Problem**: When a table delimiter (`|===`) or table rows appeared inside a verbatim block (such as `[source,asciidoc]\n----\n|===\n| A | B\n|===\n----`), the block was broken into multiple AST nodes (`Paragraph` + `Table` + `Paragraph`), and preprocessor outer markers (like `--ASCIIDOCTRINE_OUTER_LISTING_START_4--`) leaked as plain text into the output.
 - **Cause**: In `grammar.lark`, `TABLE_CELL.20` had priority `.20` while `OUTER_LISTING_CONTENT.10` had priority `.10`. Lark tokenized table cell characters before `OUTER_LISTING_CONTENT` could consume the raw verbatim body. Additionally, verbatim delimiters inside table cells needed to be distinguished from outer document-level verbatim blocks.
@@ -367,5 +375,22 @@ To facilitate producing a TCK-compliant Resolved Abstract Semantic Graph (ASG), 
   1. Kept `(comment | outer_comment_block | blank_line)*` strictly for pre-header trivia in `document_header_with_body`, and structured `document_header` as `(attribute_entry (comment | outer_comment_block)*)* document_title (attribute_entry | comment | outer_comment_block | author_rev_line)*` so pre-title attributes remain contiguous (no `blank_line`) with zero prefix ambiguity.
   2. Assigned `comment.10` and `author_rev_line.-1` in `blocks.lark` so `// ...` lines inside `document_header` unambiguously resolve as `comment`, and excluded `Comment` nodes when computing `Header.location` in `AsciiDocTransformer.document_header()` (also honoring negated `:!attr:` entries in `Header.attributes`).
   3. Unified `header.py` (`parse_header` and `_has_remaining_body`) to track exact opening block-comment delimiter strings (`>= 4` slashes) and end titleless attribute headers at the first blank line.
+
+### 36. Two-Pass Block/Inline Split, Plain-Prose Fast Path & Static `FIRST₁` Earley Pruning (`d354ddc`)
+- **Problem**: Single-pass parsing ran all inline rules (`bold`, `italic`, `monospace`, `URI`, inline macros) across every line during block-level Earley parsing, causing severe chart explosion (`Items`) on large documents and plain prose.
+- **What Didn't Work**:
+  - Trimming individual inline rule priorities alone still forced Earley to predict every inline non-terminal at every character column of every paragraph and table cell.
+  - Running Pass-2 inline parsing with a fresh transformer lost document/block attributes and produced line-local `1`-based coordinates instead of document-absolute coordinates.
+- **Solution**:
+  1. Split parsing into **Pass 1 (block-only)** emitting raw `RAW_LINE` / `PARA_FIRST_RAW_LINE` / `DLIST_TERM_TEXT_2..5` tokens and **Pass 2 (inline-only)** invoked lazily per raw text span via `AsciiDocTransformer._parse_raw_inline_token()` reusing the active transformer instance and shifting coordinates with `_shift_node_locations()`.
+  2. Added an O(N) trigger-character bypass (`_INLINE_TRIGGER_RE` + prefix/suffix trigger-free trimming) so plain prose skips Earley entirely and returns `Text` nodes directly.
+  3. Added static 1-character `FIRST₁` pre-indexing (`_regex_first_chars` and character-indexed `pred_cache` tables) in `earley_optimizer.py` to prune impossible Earley predictions in O(1), yielding **~18×** end-to-end speedup (and **>1,400×** on plain-prose `parse_inlines()`).
+
+### 37. Modular `grammars/*.lark` Split & Two-Pass Assembly (`992c9c0`, Issue #187)
+- **Problem**: Keeping all block rules, inline rules, shared terminals, and Pass-1 overrides inside one monolithic `grammar.lark` separated by a fragile `# // --- Inline Elements ---` string-slice comment made rules hard to reason about and easy to misplace across Pass 1 vs. Pass 2.
+- **Solution**:
+  1. Split `grammar.lark` into four explicit EBNF modules under `src/asciidoctrine/grammars/`: `shared.lark` (common terminals), `blocks.lark` (Pass-1 block grammar), `pass1_bindings.lark` (Pass-1 raw-line & block-macro bindings), and `inlines.lark` (Pass-2 inline grammar).
+  2. Assembled Pass-1 (`blocks + pass1_bindings + shared`) and Pass-2 (`inlines + shared`) dynamically in `src/asciidoctrine/grammar.py` (with custom URI scheme injection and cache key validation), eliminating fragile marker-comment slicing.
+
 
 
