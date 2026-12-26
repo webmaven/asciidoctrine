@@ -650,7 +650,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
     - Deduplicate semantic model construction between `griffe_bridge.from_sections()` and `semantics.py` so parameter/return/deprecation parsing rules live in one place.
     - **Done when:** `parse(google_or_numpy_or_adoc)` works with default `style="auto"` (both with and without `griffe` installed), `json.dumps(doc.to_dict())` round-trips cleanly across all semantic sections, `doc.to_asciidoc()` emits valid canonical AsciiDoc, `AsciiDocstring*` names replace `AsciiDocString*` cleanly, and `.\bin\verify.ps1` exits `0` with `>= 95%` coverage and zero `extract_tests`, `AsciiDocString*`, or `SemanticExtractorVisitor` remnants.
 
-- [ ] **Task 8.20 (`asciidoctype` [L1] — Wave 2B: `Unpack` Parse/Resolve Forwarding, `ExtensionInline` Rendering & `get_engine_digest()`):**
+- [x] **Task 8.20 (`asciidoctype` [L1] — Wave 2B: `Unpack` Parse/Resolve Forwarding, `ExtensionInline` Rendering & `get_engine_digest()`):**
   - **Revises / Supersedes:** Revises Task 4.4 (`2e1d3f8`, `ExtensionBlock` routing), Task 8.5B (`5969057`, `render_source`), and `8e5d029` (`RenderOptions` `TypedDict`).
   - **Why (Architectural Reasoning — Simplicity Check Applied):**
     - `render_source()` and `render_file()` (`src/asciidoctype/renderer.py:717–768`) manually copy-paste a subset of `asciidoctrine.parse()` parameters, already drifting by omitting `extra_authority_schemes`, `extra_opaque_schemes`, `emit_warnings`, and the new Wave 1A options (`extra_inline_macros`, `assign_section_ids`, `xref_ext`). Combining `asciidoctrine`'s `TypedDict` options with `RenderOptions` via `Unpack` eliminates drift while keeping `render_source(src, target_format="xhtml", strict=False)` completely flat!
