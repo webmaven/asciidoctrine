@@ -699,7 +699,56 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
     - **Evaluate for inclusion (`webmaven/golem#53`):** Assess adding a project-scoped `FileLock(.golem/build.lock)` across `--clean` and `BuildEngine.build_site()` (with post-lock `BuildCache` reload and atomic temp-file writes for HTML/stubs/`objects.inv`) to serialize concurrent cross-process `golem build` / `golem serve` runs cleanly.
     - **Done when:** `.\bin\verify.ps1`, `golem doctest`, `golem check --strict`, and `golem build --clean --strict` exit `0` across `golem` and ecosystem doc portals.
 
-- [ ] **Task 8.24 — Gate XI Execution (Final Pre-1.0 7-Repo Conformance, Zero-Shim Surface Audit & Benchmark Verification -> PAUSE #9):**
+#### Phase 8 Post-Review Extension — Topological Pre-1.0 Polish (From `ecosystem_architecture_review_v2.md`, L0 -> L1 -> L2 -> L3)
+
+- [ ] **Task 8.24 (`asciidoctrine` [L0] — Complete `Node.walk()`/`NodeVisitor` Title/Header Traversal, `ParseOptions` Key Introspection & Cached Engine Digest):**
+  - **Source:** `ecosystem_architecture_review_v2.md` §6 Items #2 (P0) & #10 (P1).
+  - **Concrete Changes:**
+    - `src/asciidoctrine/nodes.py`: Traverse `Document.header`, `Node.title`, and `Document.footnotes` inlines in `Node.walk()`, `NodeVisitor.generic_visit()`, and `NodeTransformer.generic_visit()` (avoiding double-visiting in `SemanticResolver.generic_visit()`).
+    - `src/asciidoctrine/pipeline.py` & `grammar.py`: Derive `_PARSE_OPTION_KEYS` from `ParseOptions.__required_keys__ | ParseOptions.__optional_keys__`; drop unused `(authority_schemes, opaque_schemes)` from Pass-1 `_DOCUMENT_PARSERS` cache keys; cache `get_engine_digest()` for `DEFAULT_GRAMMAR` (cleared by `clear_caches()`).
+  - **Done when:** `.\bin\dev.ps1 verify` exits `0` and tests confirm `find_all()`, `WorkspaceCatalog`, and `NodeVisitor` visit anchors/index terms inside headings, titles, and footnotes without double-visiting.
+
+- [ ] **Task 8.25 (`asciidocstring` [L1] — Unify Dual AsciiDoc Docstring Serializers):**
+  - **Source:** `ecosystem_architecture_review_v2.md` §6 Item #9 (P1).
+  - **Concrete Changes:**
+    - Deduplicate `griffe_bridge.to_asciidoc()` and `document._render_semantics_to_asciidoc()` onto a single canonical AsciiDoc section formatter so parameter/type/default placement never diverges.
+  - **Done when:** `.\bin\verify.ps1` exits `0` and round-trip tests verify identical output across both entry points.
+
+- [ ] **Task 8.26 (`asciidoctype` [L1] — Add `embedded: bool = False` Fragment HTML Rendering):**
+  - **Source:** `ecosystem_architecture_review_v2.md` §6 Item #6 (P1, L1 half).
+  - **Concrete Changes:**
+    - Add `embedded: bool = False` to `RenderOptions` and `AsciiDoctypeRenderer.__init__` so `render_source(src, embedded=True)` renders body blocks + `<div id="footnotes">` without the `<!DOCTYPE html><html>...` wrapper.
+  - **Done when:** `.\bin\verify.ps1` exits `0` and tests verify both full-document (`embedded=False`) and fragment (`embedded=True`) HTML5 output.
+
+- [ ] **Task 8.27 (`asciidoctest` [L2] — Lazy-Import `pytest_plugin`, Generalize `LanguageRunner.open_session()` & Deduplicate Helpers):**
+  - **Source:** `ecosystem_architecture_review_v2.md` §6 Items #4 (P0) & #11 (P2).
+  - **Concrete Changes:**
+    - `src/asciidoctest/pytest_plugin.py`: Defer `asciidoctrine`, `asciidoctest.parser`, and `asciidoctest.runner` imports inside `AsciiDocFile.collect()`, `PythonDocstringFile.collect()`, and `runtest()` so `pytest --cov` works accurately across all 7 repos.
+    - `src/asciidoctest/core.py`, `runner.py`, `parser.py`, `unittest_integration.py`: Replace `isinstance(runner, PythonRunner)` with an optional `open_session(globs)` hook on `LanguageRunner`; deduplicate `_listing_to_executable_block` / `_example_to_executable_block` language resolution and shared test execution helpers.
+  - **Done when:** `.\bin\verify.ps1` exits `0` and `pytest --cov=src/asciidoctrine` in `asciidoctrine` no longer suffers import-before-tracer deflation.
+
+- [ ] **Task 8.28 (`sphinx-asciidoctrine` [L2] — Wire `extra_inline_macros`, Adopt `narrative_blocks` + `description_inlines`, Close `ReSTSerializerVisitor` Parity Gaps & Isolate Sphinx Subclass):**
+  - **Source:** `ecosystem_architecture_review_v2.md` §6 Items #1b (P0), #7 (P1), & #12 (P2).
+  - **Concrete Changes:**
+    - `src/sphinx_asciidoctrine/__init__.py`: Pass `extra_inline_macros=tuple(macro_handlers) if macro_handlers else None` to `parse_ast()` and route `AsciiDocParser` + `asciidoc_to_docutils` through one shared parse+resolve pipeline helper.
+    - `src/sphinx_asciidoctrine/docstring_fields.py`, `parser.py`, `rest_serializer.py`: Preserve `description_inlines` via `SemanticFieldSpec` and render them through `DocutilsRenderer` / `ReSTSerializerVisitor.render_inline()`; replace `_DocstringDocutilsRenderer` with `doc.narrative_blocks`; update `ReSTSerializerVisitor` to use `Listing.code`, `Listing.language`, `Section.absolute_level`, add `visit_stem`/`visit_quote`/`visit_verse`/`visit_sidebar`/`visit_collapsible`, and remove compatibility re-exports from `rest_serializer.__all__`.
+    - `src/sphinx_asciidoctrine/sphinx_ext.py` & `docutils_backend.py`: Isolate `sphinx.addnodes` overrides in `SphinxDocutilsRenderer(DocutilsRenderer)`.
+  - **Done when:** `.\bin\verify.ps1` and `sphinx -W -b html docs docs/_build/html` exit `0` with end-to-end custom inline macro and rich-inline docstring field tests.
+
+- [ ] **Task 8.29 (`golem` [L3] — Wire `extra_inline_macros`, Eliminate Split-Brain Section IDs/Xrefs, Adopt `embedded=True`, Wire `golem_discover_virtual_pages` & Finish Unapplied Task 8.23 Cleanups):**
+  - **Source:** `ecosystem_architecture_review_v2.md` §6 Items #1a (P0), #3 (P0), #5 (P0), #6 (P1, L3 half), & #8 (P1).
+  - **Concrete Changes:**
+    - `src/golem/engine.py`: Initialize `_init_build_resolution_context()` before `_parse_ast_capturing_warnings()`, pass `extra_inline_macros=tuple(self._macro_handlers) or None` to `parse_ast()`, pass `xref_ext=".html"` to `SemanticResolver`, wire `_discover_virtual_pages()` into `build_site()` and `check()`, add `config: GolemConfig` to `GolemSpecs.on_asg_created`, delete `_invoke_pluggy_impl` and `_inject_plugin_cache`, and scope `plugins_dir` `sys.path` insertion with `try ... finally` + namespaced `sys.modules` keys.
+    - `src/golem/renderer.py`, `model/__init__.py`, `views.py`, `diagnostics.py`, `plugins/`: Switch section IDs everywhere (`GolemRenderer`, `generate_toc_html`, `apidoc`) to `asciidoctrine.slugify_id()` and delete `_ensure_section_ids()` / `_rewrite_adoc_xrefs()`; adopt `asciidoctype` `embedded=True` in `render_body()`; fail fast with `ValueError` on unknown doctest modes in `doctest/runner.py`; delete `NavItem`, `*Contribution`, `renderer_func`, regex coordinate scraping in `diagnostics.py`, disk `parse_ast()` in `index_glossary.py:golem_mark_stale`, `getattr` wrappers in `apidoc/core/primitives.py` & `docstrings.py`, and `"__section_id__"` probing in `doctest/runner.py`.
+  - **Done when:** `.\bin\verify.ps1`, `golem doctest`, `golem check --strict`, and `golem build --clean --strict` exit `0`.
+
+- [ ] **Task 8.30 (All 7 Repos — Pre-1.0 Hygiene Sweep & Upstream `lark` PRs):**
+  - **Source:** `ecosystem_architecture_review_v2.md` §6 Items #13 & #14 (P2).
+  - **Concrete Changes:**
+    - Add PEP 639 `license = "Apache-2.0"` to `asciidoctrine` and `sphinx-asciidoctrine` `pyproject.toml`; add explicit `__all__` to remaining public submodules; rename ephemeral `test_p0_*` / `test_p1_*` / `test_p2_*` files to evergreen domain names; purge orphan `.pyc` files; attach `GriffeContextFilter` lazily in `golem` `apidoc`; and track upstreaming the 4 generic Earley optimizations to `lark`.
+  - **Done when:** All 7 repos pass `.\bin\verify.ps1` / `.\bin\dev.ps1 verify` with zero ephemeral test filenames or missing license metadata.
+
+- [ ] **Task 8.31 — Gate XI Execution (Final Pre-1.0 7-Repo Conformance, Zero-Shim Surface Audit & Benchmark Verification -> PAUSE #9):**
   - **Revises / Supersedes:** Supersedes Gate X (Task 8.9, `a61c326`) as the final pre-1.0 release-readiness gate incorporating all Tier P0 and Tier P1 remediations.
   - **Why (Architectural Reasoning):** Proves across all 7 repositories simultaneously that zero pre-1.0 shims, duplicate hooks, foreign-docstring regex forks, impure render mutations, or performance regressions remain before merging `refactor/phase8-api` to `main` and cutting coordinated releases.
   - **Concrete Changes & Done-When Criteria:**
