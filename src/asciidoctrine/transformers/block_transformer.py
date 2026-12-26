@@ -39,6 +39,8 @@ from ..nodes import (
 from .base_transformer import BaseTransformer, consolidate_adjacent_text_nodes
 from .table_layout import build_table_rows
 
+__all__ = ["BlockTransformer"]
+
 _PLAIN_CELL_MARKUP_CHARS = frozenset("*_`#[]{}<>:+~^")
 
 

@@ -27,6 +27,8 @@ from ..nodes import (
 )
 from .base_transformer import BaseTransformer
 
+__all__ = ["InlineTransformer", "SPAN_DELIMITERS"]
+
 SPAN_DELIMITERS: dict[tuple[str, str], tuple[str, str]] = {
     ("strong", "constrained"): ("*", "*"),
     ("strong", "unconstrained"): ("**", "**"),

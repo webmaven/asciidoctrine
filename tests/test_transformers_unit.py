@@ -1478,7 +1478,7 @@ def test_table_cell_fallback_when_nested_parse_fails(transformer):
     assert cell.blocks[0].inlines[0].value == "footnote:[unclosed"
 
 
-def test_task_2_3_shared_helpers_and_pure_modules():
+def test_transformer_shared_helpers_and_pure_modules():
     from asciidoctrine.list_continuations import merge_consecutive_lists
     from asciidoctrine.nodes import (
         Admonition,

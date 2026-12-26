@@ -11,9 +11,9 @@ authors = [
 description = "A high-performance, pure-Python AsciiDoc parser based on Lark."
 readme = { file = "README.adoc", content-type = "text/plain" }
 requires-python = ">=3.11"
+license = "Apache-2.0"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Topic :: Text Processing :: Markup",
 ]
@@ -35,12 +35,8 @@ test = ["pytest>=9.1,<9.2", "ruff", "mypy", "pytest-pyodide", "playwright", "pyt
 docs = ["golem-docs>=0.2.0a1"]
 bench = ["pytest-benchmark>=4.0.0", "py-spy>=0.3.14", "snakeviz>=2.2.0", "memray>=1.13.0; sys_platform != 'win32'"]
 
-[tool.hatch.build.targets.sdist]
-core-metadata-version = "2.3"
-
 [tool.hatch.build.targets.wheel]
 packages = ["src/asciidoctrine"]
-core-metadata-version = "2.3"
 
 [tool.hatch.envs.default]
 installer = "uv"

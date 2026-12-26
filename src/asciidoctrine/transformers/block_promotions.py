@@ -25,6 +25,11 @@ from ..nodes import (
     Verse,
 )
 
+__all__ = [
+    "promote_block_for_style",
+    "promote_collapsible_and_attribution",
+]
+
 _ADMONITION_VARIANTS = frozenset({"note", "tip", "important", "warning", "caution"})
 _LIST_STYLES = frozenset(
     {"loweralpha", "upperalpha", "lowerroman", "upperroman", "arabic", "reversed"}

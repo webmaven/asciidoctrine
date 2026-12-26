@@ -1588,7 +1588,7 @@ def test_workspace_builder_get_file_id_variants(tmp_path) -> None:
     assert wb._get_file_id("/other/place/doc.adoc") == "other/place/doc.adoc"
 
 
-def test_task_2_5_extracted_modules_warnings_and_table_alignment(tmp_path) -> None:
+def test_extracted_modules_warnings_and_table_alignment(tmp_path) -> None:
     import asciidoctrine
     from asciidoctrine import resolver as resolver_mod
     from asciidoctrine.columns import parse_cols

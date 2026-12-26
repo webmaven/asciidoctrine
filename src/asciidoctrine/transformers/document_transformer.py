@@ -50,6 +50,13 @@ from .block_transformer import BlockTransformer
 from .inline_transformer import InlineTransformer
 from .table_layout import build_table_rows, infer_table_column_count
 
+__all__ = [
+    "AsciiDocTransformer",
+    "Children",
+    "Transformed",
+    "is_plain_prose",
+]
+
 Children = list[Any]
 Transformed = Node | Any | dict[str, Any] | list[Any] | str
 

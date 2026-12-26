@@ -11,6 +11,12 @@ from lark import Token
 
 from ..nodes import Node, SourceSpan, Text
 
+__all__ = [
+    "BaseTransformer",
+    "LocationDict",
+    "consolidate_adjacent_text_nodes",
+]
+
 
 def consolidate_adjacent_text_nodes(nodes: Sequence[Node]) -> list[Node]:
     """

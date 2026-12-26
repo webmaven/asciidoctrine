@@ -27,6 +27,8 @@
   - Masked `Span(variant="code")` subtrees in `ASTSyntaxAuditor.visit_paragraph()` so literal inline code spans such as `` `[0, 1)` ``, `` `image::logo.png` ``, `` `[[unclosed` ``, and `` `::` `` do not trigger false-positive strict syntax errors (Issue pass:[#199]).
 
 === Changed
+* **Pre-1.0 Packaging & Submodule Export Hygiene (Phase 8, Task 8.30):**
+  - Adopted PEP 639 SPDX `license = "Apache-2.0"` metadata in `pyproject.toml` (removing legacy `License` trove classifier and `core-metadata-version = "2.3"` pin), declared explicit `__all__` across all `asciidoctrine.transformers` submodules, and renamed `test_task_*` functions to evergreen domain test names.
 * **1.0 API Hardening & Security Fixes (Phase 8 Review Pass):**
   - Routed `parse_file()` / `parse_ast_file()` through `loader` when provided (enforcing `confined=True` and supporting `MemoryLoader`), derived relative POSIX `current_file_id`, and hardened `FsLoader` with `os.path.realpath()` against symlink escapes.
   - Made `Document` 100% pure-data by removing `Document.loader` (passing `loader=` / `base_dir=` to `SemanticResolver`, `resolve()`, and `resolve_docinfo()`).

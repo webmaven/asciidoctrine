@@ -10,6 +10,8 @@ from typing import Any
 from ..columns import parse_cols
 from ..nodes import TableCell, TableRow
 
+__all__ = ["build_table_rows", "infer_table_column_count"]
+
 
 def infer_table_column_count(cols_val: Any) -> int:
     """

@@ -1305,8 +1305,8 @@ def test_indexterm_flow_double_terms_fallback_and_docinfo():
     assert _ser(di) == ""
 
 
-def test_task_2_6_serializer_metadata_and_helpers():
-    """Task 2.6: serializer_metadata.py + _render_inlines_to_str + _write_delimited_container."""
+def test_serializer_metadata_and_helpers():
+    """Verify serializer_metadata.py, _render_inlines_to_str, and _write_delimited_container."""
     import asciidoctrine.serializer as ser_mod
     from asciidoctrine.nodes import Image, Sidebar, Span
     from asciidoctrine.serializer_metadata import (

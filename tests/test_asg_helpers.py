@@ -29,7 +29,7 @@ from asciidoctrine.nodes import (
 pytestmark = pytest.mark.unit
 
 
-def test_task_8_1_exports_in_all() -> None:
+def test_public_node_and_span_exports_in_all() -> None:
     """Top-level __all__ exports typed AST/ASG symbols and omits removed helpers."""
     expected_present = (
         "Node",

@@ -1712,7 +1712,7 @@ def test_child_collection_runtime_protocol() -> None:
     assert not isinstance("string", ChildCollection)
 
 
-def test_task_2_0_universal_attributes_and_container_names() -> None:
+def test_universal_attributes_and_container_names() -> None:
     attrs = {"id": "my-id", "role": "lead highlight", "options": "header,autowidth"}
 
     nodes_with_attrs: list[Node] = [
@@ -1782,7 +1782,7 @@ def test_task_2_0_universal_attributes_and_container_names() -> None:
         assert not node.has_option("missing")
 
 
-def test_task_2_0_plain_text_title_text_and_repr() -> None:
+def test_plain_text_title_text_and_repr() -> None:
     span = Span("strong", [Text("bold")])
     para = Paragraph([Text("Hello "), span, Text(" "), Callout(1)])
     assert para.plain_text == "Hello bold <1>"
@@ -1824,7 +1824,7 @@ def test_task_2_0_plain_text_title_text_and_repr() -> None:
     assert repr(Callout(1)) == "Callout(value=1)"
 
 
-def test_task_2_0_table_cell_halign() -> None:
+def test_table_cell_halign() -> None:
     cell = TableCell(blocks=[Paragraph([Text("data")])])
     assert cell.halign is None
     assert not hasattr(cell, "align")
@@ -1834,7 +1834,7 @@ def test_task_2_0_table_cell_halign() -> None:
     assert "align" not in d
 
 
-def test_task_4_1_listing_code_line() -> None:
+def test_listing_code_line() -> None:
     """Listing.code_line returns exact 1-based line of first content line (#185)."""
     from asciidoctrine import parse_ast
 
@@ -1856,7 +1856,7 @@ def test_task_4_1_listing_code_line() -> None:
     assert bare.code_line == 1
 
 
-def test_task_4_1_extension_block_and_no_container_name_override() -> None:
+def test_extension_block_and_no_container_name_override() -> None:
     """ExtensionBlock replaces container name= overrides (#185)."""
     import pytest
 

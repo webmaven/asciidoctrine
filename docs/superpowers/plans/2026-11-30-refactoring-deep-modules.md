@@ -754,7 +754,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
     - `src/golem/renderer.py`, `model/__init__.py`, `views.py`, `diagnostics.py`, `plugins/`: Switch section IDs everywhere (`GolemRenderer`, `generate_toc_html`, `apidoc`) to `asciidoctrine.slugify_id()` and delete `_ensure_section_ids()` / `_rewrite_adoc_xrefs()`; adopt `asciidoctype` `embedded=True` in `render_body()`; fail fast with `ValueError` on unknown doctest modes in `doctest/runner.py`; delete `NavItem`, `*Contribution`, `renderer_func`, regex coordinate scraping in `diagnostics.py`, disk `parse_ast()` in `index_glossary.py:golem_mark_stale`, `getattr` wrappers in `apidoc/core/primitives.py` & `docstrings.py`, and `"__section_id__"` probing in `doctest/runner.py`.
   - **Done when:** `.\bin\verify.ps1`, `golem doctest`, `golem check --strict`, and `golem build --clean --strict` exit `0`.
 
-- [ ] **Task 8.30 (All 7 Repos — Pre-1.0 Hygiene Sweep & Upstream `lark` PRs):**
+- [x] **Task 8.30 (All 7 Repos — Pre-1.0 Hygiene Sweep & Upstream `lark` PRs):**
   - **Revises / Supersedes:** Extends packaging/hygiene conventions across all 7 repos prior to Gate XI (Task 8.31).
   - **Why (Architectural Reasoning):** Standardizing PEP 639 license metadata, explicit `__all__` exports, evergreen test filenames, and lazy logger filter attachment eliminates release-time packaging drift and import-time side effects, while upstreaming the 4 generic Earley optimizations to `lark` reduces long-term `earley_optimizer.py` maintenance risk.
   - **Source:** `ecosystem_architecture_review_v2.md` §6 Items #13 & #14 (P2).
