@@ -244,6 +244,7 @@ def _parse_to_ast_impl(
             extra_authority_schemes=tuple(extra_authority_schemes or ()),
             extra_opaque_schemes=tuple(extra_opaque_schemes or ()),
             inline_parser_factory=get_inline_parser,
+            synthetic_end_columns=preprocessor.synthetic_end_columns,
         ).transform(tree)
     except VisitError as e:
         if isinstance(e.orig_exc, errors.AsciiDocSyntaxError):
