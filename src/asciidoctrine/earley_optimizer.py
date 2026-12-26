@@ -15,12 +15,13 @@ import re
 import threading
 import warnings
 from collections import defaultdict, deque
+from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from lark import Lark
 from lark.exceptions import UnexpectedEOF
 from lark.grammar import NonTerminal
-from lark.utils import dedup_list
+from lark.utils import OrderedSet, dedup_list
 from lark.visitors import Discard
 
 __all__ = ["optimize_earley_parser", "regex_first_chars"]
@@ -43,6 +44,7 @@ try:
         ForestSumVisitor,
         ForestToParseTree,
         PackedNode,
+        StableSymbolNode,
         SymbolNode,
         TokenNode,
     )
@@ -50,8 +52,108 @@ except ImportError:  # pragma: no cover - Lark internal fallback
     ForestSumVisitor = None  # type: ignore[assignment, misc]
     ForestToParseTree = None  # type: ignore[assignment, misc]
     PackedNode = None  # type: ignore[assignment, misc]
+    StableSymbolNode = None  # type: ignore[assignment, misc]
     SymbolNode = None  # type: ignore[assignment, misc]
     TokenNode = None  # type: ignore[assignment, misc]
+
+
+class _FastOrderedSet:
+    """Slotted drop-in for ``lark.utils.OrderedSet`` with empty-init fast-path (PR 1)."""
+
+    __slots__ = ("d",)
+
+    def __init__(self, items: Iterable[Any] = ()) -> None:
+        self.d: dict[Any, None] = {} if not items else dict.fromkeys(items)
+
+    def __contains__(self, item: Any) -> bool:
+        return item in self.d
+
+    def add(self, item: Any) -> None:
+        self.d[item] = None
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self.d)
+
+    def remove(self, item: Any) -> None:
+        del self.d[item]
+
+    def __bool__(self) -> bool:
+        return bool(self.d)
+
+    def __len__(self) -> int:
+        return len(self.d)
+
+    def __repr__(self) -> str:
+        return f"OrderedSet({', '.join(map(repr, self))})"
+
+
+if StableSymbolNode is not None:
+
+    class _FastStableSymbolNode(StableSymbolNode):
+        """``StableSymbolNode`` with slotted ``_FastOrderedSet`` and lazy ``paths`` (PR 1)."""
+
+        __slots__ = ()
+        Set: Any = _FastOrderedSet
+
+        def __init__(self, s: Any, start: int, end: int) -> None:
+            self.s = s
+            self.start = start
+            self.end = end
+            self._children: Any = _FastOrderedSet()
+            self.paths: Any = None
+            self.paths_loaded = True
+            self.priority = float("-inf")
+            self.is_intermediate = type(s) is tuple
+
+        def add_path(self, transitive: Any, node: Any) -> None:
+            if self.paths is None:
+                self.paths = _FastOrderedSet()
+            self.paths.add((transitive, node))
+            self.paths_loaded = False
+
+        def load_paths(self) -> None:
+            if self.paths is not None:
+                super().load_paths()  # type: ignore[no-untyped-call]
+            else:
+                self.paths_loaded = True
+else:  # pragma: no cover - Lark internal fallback
+    _FastStableSymbolNode = None  # type: ignore[assignment, misc]
+
+
+def _lark_has_pr1_ordered_set_and_lazy_paths() -> bool:
+    """Return True if stock Lark already provides slotted OrderedSet and lazy SymbolNode.paths."""
+    if SymbolNode is None:
+        return False
+    has_slots = "__slots__" in vars(OrderedSet)
+    if not has_slots:
+        return False
+    try:
+        sym_cls: Any = SymbolNode
+        probe = sym_cls(NonTerminal("_probe"), 0, 0)
+        return probe.paths is None
+    except Exception:  # pragma: no cover
+        return False
+
+
+def _lark_has_pr2_ambiguity_gated_sum_visitor() -> bool:
+    """Return True if stock Lark's ForestSumVisitor already short-circuits unambiguous SPPFs."""
+    if ForestSumVisitor is None or SymbolNode is None or PackedNode is None:
+        return False
+    try:
+        sym_cls: Any = SymbolNode
+        packed_cls: Any = PackedNode
+        fsv_cls: Any = ForestSumVisitor
+        probe = sym_cls(NonTerminal("_probe"), 0, 1)
+        rule = type(
+            "_Rule", (), {"options": type("_Opt", (), {"priority": 1})(), "order": 0}
+        )()
+        probe._children.add(
+            packed_cls(probe, NonTerminal("_probe"), rule, 0, None, None)
+        )
+        fsv_cls().visit(probe)
+        return bool(probe.priority == float("-inf"))
+    except Exception:  # pragma: no cover
+        return False
 
 
 class _EarleyState:
@@ -355,16 +457,21 @@ def _check_sppf_capabilities(parser_impl: Any) -> str | None:
     return None
 
 
-def _fast_compute_priorities(root: Any) -> None:
+def _is_env_flag_set(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
+
+
+def _fast_compute_priorities(root: Any, visited: set[int] | None = None) -> None:
     """Iterative equivalent of ``ForestSumVisitor().visit(root)`` without generator/sort overhead."""
     visiting: set[int] = set()
-    visited: set[int] = set()
+    call_visited: set[int] = set()
+    shared_visited = visited
     stack: list[tuple[Any, bool]] = [(root, False)]
     stack_append = stack.append
     stack_pop = stack.pop
     visiting_add = visiting.add
     visiting_remove = visiting.remove
-    visited_add = visited.add
+    call_visited_add = call_visited.add
     token_node_cls = TokenNode
     packed_node_cls = PackedNode
 
@@ -373,7 +480,7 @@ def _fast_compute_priorities(root: Any) -> None:
         nid = id(node)
         if is_exit:
             visiting_remove(nid)
-            visited_add(nid)
+            call_visited_add(nid)
             if type(node) is packed_node_cls:
                 rule_opts = node.rule.options
                 p = (
@@ -399,9 +506,15 @@ def _fast_compute_priorities(root: Any) -> None:
                         if cp > best:
                             best = cp
                     node.priority = best
+            if shared_visited is not None and node.priority != float("-inf"):
+                shared_visited.add(nid)
             continue
 
-        if nid in visited or nid in visiting:
+        if (
+            nid in call_visited
+            or nid in visiting
+            or (shared_visited is not None and nid in shared_visited)
+        ):
             continue
         visiting_add(nid)
         stack_append((node, True))
@@ -409,19 +522,31 @@ def _fast_compute_priorities(root: Any) -> None:
             right = node.right
             if right is not None and type(right) is not token_node_cls:
                 rid = id(right)
-                if rid not in visited and rid not in visiting:
+                if (
+                    rid not in call_visited
+                    and rid not in visiting
+                    and (shared_visited is None or rid not in shared_visited)
+                ):
                     stack_append((right, False))
             left = node.left
             if left is not None and type(left) is not token_node_cls:
                 lid = id(left)
-                if lid not in visited and lid not in visiting:
+                if (
+                    lid not in call_visited
+                    and lid not in visiting
+                    and (shared_visited is None or lid not in shared_visited)
+                ):
                     stack_append((left, False))
         else:
             if not node.paths_loaded:
                 node.load_paths()
             for child in node._children:
                 cid = id(child)
-                if cid not in visited and cid not in visiting:
+                if (
+                    cid not in call_visited
+                    and cid not in visiting
+                    and (shared_visited is None or cid not in shared_visited)
+                ):
                     stack_append((child, False))
 
 
@@ -430,12 +555,15 @@ def _fast_forest_to_parse_tree(
     tree_class: Any,
     callbacks: dict[Any, Any],
     resolve_ambiguity: bool,
+    *,
+    lazy_priorities: bool = False,
 ) -> Any:
     """Iterative SPPF-to-CST transformer equivalent to ``ForestToParseTree.transform``."""
     use_cache = not resolve_ambiguity
     cache: dict[int, Any] = {}
     visiting: set[int] = set()
     successful_visits: set[int] = set()
+    priority_computed: set[int] = set()
     sym_results: list[list[Any]] = []
     packed_results: list[list[Any]] = []
     on_cycle_retreat = False
@@ -480,6 +608,8 @@ def _fast_forest_to_parse_tree(
                 if len(raw) == 1:
                     children: Any = list(raw)
                 else:
+                    if lazy_priorities and id(sn) not in priority_computed:
+                        _fast_compute_priorities(sn, priority_computed)
                     children = sorted(raw, key=_packed_sort_key)
                 stack_append((SYM_STEP, sn, children, 0))
             continue
@@ -687,6 +817,18 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
             stacklevel=2,
         )
         return
+
+    pr1_enabled = (
+        not _is_env_flag_set("ASCIIDOCTRINE_NO_PR1_OPT")
+        and _FastStableSymbolNode is not None
+        and parser_impl.SymbolNode is StableSymbolNode
+        and parser_impl.Set is OrderedSet
+        and not _lark_has_pr1_ordered_set_and_lazy_paths()
+    )
+    if pr1_enabled:
+        parser_impl.Set = _FastOrderedSet
+        parser_impl.SymbolNode = _FastStableSymbolNode
+    parser_impl._asciidoctrine_pr1_optimized = pr1_enabled
 
     terminals = parser_impl.TERMINALS
     non_terminals = parser_impl.NON_TERMINALS
@@ -1182,6 +1324,10 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
         return
 
     orig_parse_method = parser_impl.parse
+    pr2_enabled = (
+        not _is_env_flag_set("ASCIIDOCTRINE_NO_PR2_OPT")
+        and not _lark_has_pr2_ambiguity_gated_sum_visitor()
+    )
 
     def fast_parse(lexer: Any, start: str) -> Any:
         if parser_impl.debug or parser_impl.Tree is None:
@@ -1216,8 +1362,10 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
             )
         (solution,) = solutions
         fsv = parser_impl.forest_sum_visitor
+        use_lazy = fsv is ForestSumVisitor and pr2_enabled
         if fsv is ForestSumVisitor:
-            _fast_compute_priorities(solution)
+            if not use_lazy:
+                _fast_compute_priorities(solution)
         elif fsv is not None:
             fsv().visit(solution)
         return _fast_forest_to_parse_tree(
@@ -1225,7 +1373,9 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
             parser_impl.Tree,
             parser_impl.callbacks,
             parser_impl.resolve_ambiguity,
+            lazy_priorities=use_lazy,
         )
 
     parser_impl.parse = fast_parse
     parser_impl._asciidoctrine_sppf_optimized = True
+    parser_impl._asciidoctrine_pr2_optimized = pr2_enabled

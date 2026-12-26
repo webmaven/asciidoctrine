@@ -382,3 +382,124 @@ def test_earley_nullable_held_completions_parity() -> None:
 
     for text in ("z", "yz"):
         assert _cst_with_meta(opt.parse(text)) == _cst_with_meta(stock.parse(text))
+
+
+def test_pr1_fast_ordered_set_and_lazy_symbol_node_paths() -> None:
+    """PR 1 slotted _FastOrderedSet and _FastStableSymbolNode preserve set semantics and lazy paths."""
+    from lark.grammar import NonTerminal
+
+    from asciidoctrine.earley_optimizer import (
+        _FastOrderedSet,
+        _FastStableSymbolNode,
+        _lark_has_pr1_ordered_set_and_lazy_paths,
+    )
+
+    s = _FastOrderedSet()
+    assert not s
+    assert len(s) == 0
+    s.add("a")
+    s.add("b")
+    s.add("a")
+    assert list(s) == ["a", "b"]
+    assert "a" in s
+    s.remove("a")
+    assert list(s) == ["b"]
+    assert "OrderedSet(" in repr(s)
+    assert not hasattr(s, "__dict__")
+
+    s2 = _FastOrderedSet(["x", "y", "x"])
+    assert list(s2) == ["x", "y"]
+
+    node = _FastStableSymbolNode(NonTerminal("expr"), 0, 1)
+    assert node.paths is None
+    assert node.paths_loaded is True
+    node.load_paths()
+    assert node.paths_loaded is True
+
+    # Exercise lazy add_path() -> load_paths() transition
+    class _FakeRule:
+        origin = NonTerminal("expr")
+        order = 0
+
+    class _FakeReduction:
+        rule = _FakeRule()
+        start = 0
+        node = None
+
+    class _FakeTransitive:
+        next_titem = None
+        reduction = _FakeReduction()
+
+    node.add_path(_FakeTransitive(), None)
+    assert node.paths is not None
+    assert node.paths_loaded is False
+    node.load_paths()
+    assert node.paths_loaded is True
+    assert len(node._children) == 1
+
+    # Current lark 1.3.1 does not yet ship PR 1; tripwire flips True once Lark incorporates #200
+    assert _lark_has_pr1_ordered_set_and_lazy_paths() is False
+
+
+def test_pr2_ambiguity_gated_priorities_and_tripwire(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PR 2 skips _fast_compute_priorities on unambiguous parses and matches stock Lark on ambiguous ones."""
+    from asciidoctrine import earley_optimizer as eo
+    from asciidoctrine.lark_parser import _get_document_parser, clear_caches, parse_ast
+
+    # Current lark 1.3.1 does not yet ship PR 2; tripwire flips True once Lark incorporates #201
+    assert eo._lark_has_pr2_ambiguity_gated_sum_visitor() is False
+
+    sample = (
+        "= Document Title\n\n"
+        "== Section One\n\n"
+        "A paragraph with *bold*, _italic_, and `code`.\n\n"
+        "* Item 1\n"
+        "* Item 2\n"
+    )
+
+    # Compare PR 1+2 enabled vs both disabled (stock SPPF priority path)
+    monkeypatch.delenv("ASCIIDOCTRINE_NO_PR1_OPT", raising=False)
+    monkeypatch.delenv("ASCIIDOCTRINE_NO_PR2_OPT", raising=False)
+    clear_caches()
+    parser_opt = _get_document_parser()
+    impl_opt = parser_opt.parser.parser
+    assert impl_opt._asciidoctrine_pr1_optimized is True
+    assert impl_opt._asciidoctrine_pr2_optimized is True
+    doc_opt = parse_ast(sample)
+
+    monkeypatch.setenv("ASCIIDOCTRINE_NO_PR1_OPT", "1")
+    monkeypatch.setenv("ASCIIDOCTRINE_NO_PR2_OPT", "1")
+    clear_caches()
+    parser_base = _get_document_parser()
+    impl_base = parser_base.parser.parser
+    assert impl_base._asciidoctrine_pr1_optimized is False
+    assert impl_base._asciidoctrine_pr2_optimized is False
+    doc_base = parse_ast(sample)
+
+    assert doc_opt.pretty(include_locations=True) == doc_base.pretty(
+        include_locations=True
+    )
+
+    # Explicit ambiguous + cyclic priority grammar parity vs stock Lark
+    from lark import Lark
+
+    cyclic_grammar = r"""
+        start: y x
+        y: a
+        a: b
+        b.3: a |
+        x: x_a | x_z
+        x_a.5: a "z" -> via_a
+        x_z.2: "z" -> via_z
+    """
+    stock = Lark(cyclic_grammar, start="start", parser="earley", ambiguity="resolve")
+    monkeypatch.setenv("ASCIIDOCTRINE_NO_PR1_OPT", "0")
+    monkeypatch.setenv("ASCIIDOCTRINE_NO_PR2_OPT", "0")
+    opt = Lark(cyclic_grammar, start="start", parser="earley", ambiguity="resolve")
+    eo.optimize_earley_parser(opt)
+    assert opt.parser.parser._asciidoctrine_pr1_optimized is True
+    assert opt.parser.parser._asciidoctrine_pr2_optimized is True
+    assert opt.parse("z") == stock.parse("z")
+    clear_caches()
