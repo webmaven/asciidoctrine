@@ -1,0 +1,96 @@
+{
+  "name": "document",
+  "type": "block",
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 5,
+      "col": 5
+    }
+  ],
+  "blocks": [
+    {
+      "name": "paragraph",
+      "type": "block",
+      "location": [
+        {
+          "line": 5,
+          "col": 1
+        },
+        {
+          "line": 5,
+          "col": 5
+        }
+      ],
+      "inlines": [
+        {
+          "name": "text",
+          "type": "string",
+          "location": [
+            {
+              "line": 5,
+              "col": 1
+            },
+            {
+              "line": 5,
+              "col": 5
+            }
+          ],
+          "value": "Body."
+        }
+      ]
+    }
+  ],
+  "attributes": {
+    "author": "Alice Smith",
+    "firstname": "Alice",
+    "lastname": "Smith",
+    "authorinitials": "AS",
+    "email": "alice@example.com",
+    "author_2": "Bob Jones",
+    "firstname_2": "Bob",
+    "lastname_2": "Jones",
+    "authorinitials_2": "BJ",
+    "authors": "Alice Smith, Bob Jones",
+    "revnumber": "1.0",
+    "revdate": "2024-01-15",
+    "revremark": "Initial release"
+  },
+  "header": {
+    "title": [
+      {
+        "name": "text",
+        "type": "string",
+        "location": [
+          {
+            "line": 1,
+            "col": 3
+          },
+          {
+            "line": 1,
+            "col": 16
+          }
+        ],
+        "value": "Document Title"
+      }
+    ],
+    "authors": [
+      {
+        "fullname": "Alice Smith",
+        "initials": "AS",
+        "firstname": "Alice",
+        "lastname": "Smith",
+        "address": "alice@example.com"
+      },
+      {
+        "fullname": "Bob Jones",
+        "initials": "BJ",
+        "firstname": "Bob",
+        "lastname": "Jones"
+      }
+    ]
+  }
+}

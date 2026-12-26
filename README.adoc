@@ -1,6 +1,6 @@
 = AsciiDoctrine
 Michael R. Bernstein <zopemaven@gmail.com>
-v0.1.0
+v0.3.0a1
 :toc: left
 :icons: font
 :idprefix:
@@ -11,8 +11,8 @@ v0.1.0
 
 image:https://img.shields.io/pypi/v/asciidoctrine.svg[PyPI Version, link=https://pypi.org/project/asciidoctrine/]
 image:https://img.shields.io/badge/License-Apache_2.0-blue.svg[License, link=https://opensource.org/licenses/Apache-2.0]
-image:https://img.shields.io/badge/python-3.10--3.14-blue.svg[Python Version]
-image:https://img.shields.io/badge/coverage-82%25-green.svg[Coverage, link=https://github.com/webmaven/asciidoctrine/actions/workflows/ci.yml]
+image:https://img.shields.io/badge/python-3.11--3.14-blue.svg[Python Version]
+image:https://img.shields.io/badge/coverage-98%25-green.svg[Coverage, link=https://github.com/webmaven/asciidoctrine/actions/workflows/ci.yml]
 image:https://img.shields.io/badge/status-alpha-orange.svg[Development Status]
 image:https://img.shields.io/badge/docs-GitHub_Pages-blue[Documentation, link=https://webmaven.github.io/asciidoctrine/]
 
@@ -51,7 +51,7 @@ graph LR
 
 == Technical Choices
 
-*   **Lark Parsing Engine**: We use Lark because it supports multiple parsing algorithms (Earley, LALR) and has an experimental PEG mode. This allow us to handle the context-sensitive nature of AsciiDoc without the maintenance nightmare of large regex collections.
+*   **Lark Parsing Engine**: We use Lark because it supports multiple parsing algorithms (Earley, LALR) and has an experimental PEG mode. This allows us to handle the context-sensitive nature of AsciiDoc without the maintenance nightmare of large regex collections.
 *   **Two-Pass Pipeline**: Handling attributes and includes requires knowing the state of the whole document. Our multi-pass approach ensures that we can resolve semantic details (like cross-references) correctly.
 *   **Pure Python**: Zero C-extensions means easy installation on all platforms including Pyodide and WebAssembly.
 
@@ -80,42 +80,36 @@ source venv/bin/activate
 pip install -e ".[test,docs]"
 ----
 
-> [!NOTE]
-> This package is currently under active development in tandem with the official TCK integration.
+[NOTE]
+====
+This package is currently under active development in tandem with the official TCK integration.
+====
 
 == Quick Start
 
-AsciiDoctrine implements a two-pass resolution pipeline. First, parse the raw source to a syntax-level AST. Then, resolve the AST to a semantic, queryable Abstract Semantic Graph (ASG):
+AsciiDoctrine provides a single-call `parse_to_asg()` helper for resolved ASG output, as well as `parse_to_ast()` + `resolve_to_ast()` / `ASGResolver` when you need direct access to the typed AST:
 
 [source,python]
 ----
-from asciidoctrine import parse_to_ast
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine import extract_plain_text, parse_to_asg
 
 source = """
 == Section Title
 This is a *bold* word in a paragraph.
 """
 
-# 1. Parse raw source to syntax-level AST
-ast = parse_to_ast(source)
-
-# 2. Resolve to semantic ASG (resolves attributes, includes, and filters comments)
-resolver = ASGResolver(ast)
-asg = resolver.resolve(ast)
+# Parse and resolve raw AsciiDoc directly into an ASG dictionary
+asg = parse_to_asg(source)
 
 # Iterate through sections in the ASG blocks list
 for block in asg.get("blocks", []):
     if block.get("name") == "section":
-        # The title is a list of inline nodes in the ASG schema
-        title_nodes = block.get("title", [])
-        title_text = "".join(node.get("value", "") for node in title_nodes if node.get("name") == "text")
-        print(f"Found section: {title_text}")
+        print(f"Found section: {extract_plain_text(block.get('title'))}")
 ----
 
 === ASG Representation
 
-Calling `asg.to_dict()` yields a structured, spec-compliant representation matching the official AsciiDoc Language ASG schema:
+`parse_to_asg(source)` (or `asg.to_dict()` on a resolved `Document` node) yields a structured, spec-compliant representation matching the official AsciiDoc Language ASG schema:
 
 [source,json]
 ----
@@ -173,7 +167,7 @@ The path to 1:1 syntactic specification compliance is tracked through the follow
 | **3** | **Tables & Description Lists**: Nested/mixed description lists, checklists ✅, and advanced table formatting/spans ✅. | ✅
 | **4** | **Testing & Developer Experience**: Callout stripping, strict AST syntax auditing ✅, and precise source location coordinate tracking ✅. | ✅
 | **5** | **Structural Resolution & SSG**: TOC outline extraction ✅, cross-references (`xref`) ✅, and bare URL/email autolinks ✅. | ✅
-| **6** | **Sphinx Extension Support**: 100% Docutils node visitor coverage ✅, metadata alignment ✅, and permissive error recovery ✅. | ✅
+| **6** | **Sphinx Extension Support**: Relocated to `sphinx-asciidoctrine` for full renderer neutrality ✅. | ✅
 | **7** | **Spec & TCK Conformance**: Authoring language specification modules, ASG schema convergence, and upstream TCK contributions. | 🔄
 |===
 
@@ -183,11 +177,15 @@ The path to 1:1 syntactic specification compliance is tracked through the follow
 ----
 asciidoctrine/
 ├── src/
-│   └── asciidoctrine/      # Core parser logic
-│       ├── grammar.lark      # EBNF Grammar
-│       ├── lark_parser.py    # Transformer and Parser entry point
-│       ├── nodes.py          # AST Node definitions
-│       └── __init__.py       # Public API
+│   └── asciidoctrine/          # Core parser logic
+│       ├── grammars/           # Modular EBNF grammars (blocks, inlines, shared)
+│       ├── transformers/       # CST-to-AST transformers
+│       ├── asg_helpers.py      # Headless ASG query & extraction helpers
+│       ├── earley_optimizer.py # Earley chart & SPPF hot-path optimizer
+│       ├── lark_parser.py      # Parser entry points (parse_to_ast, parse_to_asg)
+│       ├── nodes.py            # AST Node definitions
+│       ├── resolver.py         # Semantic ASG resolver
+│       └── __init__.py         # Public API
 ├── examples/                 # Real-world usage samples
 ├── tests/                    # Unit and integration tests
 ├── pyproject.toml            # Build configuration

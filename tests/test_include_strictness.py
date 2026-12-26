@@ -1,6 +1,7 @@
 import pytest
 
-from asciidoctrine.lark_parser import AsciiDocSyntaxError, parse_to_ast
+from asciidoctrine.errors import AsciiDocSyntaxError
+from asciidoctrine.lark_parser import parse_to_ast
 from asciidoctrine.nodes import Document
 from asciidoctrine.serializer import serialize_to_asciidoc
 

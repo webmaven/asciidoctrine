@@ -1,0 +1,1229 @@
+"""
+Lossless Earley parser optimization for Lark's Earley engine.
+
+Provides prediction memoization, originator indexing, precomputed Earley states,
+static FIRST1 lookahead pruning, thread-local per-parse state isolation, and
+iterative SPPF-to-CST priority/tree transformation (``_fast_compute_priorities``
+and ``_fast_forest_to_parse_tree``).
+"""
+
+from __future__ import annotations
+
+import inspect
+import os
+import re
+import threading
+import warnings
+from collections import defaultdict, deque
+from typing import TYPE_CHECKING, Any
+
+from lark import Lark
+from lark.exceptions import UnexpectedEOF
+from lark.grammar import NonTerminal
+from lark.utils import dedup_list
+from lark.visitors import Discard
+
+if TYPE_CHECKING:
+    from lark.parsers.earley_common import Item as _ItemBase
+
+    Item: Any = _ItemBase
+else:
+    try:
+        from lark.parsers.earley_common import Item
+
+        _ItemBase = Item
+    except ImportError:  # pragma: no cover - Lark internal fallback
+        Item = None
+        _ItemBase = object
+
+try:
+    from lark.parsers.earley_forest import (
+        ForestSumVisitor,
+        ForestToParseTree,
+        PackedNode,
+        SymbolNode,
+        TokenNode,
+    )
+except ImportError:  # pragma: no cover - Lark internal fallback
+    ForestSumVisitor = None  # type: ignore[assignment, misc]
+    ForestToParseTree = None  # type: ignore[assignment, misc]
+    PackedNode = None  # type: ignore[assignment, misc]
+    SymbolNode = None  # type: ignore[assignment, misc]
+    TokenNode = None  # type: ignore[assignment, misc]
+
+
+class _EarleyState:
+    """Precomputed Earley item state shared across chart columns."""
+
+    __slots__ = (
+        "sid_shifted",
+        "rule",
+        "ptr",
+        "is_complete",
+        "s",
+        "s_sid",
+        "expect",
+        "expect_sid",
+        "origin",
+        "origin_sid",
+        "previous",
+        "is_term",
+        "is_nt",
+        "next_state",
+    )
+
+    def __init__(
+        self,
+        sid: int,
+        rule: Any,
+        ptr: int,
+        terminals: Any,
+        non_terminals: Any,
+        sym_to_id: dict[Any, int],
+        next_sym_id: list[int],
+    ) -> None:
+        exp_len = len(rule.expansion)
+        self.sid_shifted = sid << 30
+        self.rule = rule
+        self.ptr = ptr
+        self.is_complete = exp_len == ptr
+        if self.is_complete:
+            self.s = rule.origin
+            self.expect = None
+            self.expect_sid = -1
+        else:
+            self.s = (rule, ptr)
+            exp = rule.expansion[ptr]
+            self.expect = exp
+            exp_id = sym_to_id.get(exp)
+            if exp_id is None:
+                exp_id = next_sym_id[0]
+                next_sym_id[0] += 1
+                sym_to_id[exp] = exp_id
+            self.expect_sid = exp_id
+
+        s_id = sym_to_id.get(self.s)
+        if s_id is None:
+            s_id = next_sym_id[0]
+            next_sym_id[0] += 1
+            sym_to_id[self.s] = s_id
+        self.s_sid = s_id
+
+        orig = rule.origin
+        self.origin = orig
+        orig_id = sym_to_id.get(orig)
+        if orig_id is None:
+            orig_id = next_sym_id[0]
+            next_sym_id[0] += 1
+            sym_to_id[orig] = orig_id
+        self.origin_sid = orig_id
+
+        self.previous = rule.expansion[ptr - 1] if ptr > 0 and exp_len else None
+        self.is_term = self.expect in terminals
+        self.is_nt = self.expect in non_terminals
+        self.next_state: _EarleyState | None = None
+
+
+class _FastItem(_ItemBase):
+    """Lightweight Earley Item using precomputed state and an integer identity key."""
+
+    __slots__ = ("_state", "_key")
+
+    _state: _EarleyState
+    _key: int
+
+    def advance(self) -> _FastItem:
+        ns = self._state.next_state
+        assert ns is not None
+        start = self.start
+        it = object.__new__(_FastItem)
+        it._state = ns
+        it.rule = ns.rule
+        it.ptr = ns.ptr
+        it.start = start
+        it.is_complete = ns.is_complete
+        it.s = ns.s
+        it.expect = ns.expect
+        it.previous = ns.previous
+        it.node = None
+        k = ns.sid_shifted | start
+        it._key = k
+        it._hash = k
+        return it
+
+    def __eq__(self, other: object) -> bool:
+        if self is other:
+            return True
+        if type(other) is _FastItem:
+            return self._key == other._key
+        if isinstance(other, Item):
+            return bool(
+                self.s == other.s
+                and self.start == other.start
+                and self.rule == other.rule
+            )
+        return False
+
+    def __hash__(self) -> int:
+        return self._hash
+
+
+def regex_first_chars(pattern: str, flags: int = 0) -> frozenset[str] | None:
+    """
+    Compute a conservative FIRST1 character set for a regular expression pattern.
+
+    *Parameters:*
+
+    `pattern`:: Regular expression pattern string.
+    `flags`:: Optional `re` flag bitmask (e.g. `re.IGNORECASE`).
+
+    *Returns:*
+
+    A `frozenset` of possible leading characters, or `None` if any character may match.
+    """
+    try:
+        import re._parser as sre_parse
+    except ImportError:
+        try:
+            import sre_parse
+        except ImportError:
+            return None
+
+    try:
+        parsed = sre_parse.parse(pattern, flags)
+    except Exception:
+        return None
+
+    ignorecase = bool(flags & re.IGNORECASE)
+
+    def _expand_char(code: int) -> set[str]:
+        ch = chr(code)
+        if ignorecase:
+            return {ch.lower(), ch.upper()}
+        return {ch}
+
+    def _from_seq(seq: Any) -> tuple[set[str] | None, bool]:
+        acc: set[str] | None = set()
+        for op, av in seq:
+            if op is sre_parse.LITERAL:
+                if acc is not None:
+                    acc.update(_expand_char(av))
+                return acc, False
+            elif op is sre_parse.IN:
+                if av and av[0][0] is sre_parse.NEGATE:
+                    return None, False
+                chars: set[str] = set()
+                for sub_op, sub_av in av:
+                    if sub_op is sre_parse.LITERAL:
+                        chars.update(_expand_char(sub_av))
+                    elif sub_op is sre_parse.RANGE:
+                        lo, hi = sub_av
+                        if hi - lo > 128:
+                            return None, False
+                        for c in range(lo, hi + 1):
+                            chars.update(_expand_char(c))
+                    elif sub_op is sre_parse.CATEGORY:
+                        if sub_av is sre_parse.CATEGORY_DIGIT:
+                            chars.update("0123456789")
+                        elif sub_av is sre_parse.CATEGORY_SPACE:
+                            chars.update(" \t\n\r\f\v")
+                        else:
+                            return None, False
+                    else:
+                        return None, False
+                if acc is not None:
+                    acc.update(chars)
+                return acc, False
+            elif op is sre_parse.BRANCH:
+                branch_chars: set[str] | None = set()
+                any_empty = False
+                for branch in av[1]:
+                    b_chars, b_empty = _from_seq(branch)
+                    if b_chars is None:
+                        branch_chars = None
+                    elif branch_chars is not None:
+                        branch_chars.update(b_chars)
+                    if b_empty:
+                        any_empty = True
+                if branch_chars is None:
+                    acc = None
+                elif acc is not None:
+                    acc.update(branch_chars)
+                if not any_empty:
+                    return acc, False
+            elif op is sre_parse.SUBPATTERN:
+                sub_chars, sub_empty = _from_seq(av[3])
+                if sub_chars is None:
+                    acc = None
+                elif acc is not None:
+                    acc.update(sub_chars)
+                if not sub_empty:
+                    return acc, False
+            elif op in (sre_parse.MAX_REPEAT, sre_parse.MIN_REPEAT):
+                min_r, _max_r, sub = av
+                sub_chars, sub_empty = _from_seq(sub)
+                if sub_chars is None:
+                    acc = None
+                elif acc is not None:
+                    acc.update(sub_chars)
+                if min_r > 0 and not sub_empty:
+                    return acc, False
+            elif op in (sre_parse.AT, sre_parse.ASSERT, sre_parse.ASSERT_NOT):
+                continue
+            else:
+                return None, False
+        return acc, True
+
+    chars, can_empty = _from_seq(parsed)
+    if can_empty or chars is None:
+        return None
+    return frozenset(chars)
+
+
+def _check_earley_capabilities(parser_impl: Any) -> str | None:
+    """Verify private Lark Earley internals match expected contracts."""
+    for attr in (
+        "predict_and_complete",
+        "_parse",
+        "predictions",
+        "TERMINALS",
+        "NON_TERMINALS",
+        "SymbolNode",
+    ):
+        if not hasattr(parser_impl, attr):
+            return f"missing {attr!r} on Earley parser"
+    try:
+        params = list(
+            inspect.signature(parser_impl.predict_and_complete).parameters.values()
+        )
+    except (TypeError, ValueError) as exc:
+        return f"cannot inspect predict_and_complete signature: {exc}"
+    if len(params) != 5:
+        return f"expected 5 parameters on predict_and_complete, found {len(params)}"
+    sym_node = parser_impl.SymbolNode
+    if not hasattr(sym_node, "add_family") or not hasattr(sym_node, "add_path"):
+        return "SymbolNode missing add_family or add_path"
+    return None
+
+
+_NO_DATA = object()
+
+
+def _packed_sort_key(pn: Any) -> tuple[bool, float, int]:
+    """Sort key matching Lark's ``PackedNode.sort_key`` without property overhead."""
+    return (pn.left is None and pn.right is None, -pn.priority, pn.rule.order)
+
+
+def _check_sppf_capabilities(parser_impl: Any) -> str | None:
+    """Verify private Lark SPPF internals match expected contracts."""
+    if (
+        ForestToParseTree is None
+        or ForestSumVisitor is None
+        or PackedNode is None
+        or SymbolNode is None
+        or TokenNode is None
+    ):
+        return "lark.parsers.earley_forest internals unavailable"
+    for attr in (
+        "parse",
+        "Set",
+        "Tree",
+        "callbacks",
+        "resolve_ambiguity",
+        "forest_sum_visitor",
+        "debug",
+    ):
+        if not hasattr(parser_impl, attr):
+            return f"missing {attr!r} on Earley parser"
+    for attr in (
+        "_children",
+        "paths_loaded",
+        "load_paths",
+        "is_intermediate",
+        "priority",
+    ):
+        if not hasattr(SymbolNode, attr):
+            return f"SymbolNode missing {attr!r}"
+    for attr in ("left", "right", "parent", "rule", "priority"):
+        if not hasattr(PackedNode, attr):
+            return f"PackedNode missing {attr!r}"
+    for attr in ("token", "priority"):
+        if not hasattr(TokenNode, attr):
+            return f"TokenNode missing {attr!r}"
+    return None
+
+
+def _fast_compute_priorities(root: Any) -> None:
+    """Iterative equivalent of ``ForestSumVisitor().visit(root)`` without generator/sort overhead."""
+    visiting: set[int] = set()
+    visited: set[int] = set()
+    stack: list[tuple[Any, bool]] = [(root, False)]
+    stack_append = stack.append
+    stack_pop = stack.pop
+    visiting_add = visiting.add
+    visiting_remove = visiting.remove
+    visited_add = visited.add
+    token_node_cls = TokenNode
+    packed_node_cls = PackedNode
+
+    while stack:
+        node, is_exit = stack_pop()
+        nid = id(node)
+        if is_exit:
+            visiting_remove(nid)
+            visited_add(nid)
+            if type(node) is packed_node_cls:
+                rule_opts = node.rule.options
+                p = (
+                    rule_opts.priority
+                    if (not node.parent.is_intermediate and rule_opts.priority)
+                    else 0
+                )
+                right = node.right
+                if right is not None:
+                    p += right.priority
+                left = node.left
+                if left is not None:
+                    p += left.priority
+                node.priority = p
+            else:
+                children = node._children
+                if len(children) == 1:
+                    node.priority = next(iter(children)).priority
+                else:
+                    best = float("-inf")
+                    for c in children:
+                        cp = c.priority
+                        if cp > best:
+                            best = cp
+                    node.priority = best
+            continue
+
+        if nid in visited or nid in visiting:
+            continue
+        visiting_add(nid)
+        stack_append((node, True))
+        if type(node) is packed_node_cls:
+            right = node.right
+            if right is not None and type(right) is not token_node_cls:
+                rid = id(right)
+                if rid not in visited and rid not in visiting:
+                    stack_append((right, False))
+            left = node.left
+            if left is not None and type(left) is not token_node_cls:
+                lid = id(left)
+                if lid not in visited and lid not in visiting:
+                    stack_append((left, False))
+        else:
+            if not node.paths_loaded:
+                node.load_paths()
+            for child in node._children:
+                cid = id(child)
+                if cid not in visited and cid not in visiting:
+                    stack_append((child, False))
+
+
+def _fast_forest_to_parse_tree(
+    root: Any,
+    tree_class: Any,
+    callbacks: dict[Any, Any],
+    resolve_ambiguity: bool,
+) -> Any:
+    """Iterative SPPF-to-CST transformer equivalent to ``ForestToParseTree.transform``."""
+    use_cache = not resolve_ambiguity
+    cache: dict[int, Any] = {}
+    visiting: set[int] = set()
+    successful_visits: set[int] = set()
+    sym_results: list[list[Any]] = []
+    packed_results: list[list[Any]] = []
+    on_cycle_retreat = False
+    cycle_node: Any = None
+
+    # Stack ops:
+    #   0: enter SymbolNode
+    #   1: step SymbolNode children (node, children, idx)
+    #   2: exit PackedNode
+    #   3: append TokenNode.token
+    SYM_ENTER = 0
+    SYM_STEP = 1
+    PACKED_EXIT = 2
+    TOKEN_APPEND = 3
+
+    stack: list[Any] = [(SYM_ENTER, root)]
+    stack_append = stack.append
+    stack_pop = stack.pop
+    visiting_add = visiting.add
+    visiting_remove = visiting.remove
+    token_node_cls = TokenNode
+    no_data = _NO_DATA
+
+    while stack:
+        frame = stack_pop()
+        op = frame[0]
+
+        if op == TOKEN_APPEND:
+            packed_results[-1].append(frame[1])
+            continue
+
+        if op == SYM_ENTER:
+            sn = frame[1]
+            visiting_add(id(sn))
+            sym_results.append([])
+            if on_cycle_retreat:
+                stack_append((SYM_STEP, sn, (), 0))
+            else:
+                if not sn.paths_loaded:
+                    sn.load_paths()
+                raw = sn._children
+                if len(raw) == 1:
+                    children: Any = list(raw)
+                else:
+                    children = sorted(raw, key=_packed_sort_key)
+                stack_append((SYM_STEP, sn, children, 0))
+            continue
+
+        if op == SYM_STEP:
+            _, sn, children, idx = frame
+            sn_id = id(sn)
+            if (resolve_ambiguity and sn_id in successful_visits) or idx >= len(
+                children
+            ):
+                visiting_remove(sn_id)
+                data = sym_results.pop()
+                if sn_id not in successful_visits:
+                    val: Any = Discard
+                elif on_cycle_retreat:
+                    if sn is cycle_node or sn_id in successful_visits:
+                        cycle_node = None
+                        on_cycle_retreat = False
+                        successful_visits.remove(sn_id)
+                        if sn.is_intermediate:
+                            if len(data) > 1:
+                                val = tree_class(
+                                    "_iambig",
+                                    [tree_class("_inter", c) for c in data],
+                                )
+                            else:
+                                val = data[0]
+                        else:
+                            if len(data) > 1 or (
+                                data and getattr(data[0], "data", None) == "_ambig"
+                            ):
+                                collapsed: list[Any] = []
+                                for ch in data:
+                                    if getattr(ch, "data", None) == "_ambig":
+                                        collapsed += ch.children
+                                    else:
+                                        collapsed.append(ch)
+                                data = collapsed
+                            if len(data) > 1:
+                                val = tree_class("_ambig", data)
+                            elif data:
+                                val = data[0]
+                            else:
+                                val = Discard
+                    else:
+                        val = Discard
+                else:
+                    successful_visits.remove(sn_id)
+                    if sn.is_intermediate:
+                        if len(data) > 1:
+                            val = tree_class(
+                                "_iambig",
+                                [tree_class("_inter", c) for c in data],
+                            )
+                        else:
+                            val = data[0]
+                    else:
+                        if len(data) > 1 or (
+                            data and getattr(data[0], "data", None) == "_ambig"
+                        ):
+                            collapsed = []
+                            for ch in data:
+                                if getattr(ch, "data", None) == "_ambig":
+                                    collapsed += ch.children
+                                else:
+                                    collapsed.append(ch)
+                            data = collapsed
+                        if len(data) > 1:
+                            val = tree_class("_ambig", data)
+                        elif data:
+                            val = data[0]
+                        else:
+                            val = Discard
+
+                if not stack:
+                    return None if val is Discard else val
+                if val is not Discard:
+                    packed_results[-1].append(val)
+                continue
+
+            pn = children[idx]
+            stack_append((SYM_STEP, sn, children, idx + 1))
+            on_cycle_retreat = False
+            pn_id = id(pn)
+            if use_cache and pn_id in cache:
+                successful_visits.add(sn_id)
+                sym_results[-1].append(cache[pn_id])
+                continue
+
+            visiting_add(pn_id)
+            stack_append((PACKED_EXIT, pn))
+            packed_results.append([])
+
+            right = pn.right
+            if right is not None:
+                if type(right) is token_node_cls:
+                    stack_append((TOKEN_APPEND, right.token))
+                elif id(right) in visiting:
+                    cycle_node = right
+                    on_cycle_retreat = True
+                else:
+                    stack_append((SYM_ENTER, right))
+
+            left = pn.left
+            if left is not None:
+                if type(left) is token_node_cls:
+                    stack_append((TOKEN_APPEND, left.token))
+                elif id(left) in visiting:
+                    cycle_node = left
+                    on_cycle_retreat = True
+                else:
+                    stack_append((SYM_ENTER, left))
+            continue
+
+        # op == PACKED_EXIT
+        pn = frame[1]
+        pn_id = id(pn)
+        visiting_remove(pn_id)
+        data = packed_results.pop()
+        if on_cycle_retreat:
+            if pn is cycle_node or pn_id in successful_visits:
+                cycle_node = None
+                on_cycle_retreat = False
+            else:
+                continue
+
+        parent = pn.parent
+        parent_id = id(parent)
+        already_ok = parent_id in successful_visits
+        successful_visits.add(parent_id)
+        if resolve_ambiguity and already_ok:
+            continue
+        if use_cache and pn_id in cache:
+            sym_results[-1].append(cache[pn_id])
+            continue
+
+        left = pn.left
+        if data:
+            if left is not None:
+                lval = data[0]
+                rval = data[1] if len(data) > 1 else no_data
+            else:
+                lval = no_data
+                rval = data[0]
+        else:
+            lval = no_data
+            rval = no_data
+
+        p_children: list[Any] = []
+        if lval is not no_data:
+            if left.is_intermediate and isinstance(lval, list):
+                p_children += lval
+            else:
+                p_children.append(lval)
+        if rval is not no_data:
+            p_children.append(rval)
+
+        transformed = (
+            p_children if parent.is_intermediate else callbacks[pn.rule](p_children)
+        )
+        if use_cache:
+            cache[pn_id] = transformed
+        sym_results[-1].append(transformed)
+
+    return None
+
+
+def optimize_earley_parser(lark_parser: Lark) -> None:
+    """
+    Apply lossless prediction memoization, originator indexing, and precomputed states.
+
+    Per-parse mutable state (`waiting_cache`, `last_columns_id`, `current_text`) is
+    stored on `threading.local()` so cached `Lark` parsers can be shared safely
+    across concurrent threads.
+
+    *Parameters:*
+
+    `lark_parser`:: The `Lark` Earley parser instance to optimize in place.
+    """
+    if Item is None:
+        warnings.warn(
+            "Earley optimizer disabled: lark.parsers.earley_common.Item unavailable; "
+            "falling back to unoptimized Lark.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return
+    if os.environ.get("ASCIIDOCTRINE_NO_EARLEY_OPT", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    ):
+        return
+    parser_impl = getattr(getattr(lark_parser, "parser", None), "parser", None)
+    if parser_impl is None:
+        return
+    if getattr(parser_impl, "_asciidoctrine_optimized", False):
+        return
+    incompat = _check_earley_capabilities(parser_impl)
+    if incompat is not None:
+        warnings.warn(
+            f"Disabling AsciiDoctrine Earley optimization due to Lark incompatibility: {incompat}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return
+
+    terminals = parser_impl.TERMINALS
+    non_terminals = parser_impl.NON_TERMINALS
+    predictions = parser_impl.predictions
+    symbol_node = parser_impl.SymbolNode
+
+    state_map: dict[tuple[int, int], _EarleyState] = {}
+    sym_to_id: dict[Any, int] = {}
+    next_sid = [1]
+    next_sym_id = [0]
+
+    def get_sym_id(sym: Any) -> int:
+        sid_val = sym_to_id.get(sym)
+        if sid_val is None:
+            sid_val = next_sym_id[0]
+            next_sym_id[0] += 1
+            sym_to_id[sym] = sid_val
+        return sid_val
+
+    def get_state(rule: Any, ptr: int) -> _EarleyState:
+        k = (id(rule), ptr)
+        st = state_map.get(k)
+        if st is not None:
+            return st
+        exp_len = len(rule.expansion)
+        prev_st: _EarleyState | None = None
+        for p_idx in range(exp_len, -1, -1):
+            pk = (id(rule), p_idx)
+            cur = state_map.get(pk)
+            if cur is None:
+                cur = _EarleyState(
+                    next_sid[0],
+                    rule,
+                    p_idx,
+                    terminals,
+                    non_terminals,
+                    sym_to_id,
+                    next_sym_id,
+                )
+                next_sid[0] += 1
+                cur.next_state = prev_st
+                state_map[pk] = cur
+            prev_st = cur
+        return state_map[k]
+
+    # Precompute conservative static FIRST1 sets for terminals and non-terminals
+    term_first: dict[str, frozenset[str] | None] = {}
+    for tdef in getattr(lark_parser, "terminals", ()):
+        pat = tdef.pattern.to_regexp()
+        fl = 0
+        for f in tdef.pattern.flags:
+            fl |= getattr(re, f.upper(), 0)
+        term_first[tdef.name] = regex_first_chars(pat, fl)
+
+    nullable: dict[Any, bool] = {nt: False for nt in predictions}
+    changed = True
+    while changed:
+        changed = False
+        for nt, rules in predictions.items():
+            if nullable[nt]:
+                continue
+            for r in rules:
+                if all((s in nullable and nullable[s]) for s in r.expansion):
+                    nullable[nt] = True
+                    changed = True
+                    break
+
+    nt_first: dict[Any, frozenset[str] | None] = {nt: frozenset() for nt in predictions}
+    changed = True
+    while changed:
+        changed = False
+        for nt, rules in predictions.items():
+            if nt_first[nt] is None:
+                continue
+            cur = set(nt_first[nt])  # type: ignore[arg-type]
+            became_any = False
+            for r in rules:
+                if not r.expansion:
+                    became_any = True
+                    break
+                all_null = True
+                for s in r.expansion:
+                    if s in predictions:
+                        sf = nt_first[s]
+                        if sf is None:
+                            became_any = True
+                            break
+                        cur.update(sf)
+                        if not nullable[s]:
+                            all_null = False
+                            break
+                    else:
+                        tf = term_first.get(s.name, None)
+                        if tf is None:
+                            became_any = True
+                            break
+                        cur.update(tf)
+                        all_null = False
+                        break
+                if became_any or all_null:
+                    became_any = True
+                    break
+            if became_any:
+                nt_first[nt] = None
+                changed = True
+            else:
+                new_fs = frozenset(cur)
+                if new_fs != nt_first[nt]:
+                    nt_first[nt] = new_fs
+                    changed = True
+
+    def _rule_first(rule: Any) -> frozenset[str] | None:
+        if not rule.expansion:
+            return None
+        acc: set[str] = set()
+        for s in rule.expansion:
+            if s in predictions:
+                sf = nt_first[s]
+                if sf is None:
+                    return None
+                acc.update(sf)
+                if not nullable[s]:
+                    return frozenset(acc)
+            else:
+                tf = term_first.get(s.name, None)
+                if tf is None:
+                    return None
+                acc.update(tf)
+                return frozenset(acc)
+        return None
+
+    # pred_cache[sid] = (t_all, nt_all, e_states, t_always, t_by_char, nt_always, nt_by_char)
+    pred_cache: dict[
+        int,
+        tuple[
+            tuple[_EarleyState, ...],
+            tuple[_EarleyState, ...],
+            tuple[_EarleyState, ...],
+            tuple[_EarleyState, ...],
+            dict[str, tuple[_EarleyState, ...]],
+            tuple[_EarleyState, ...],
+            dict[str, tuple[_EarleyState, ...]],
+        ],
+    ] = {}
+    for nt, rules in predictions.items():
+        t_list: list[_EarleyState] = []
+        nt_list: list[_EarleyState] = []
+        e_list: list[_EarleyState] = []
+        t_always_list: list[_EarleyState] = []
+        t_char_map: dict[str, list[_EarleyState]] = defaultdict(list)
+        nt_always_list: list[_EarleyState] = []
+        nt_char_map: dict[str, list[_EarleyState]] = defaultdict(list)
+        for r in rules:
+            st = get_state(r, 0)
+            rf = _rule_first(r)
+            if st.is_term:
+                t_list.append(st)
+                if rf is None:
+                    t_always_list.append(st)
+                else:
+                    for ch in rf:
+                        t_char_map[ch].append(st)
+            elif st.is_complete:
+                e_list.append(st)
+            else:
+                nt_list.append(st)
+                if rf is None:
+                    nt_always_list.append(st)
+                else:
+                    for ch in rf:
+                        nt_char_map[ch].append(st)
+        pred_cache[get_sym_id(nt)] = (
+            tuple(t_list),
+            tuple(nt_list),
+            tuple(e_list),
+            tuple(t_always_list),
+            {ch: tuple(sts) for ch, sts in t_char_map.items()},
+            tuple(nt_always_list),
+            {ch: tuple(sts) for ch, sts in nt_char_map.items()},
+        )
+
+    new_fast_item = object.__new__
+
+    def make_item(
+        st: _EarleyState, start: int, key: int, node: Any = None
+    ) -> _FastItem:
+        it = new_fast_item(_FastItem)
+        it._state = st
+        it.rule = st.rule
+        it.ptr = st.ptr
+        it.start = start
+        it.is_complete = st.is_complete
+        it.s = st.s
+        it.expect = st.expect
+        it.previous = st.previous
+        it.node = node
+        it._key = key
+        it._hash = key
+        return it
+
+    local_state = threading.local()
+
+    def fast_predict_and_complete(
+        i: int,
+        to_scan: Any,
+        columns: list[Any],
+        transitives: list[Any],
+        node_cache: dict[Any, Any],
+    ) -> None:
+        waiting_cache: dict[int, dict[int, list[Any]]] | None = getattr(
+            local_state, "waiting_cache", None
+        )
+        if waiting_cache is None:
+            waiting_cache = {}
+            local_state.waiting_cache = waiting_cache
+            local_state.last_columns_id = 0
+            local_state.current_text = None
+
+        cols_id = id(columns)
+        if i == 0 or cols_id != local_state.last_columns_id:
+            waiting_cache.clear()
+            local_state.last_columns_id = cols_id
+
+        column = columns[i]
+        if not column:
+            return
+
+        txt: str | None = getattr(local_state, "current_text", None)
+        if txt is not None:
+            lookahead: str | None = txt[i] if i < len(txt) else ""
+        else:
+            lookahead = None
+
+        held_completions: dict[int, Any] = {}
+        predicted: set[int] = set()
+        col_waiting: dict[int, list[Any]] = defaultdict(list)
+        col_seen: set[int] = set()
+        scan_seen: set[int] = set()
+
+        # Pre-bind hot-loop variables to function locals before iterating
+        fast_item_type = _FastItem
+        get_state_fn = get_state
+        get_sym_id_fn = get_sym_id
+        make_item_fn = make_item
+        sym_node = symbol_node
+        non_terms = non_terminals
+        node_cache_get = node_cache.get
+        pred_cache_get = pred_cache.get
+        waiting_get = waiting_cache.get
+        col_seen_add = col_seen.add
+        scan_seen_add = scan_seen.add
+        predicted_add = predicted.add
+        col_add = column.add
+        scan_add = to_scan.add
+
+        for it in to_scan:
+            if type(it) is fast_item_type:
+                scan_seen_add(it._key)
+            else:
+                scan_seen_add(get_state_fn(it.rule, it.ptr).sid_shifted | it.start)
+
+        for it in column:
+            if type(it) is fast_item_type:
+                st = it._state
+                col_seen_add(it._key)
+            else:
+                st = get_state_fn(it.rule, it.ptr)
+                col_seen_add(st.sid_shifted | it.start)
+            if st.expect_sid >= 0:
+                col_waiting[st.expect_sid].append(it)
+        waiting_cache[i] = col_waiting
+
+        items = deque(column)
+        items_pop = items.pop
+        items_append = items.append
+
+        while items:
+            item = items_pop()
+
+            if item.is_complete:
+                item_node = item.node
+                if item_node is None:
+                    label = (item.s, item.start, i)
+                    item_node = node_cache_get(label)
+                    if item_node is None:
+                        item_node = sym_node(*label)
+                        node_cache[label] = item_node
+                    item.node = item_node
+                    item_node.add_family(item.s, item.rule, item.start, None, None)
+
+                is_empty_item = item.start == i
+                if is_empty_item:
+                    orig_sid = (
+                        item._state.origin_sid
+                        if type(item) is fast_item_type
+                        else get_sym_id_fn(item.rule.origin)
+                    )
+                    held_completions[orig_sid] = item_node
+
+                start_waiting = waiting_get(item.start)
+                if start_waiting is not None:
+                    s_sid = (
+                        item._state.s_sid
+                        if type(item) is fast_item_type
+                        else get_sym_id_fn(item.s)
+                    )
+                    originators = start_waiting.get(s_sid)
+                    if originators:
+                        if is_empty_item:
+                            originators = list(originators)
+                        for originator in originators:
+                            if type(originator) is fast_item_type:
+                                next_st = originator._state.next_state
+                                if next_st is None:
+                                    continue
+                                st = next_st
+                            else:
+                                st = get_state_fn(originator.rule, originator.ptr + 1)
+                            orig_start = originator.start
+                            label = (st.s, orig_start, i)
+                            node = node_cache_get(label)
+                            if node is None:
+                                node = sym_node(*label)
+                                node_cache[label] = node
+                            node.add_family(
+                                st.s, st.rule, i, originator.node, item_node
+                            )
+                            key = st.sid_shifted | orig_start
+                            if st.is_term:
+                                if key not in scan_seen:
+                                    scan_seen_add(key)
+                                    scan_add(make_item_fn(st, orig_start, key, node))
+                            elif key not in col_seen:
+                                col_seen_add(key)
+                                ni = make_item_fn(st, orig_start, key, node)
+                                col_add(ni)
+                                if st.expect_sid >= 0:
+                                    col_waiting[st.expect_sid].append(ni)
+                                items_append(ni)
+
+            elif (
+                item._state.is_nt
+                if type(item) is fast_item_type
+                else item.expect in non_terms
+            ):
+                exp_sid = (
+                    item._state.expect_sid
+                    if type(item) is fast_item_type
+                    else get_sym_id_fn(item.expect)
+                )
+                if exp_sid not in predicted:
+                    predicted_add(exp_sid)
+                    cached_pred = pred_cache_get(exp_sid)
+                    if cached_pred is not None:
+                        (
+                            t_all,
+                            nt_all,
+                            e_states,
+                            t_always,
+                            t_by_char,
+                            nt_always,
+                            nt_by_char,
+                        ) = cached_pred
+                        if lookahead is not None:
+                            for st in t_always:
+                                key = st.sid_shifted | i
+                                if key not in scan_seen:
+                                    scan_seen_add(key)
+                                    scan_add(make_item_fn(st, i, key))
+                            t_extra = t_by_char.get(lookahead)
+                            if t_extra is not None:
+                                for st in t_extra:
+                                    key = st.sid_shifted | i
+                                    if key not in scan_seen:
+                                        scan_seen_add(key)
+                                        scan_add(make_item_fn(st, i, key))
+                            for st in nt_always:
+                                key = st.sid_shifted | i
+                                if key not in col_seen:
+                                    col_seen_add(key)
+                                    ni = make_item_fn(st, i, key)
+                                    col_add(ni)
+                                    if st.expect_sid >= 0:
+                                        col_waiting[st.expect_sid].append(ni)
+                                    items_append(ni)
+                            nt_extra = nt_by_char.get(lookahead)
+                            if nt_extra is not None:
+                                for st in nt_extra:
+                                    key = st.sid_shifted | i
+                                    if key not in col_seen:
+                                        col_seen_add(key)
+                                        ni = make_item_fn(st, i, key)
+                                        col_add(ni)
+                                        if st.expect_sid >= 0:
+                                            col_waiting[st.expect_sid].append(ni)
+                                        items_append(ni)
+                        else:
+                            for st in t_all:
+                                key = st.sid_shifted | i
+                                if key not in scan_seen:
+                                    scan_seen_add(key)
+                                    scan_add(make_item_fn(st, i, key))
+                            for st in nt_all:
+                                key = st.sid_shifted | i
+                                if key not in col_seen:
+                                    col_seen_add(key)
+                                    ni = make_item_fn(st, i, key)
+                                    col_add(ni)
+                                    if st.expect_sid >= 0:
+                                        col_waiting[st.expect_sid].append(ni)
+                                    items_append(ni)
+                        for st in e_states:
+                            key = st.sid_shifted | i
+                            if key not in col_seen:
+                                col_seen_add(key)
+                                ni = make_item_fn(st, i, key)
+                                col_add(ni)
+                                items_append(ni)
+
+                if exp_sid in held_completions:
+                    if type(item) is fast_item_type:
+                        next_st = item._state.next_state
+                        if next_st is None:
+                            continue
+                        st = next_st
+                    else:
+                        st = get_state_fn(item.rule, item.ptr + 1)
+                    it_start = item.start
+                    label = (st.s, it_start, i)
+                    node = node_cache_get(label)
+                    if node is None:
+                        node = sym_node(*label)
+                        node_cache[label] = node
+                    node.add_family(
+                        st.s, st.rule, it_start, item.node, held_completions[exp_sid]
+                    )
+                    key = st.sid_shifted | it_start
+                    if st.is_term:
+                        if key not in scan_seen:
+                            scan_seen_add(key)
+                            scan_add(make_item_fn(st, it_start, key, node))
+                    elif key not in col_seen:
+                        col_seen_add(key)
+                        ni = make_item_fn(st, it_start, key, node)
+                        col_add(ni)
+                        if st.expect_sid >= 0:
+                            col_waiting[st.expect_sid].append(ni)
+                        items_append(ni)
+
+    orig_parse = getattr(parser_impl, "_parse", None)
+    if orig_parse is not None:
+
+        def _parse_with_lookahead(lexer: Any, *args: Any, **kwargs: Any) -> Any:
+            prev_txt: str | None = getattr(local_state, "current_text", None)
+            if isinstance(lexer, str):
+                local_state.current_text = lexer
+                parser_impl._asciidoctrine_lookahead_hits = (
+                    getattr(parser_impl, "_asciidoctrine_lookahead_hits", 0) + 1
+                )
+            else:
+                st_obj = getattr(lexer, "state", None)
+                t_val = (
+                    getattr(st_obj, "text", None)
+                    if st_obj is not None
+                    else getattr(lexer, "text", None)
+                )
+                if isinstance(t_val, str):
+                    local_state.current_text = t_val
+                    parser_impl._asciidoctrine_lookahead_hits = (
+                        getattr(parser_impl, "_asciidoctrine_lookahead_hits", 0) + 1
+                    )
+                else:
+                    local_state.current_text = None
+            try:
+                return orig_parse(lexer, *args, **kwargs)
+            finally:
+                local_state.current_text = prev_txt
+
+        parser_impl._parse = _parse_with_lookahead
+
+    parser_impl.predict_and_complete = fast_predict_and_complete
+    parser_impl._asciidoctrine_optimized = True
+    parser_impl._asciidoctrine_lookahead_hits = 0
+
+    sppf_incompat = _check_sppf_capabilities(parser_impl)
+    if sppf_incompat is not None:
+        warnings.warn(
+            f"Disabling AsciiDoctrine SPPF optimization due to Lark incompatibility: {sppf_incompat}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        parser_impl._asciidoctrine_sppf_optimized = False
+        return
+
+    orig_parse_method = parser_impl.parse
+
+    def fast_parse(lexer: Any, start: str) -> Any:
+        if parser_impl.debug or parser_impl.Tree is None:
+            return orig_parse_method(lexer, start)
+        assert start, start
+        start_symbol = NonTerminal(start)
+        columns = [parser_impl.Set()]
+        to_scan = parser_impl.Set()
+        for rule in predictions[start_symbol]:
+            item = Item(rule, 0, 0)
+            if item.expect in terminals:
+                to_scan.add(item)
+            else:
+                columns[0].add(item)
+        to_scan = parser_impl._parse(lexer, columns, to_scan, start_symbol)
+        solutions = dedup_list(
+            n.node
+            for n in columns[-1]
+            if n.is_complete
+            and n.node is not None
+            and n.s == start_symbol
+            and n.start == 0
+        )
+        if not solutions:
+            expected_terminals = [t.expect.name for t in to_scan]
+            raise UnexpectedEOF(  # type: ignore[no-untyped-call]
+                expected_terminals, state=frozenset(i.s for i in to_scan)
+            )
+        if len(solutions) > 1:
+            raise RuntimeError(
+                "Earley should not generate multiple start symbol items! Please report this bug."
+            )
+        (solution,) = solutions
+        fsv = parser_impl.forest_sum_visitor
+        if fsv is ForestSumVisitor:
+            _fast_compute_priorities(solution)
+        elif fsv is not None:
+            fsv().visit(solution)
+        return _fast_forest_to_parse_tree(
+            solution,
+            parser_impl.Tree,
+            parser_impl.callbacks,
+            parser_impl.resolve_ambiguity,
+        )
+
+    parser_impl.parse = fast_parse
+    parser_impl._asciidoctrine_sppf_optimized = True

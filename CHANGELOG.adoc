@@ -1,42 +1,52 @@
 = Changelog
 :toc:
-== Unreleased - 2026-11-29
 
-=== Added
-
-* **Deferred Pass-2 Inline Parsing:**
-  * Added `AsciiDocTransformer._parse_raw_inline_token` in `lark_parser.py` and `InlineTransformer.text_content` delegation in `inline_transformer.py` to parse raw line and description-list tokens in Pass 2 while reusing the active transformer instance so document/block attributes propagate.
-  * Added `_shift_node_locations` in `lark_parser.py` to map line-local inline coordinates to 1-based document coordinates, and unified unclosed inline footnote diagnostics via `_check_unclosed_inline_footnote` across both `UnexpectedInput` and `VisitError` paths.
-* **Plain-Prose and Table-Cell Fast Paths:**
-  * Added `_INLINE_TRIGGER_RE` (and included `@` in `_INLINE_FAST_PATH_STOP_CHARS`) in `lark_parser.py` so `parse_inlines` and Pass-2 token parsing return `Text` nodes directly when no inline triggers are present.
-  * Added a fast path in `BlockTransformer` (`_PLAIN_CELL_MARKUP_CHARS`) to build `Paragraph(inlines=[Text(content_str)])` directly for plain, single-line, non-`a`-style table cells instead of calling `parse_to_ast`.
-- **Measured Speedup Summary** (vs. pre-optimization baseline across 21 matched documents via `bin/bench.py`):
-  - **Overall geometric mean:** **27.20x** faster Pass-1 parsing and **18.25x** faster end-to-end AST construction, with **38.8%–96.3%** fewer Earley chart items.
-  - **Repository documentation:** **11.37x–20.98x** end-to-end speedup (`README.adoc` 20.16s -> 0.96s / **20.98x**, `docs/index.adoc` 22.65s -> 1.18s / **19.23x**, `docs/feature-matrix.adoc` 45.71s -> 3.09s / **14.81x**, `docs/architecture.adoc` 21.37s -> 1.61s / **13.28x**, `CHANGELOG.adoc` 69.42s -> 6.11s / **11.37x**).
-  - **Synthetic scaling & tables:** **30.76x–46.33x** on plain prose, **37.25x–38.74x** on multi-paragraph documents, **33.96x–53.28x** on large tables, and **9.83x–10.60x** on inline-dense prose.
-  - **Standalone `parse_inlines()`:** **4.96x–7.54x** faster on formatted text, unmatched delimiters, and macros/URIs; **1,445x–1,853x** faster on plain-text fast paths.
-* **Lark Earley Parser Optimizations (`_optimize_earley_parser`):**
-  - Modified Lark's Earley parser in `lark_parser.py` by adding `_EarleyState` and `_FastItem` with precomputed state metadata (`is_nt`, `origin`, integer symbol IDs), integer bit-packed keys/hashes, and cached `next_state` transitions, paired with `pred_cache` and per-column `waiting_cache` in `fast_predict_and_complete`.
-  - Added conservative static 1-character `FIRST₁` pre-indexing (`_regex_first_chars` and character-indexed `pred_cache` tables) in `_optimize_earley_parser` with lookahead gating in `fast_predict_and_complete`, pruning impossible Earley predictions in O(1) while preserving 100% AST parity.
-* **Benchmarking and Build Config:**
-  * Added the `bench` optional dependency group, `--benchmark-skip` default pytest option, `benchmark` marker, and hatch build target ordering in `pyproject.toml`.
+== Unreleased
 
 === Changed
+* **Documentation Portal (Golem Migration):** Migrated documentation build from Sphinx to Golem (`[tool.golem]` in `pyproject.toml`), reorganized docs using Diataxis, configured intersphinx mappings (`python`, `lark`, `platformdirs`), and added the custom **Malachite** green/gold theme (`themes/malachite/`).
 
-* **Lark Block-Only Pass-1 Parser:** Derived a Pass-1 block grammar (`_build_block_grammar`) from `grammar.lark` in `lark_parser.py` so Lark's block parser emits `RAW_LINE` and `DLIST_TERM_TEXT_2`–`DLIST_TERM_TEXT_5` tokens instead of expanding inline rules during block parsing.
-* **Grammar and Lark Inline/Document Parser Routing:**
-  - Streamlined `?block`, `blank_line`, `?block_metadata`, `table_cell`, and `?basic_block` in `grammar.lark`, and consolidated repeated inline span element subsets into `_span_common_inline`.
-  * Updated Lark parser caching and routing in `lark_parser.py` by extending `get_inline_parser` with `extra_authority_schemes` and `extra_opaque_schemes` (keying `_INLINE_PARSERS` on scheme tuples) while eagerly validating custom URI schemes in `get_document_parser`.
+== link:https://pypi.org/project/asciidoctrine/0.3.0a1/[0.3.0a1] - 2026-12-17
 
-== link:https://pypi.org/project/asciidoctrine/0.2.0a10/[0.2.0a10] - 2026-11-28
+=== Highlights & Performance
+* **Two-Pass Parsing & Earley Optimizer (`earley_optimizer.py`):** Replaced single-pass full-grammar parsing with a block-only Pass-1 grammar, deferred Pass-2 inline parsing with trigger-free prefix/suffix trimming, plain-prose and single-paragraph table-cell fast paths, static `FIRST₁` lookahead pruning, bit-packed Earley chart items, and an iterative SPPF-to-CST traversal optimizer (thread-safe, guarded with `ASCIIDOCTRINE_NO_EARLEY_OPT=1` and automatic `RuntimeWarning` fallback).
+  - **Measured speedup** (geometric mean vs. `0.2.0a8` baseline via `bin/bench.py`): **27.2x** faster Pass-1 parsing and **18.3x** faster end-to-end AST construction (**11.4x–21.0x** on repo docs, **30.8x–53.3x** on prose/tables, and **1,445x–1,853x** on plain-text `parse_inlines()`).
+
+=== Added
+* **Top-Level Entry Points & Headless Helpers:**
+  - `parse_to_asg(source, ..., catalog=None, current_file_id="root", macro_handlers=None, include_locations=True)` single-call AST-parse + ASG-resolve entry point (Issue pass:[#140]).
+  - `parse_header(source) -> DocumentHeaderInfo` fast header-only scanner (`title`, `attributes`, `has_content_body`) without body parsing (Issue pass:[#185]).
+  - `extract_plain_text()` (including `DescriptionList`/`dlist`), `get_document_title()`, and `partition_table_rows()` in `asg_helpers.py` (Issues pass:[#180], pass:[#181], pass:[#185]).
+  - `clean_asg_for_tck()` and `ASGResolver.resolve(..., include_locations=True)` in `asciidoctrine.resolver` (Issue pass:[#184]).
+* **Extensibility & Standardized AST Contracts (Issues pass:[#99], pass:[#136], pass:[#175], pass:[#185]):**
+  - `MacroHandler` protocol and `macro_handlers=` support on `ASGResolver` / `resolve_to_ast()` for custom block and inline macros.
+  - Canonical `ExtensionBlock(kind, blocks, inlines, attributes)` (`name == "extension"`).
+  - Standardized node properties: `Node.plain_text`, `Node.title_text`, `Node.roles`, `Node.options`, `Node.markers`, `Node.has_marker()`, `Listing.code_line`, and `TableCell.halign` / `TableCell.valign`.
+* **AsciiDoc Syntax Support:**
+  - Multiline attribute entry continuations (` \` soft-wrap and `+ \` hard-wrap, Issue pass:[#174]).
+  - Combined `<style>#<id>.<role>` block attribute shorthand (e.g. `[NOTE.versionadded]`, `[source.test,python]`, Issue pass:[#176]).
+* **Developer & Benchmarking Tooling:**
+  - Added `bin/bench.py` benchmark suite, `[project.optional-dependencies].bench`, `--benchmark-skip` default pytest option, and `benchmark` marker.
+  - Added Windows contributor workflow (`bin/dev.ps1`), Windows-compatible Pyodide functional tests with bounded retry on transient package load failures, and enforced Unix LF line endings via `.editorconfig` and pre-commit.
+
+=== Changed
+* **Full Renderer Neutrality (Issue pass:[#186]):** Relocated `docutils_backend.py` and Sphinx integration into `sphinx-asciidoctrine`; `asciidoctrine` now has zero `docutils` or `sphinx` dependencies or imports.
+* **Modular Grammar & Deep-Module Architecture (Issue pass:[#187]):**
+  - Split `grammar.lark` into `src/asciidoctrine/grammars/{blocks,inlines,shared,pass1_bindings}.lark` assembled via `grammar.py`, excluding block-only terminals from `get_inline_parser()`.
+  - Extracted focused modules (`earley_optimizer.py`, `errors.py`, `grammar.py`, `auditor.py`, `list_continuations.py`, `docinfo.py`, `footnotes.py`, `workspace.py`, `serializer_metadata.py`, `asg_helpers.py`, and `transformers/{document_transformer,table_layout,block_promotions}.py`).
+  - Refactored `InlineTransformer.text_content` around a `collections.deque` worklist, added custom URI scheme caching to `get_inline_parser()`, adopted `parse_to_asg()` in `bin/tck-adapter.py`, and added explicit `asciidoctrine.nodes.__all__`.
+* **Packaging & Dependencies (Issue pass:[#184]):**
+  - Raised `requires-python` to `>=3.11` (dropping EOL Python 3.10), relaxed Lark to `lark>=1.3.1,<1.4`, pinned `pytest>=9.1,<9.2` for `pytest-pyodide` compatibility, configured Hatch `core-metadata-version = "2.3"` for PyPI compatibility, and pruned unused `test` extra pins.
 
 === Fixed
-* **CI Test Suite Crash from Pytest 9.2 FixtureManager Rename**: Pinned the `test` extra to `pytest>=9.1,<9.2` after fresh CI dependency resolution installed `pytest` 9.2.0, which renamed the internal `FixtureManager._arg2fixturedefs` attribute (to `_arg2node2fixturedefs`). The `pytest-pyodide` browser-runtime plugin still referenced the old attribute, causing a pytest internal error during collection (exit code 3) on the Python 3.10 core-test matrix leg.
+* **Table Parsing & Columns:** Prevented `TABLE_CELL` from matching closing `|===` delimiters (which could merge separate tables and intervening sections), unescaped `\|` to `|` in table cells, propagated table column alignments in `ASGResolver`, and returned `[]` from `parse_cols()` when numeric ratio sums are zero.
+* **Blocks, Quotes & Promotions:** Fixed multi-line verbatim `indented_literal` and whitespace-only blank lines (Issue pass:[#141]), set `form="paragraph"` with preserved metadata on paragraph-form quotes, fixed `[sidebar]` promotion, and preserved `attributes`/`title`/`location` on `Example` -> `Admonition` promotion.
+* **Headers & Serializer:** Fixed ASG author field parsing, multi-author trimming, revision-to-attribute mapping, serializer round-trips, anchor/bibref labels, and `Node.title` normalization.
+* **Location Tracking & Diagnostics:** Propagated unresolved-xref coordinates (`location`, `line`, `column`) in `ASGResolver`, recursed into tuples in `_set_location_from_children()` (sections and discrete headings), reported accurate closing delimiter columns on outer verbatim blocks, and unified unclosed inline footnote detection across `UnexpectedInput` and `VisitError`.
 
-== link:https://pypi.org/project/asciidoctrine/0.2.0a9/[0.2.0a9] - 2026-11-27
-
-=== Fixed
-* **Pyodide Browser Functional Test Retry Hardening**: Added a bounded retry with short backoff (3 attempts, 3s) around the Pyodide browser runtime package loader (`pyodide.loadPackage`) via a repository-level test conftest wrapper, mitigating transient `Failed to fetch` network errors observed during browser functional test package resolution.
+=== Removed
+* Removed the legacy process-global AST cache (`use_cache` parameter on `parse_to_ast()`, `_cached_parse_to_ast()`, and `clear_ast_cache()`, Issue pass:[#140]).
+* Removed legacy `loads()`/`dumps()`, `TableCell.align`, `Listing.listing_title`, `Literal.literal_title`, custom `name=` overrides on standard block nodes, dead CST/visitor aliases, and internal resolver/serializer shims.
 
 == link:https://pypi.org/project/asciidoctrine/0.2.0a8/[0.2.0a8] - 2026-09-13
 

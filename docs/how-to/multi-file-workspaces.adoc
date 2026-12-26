@@ -1,0 +1,39 @@
+= Multi-File Workspaces & Custom Macros
+:nav_order: 32
+
+== Resolve Cross-Document References
+
+Use `WorkspaceBuilder` to index all `.adoc` files in a directory and resolve inter-document `xref:` links:
+
+[source,python]
+----
+from asciidoctrine import WorkspaceBuilder
+
+builder = WorkspaceBuilder("docs/")
+docs = builder.build()
+----
+
+== Confine `include::` Directives with `FsLoader` or `MemoryLoader`
+
+[source,python]
+----
+from asciidoctrine import MemoryLoader, parse_to_ast
+
+loader = MemoryLoader({
+    "main.adoc": "= Main\n\ninclude::part.adoc[]\n",
+    "part.adoc": "Included paragraph.\n",
+})
+doc = parse_to_ast(loader.read_text("main.adoc"), loader=loader, base_dir=".")
+----
+
+== Register a Portable `MacroHandler`
+
+[source,python]
+----
+from asciidoctrine import ExtensionBlock, parse_to_asg
+
+def badge_macro(target: str, attrs: dict, *, inline: bool):
+    return ExtensionBlock(kind="badge", attributes={"label": target, **attrs})
+
+asg = parse_to_asg("badge::beta[]\n", macro_handlers={"badge": badge_macro})
+----

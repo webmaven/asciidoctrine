@@ -96,7 +96,7 @@ def test_node_to_dict_and_properties():
     listing.style = "source"
     assert listing.style == "source"
     listing.title = Title(inlines=[Text("My Listing")])
-    assert listing.listing_title == "My Listing"
+    assert listing.title_text == "My Listing"
 
     # Literal accessors
     literal = Literal(delimiter="....")
@@ -105,7 +105,7 @@ def test_node_to_dict_and_properties():
     literal.style = "literal"
     assert literal.style == "literal"
     literal.title = Title(inlines=[Text("My Literal")])
-    assert literal.literal_title == "My Literal"
+    assert literal.title_text == "My Literal"
 
 
 def test_node_visitor_base():

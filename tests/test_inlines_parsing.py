@@ -684,19 +684,7 @@ class TestInlines(unittest.TestCase):
         serialized = AsciiDocSerializerVisitor().serialize(doc)
         self.assertEqual(serialized.strip(), "Visit https://google.com for info.")
 
-        # 8. Render to docutils
-        from asciidoctrine.docutils_backend import asciidoc_to_docutils
-
-        docutils_root = asciidoc_to_docutils("Visit https://google.com for info.")
-        # Search for reference node
-        import docutils.nodes as docutils_nodes
-
-        ref_nodes = list(docutils_root.findall(docutils_nodes.reference))
-        self.assertEqual(len(ref_nodes), 1)
-        self.assertEqual(ref_nodes[0]["refuri"], "https://google.com")
-        self.assertEqual(ref_nodes[0].astext(), "https://google.com")
-
-        # 9. Standard link with attributes takes priority over bare URL
+        # 8. Standard link with attributes takes priority over bare URL
         ast2 = self._strip_locations(
             parse_to_ast("Visit https://google.com[Google] today.").to_dict()
         )
@@ -787,20 +775,20 @@ class TestInlines(unittest.TestCase):
         self.assertEqual(span["variant"], "emphasis")
         self.assertEqual(span["attributes"]["role"], "cite")
 
-        # 9. Docutils backend role class mapping
-        from asciidoctrine.docutils_backend import asciidoc_to_docutils
+        # 9. Inline role attribute preservation on marked and strong spans
+        # 9a. Marked text with role
+        ast1 = self._strip_locations(
+            parse_to_ast("[.line-through]##struck##\n").to_dict()
+        )
+        span1 = ast1["blocks"][0]["inlines"][0]
+        self.assertEqual(span1["variant"], "mark")
+        self.assertEqual(span1["attributes"]["role"], "line-through")
 
-        # 9a. Marked text with role -> inline node with CSS class
-        doc1 = asciidoc_to_docutils("[.line-through]##struck##\n")
-        para1 = doc1[0]
-        span1 = para1[0]
-        self.assertIn("line-through", span1["classes"])
-
-        # 9b. Bold with role -> strong node with CSS class
-        doc2 = asciidoc_to_docutils("[.important]*bold*\n")
-        para2 = doc2[0]
-        span2 = para2[0]
-        self.assertIn("important", span2["classes"])
+        # 9b. Bold with role
+        ast2 = self._strip_locations(parse_to_ast("[.important]*bold*\n").to_dict())
+        span2 = ast2["blocks"][0]["inlines"][0]
+        self.assertEqual(span2["variant"], "strong")
+        self.assertEqual(span2["attributes"]["role"], "important")
 
     def test_footnote_resolution_and_catalog(self):
         from asciidoctrine.resolver import ASGResolver
@@ -811,7 +799,7 @@ class TestInlines(unittest.TestCase):
             "Third footnoteref:[fn1].\n"
         )
         ast = parse_to_ast(source)
-        resolved = ASGResolver(ast).resolve(ast)
+        resolved = ASGResolver().resolve(ast)
 
         # Check inlines and ref indices
         inlines = resolved["blocks"][0]["inlines"]
@@ -850,7 +838,7 @@ class TestInlines(unittest.TestCase):
             "This footnote:[A note by {author} with *bold* text].\n"
         )
         ast = parse_to_ast(source)
-        resolved = ASGResolver(ast).resolve(ast)
+        resolved = ASGResolver().resolve(ast)
 
         self.assertIn("footnotes", resolved)
         fn = resolved["footnotes"][0]
@@ -873,7 +861,7 @@ class TestInlines(unittest.TestCase):
             "then define footnoteref:[fn-fwd, Forward defined note].\n"
         )
         ast = parse_to_ast(source)
-        resolved = ASGResolver(ast).resolve(ast)
+        resolved = ASGResolver().resolve(ast)
 
         inlines = resolved["blocks"][0]["inlines"]
         refs = [
@@ -897,7 +885,7 @@ class TestInlines(unittest.TestCase):
 
         source = "Just a regular paragraph.\n"
         ast = parse_to_ast(source)
-        resolved = ASGResolver(ast).resolve(ast)
+        resolved = ASGResolver().resolve(ast)
 
         self.assertNotIn("footnotes", resolved)
 
@@ -1174,7 +1162,7 @@ class TestInlineParsing(TestInlines):
         # 5. ASGResolver does not fail on escaped xref macros
         from asciidoctrine.resolver import ASGResolver
 
-        resolver = ASGResolver(doc_plain)
+        resolver = ASGResolver()
         resolved = resolver.resolve(doc_plain)
         self.assertIsNotNone(resolved)
 
@@ -1333,6 +1321,43 @@ class TestInlineParsing(TestInlines):
         self.assertEqual(inlines[1]["inlines"][0]["value"], "italic")
         self.assertEqual(inlines[2]["name"], "text")
         self.assertEqual(inlines[2]["value"], "*")
+
+    def test_anchor_and_bibref_labels(self):
+        a1 = self._strip_locations(
+            parse_to_ast("See [[id, Custom Label]] here.\n").to_dict()
+        )["blocks"][0]["inlines"][1]
+        self.assertEqual(a1["variant"], "anchor")
+        self.assertEqual(a1["target"], "id")
+        self.assertEqual(
+            a1["inlines"], [{"name": "text", "type": "string", "value": "Custom Label"}]
+        )
+
+        a2 = self._strip_locations(parse_to_ast("See anchor:id[] here.\n").to_dict())[
+            "blocks"
+        ][0]["inlines"][1]
+        self.assertEqual(a2["variant"], "anchor")
+        self.assertEqual(a2["target"], "id")
+        self.assertEqual(a2.get("inlines", []), [])
+
+        a3 = self._strip_locations(
+            parse_to_ast("See anchor:id[Custom, Label] here.\n").to_dict()
+        )["blocks"][0]["inlines"][1]
+        self.assertEqual(a3["variant"], "anchor")
+        self.assertEqual(a3["target"], "id")
+        self.assertEqual(
+            a3["inlines"],
+            [{"name": "text", "type": "string", "value": "Custom, Label"}],
+        )
+
+        b1 = self._strip_locations(
+            parse_to_ast("See [[[pp, Pragmatic Programmer]]] here.\n").to_dict()
+        )["blocks"][0]["inlines"][1]
+        self.assertEqual(b1["variant"], "bibref")
+        self.assertEqual(b1["target"], "pp")
+        self.assertEqual(
+            b1["inlines"],
+            [{"name": "text", "type": "string", "value": "Pragmatic Programmer"}],
+        )
 
 
 if __name__ == "__main__":
