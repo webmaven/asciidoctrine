@@ -457,30 +457,32 @@ def _check_sppf_capabilities(parser_impl: Any) -> str | None:
     return None
 
 
+_NEG_INF = float("-inf")
+
+
 def _is_env_flag_set(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
 
 
-def _fast_compute_priorities(root: Any, visited: set[int] | None = None) -> None:
-    """Iterative equivalent of ``ForestSumVisitor().visit(root)`` without generator/sort overhead."""
+def _fast_compute_priorities(root: Any) -> None:
+    """Iterative equivalent of ``ForestSumVisitor().visit(root)`` using ``node.priority`` slot memoization."""
+    neg_inf = _NEG_INF
+    if root.priority != neg_inf:
+        return
     visiting: set[int] = set()
-    call_visited: set[int] = set()
-    shared_visited = visited
+    cycle_seen: set[int] | None = None
     stack: list[tuple[Any, bool]] = [(root, False)]
     stack_append = stack.append
     stack_pop = stack.pop
     visiting_add = visiting.add
     visiting_remove = visiting.remove
-    call_visited_add = call_visited.add
-    token_node_cls = TokenNode
     packed_node_cls = PackedNode
+    token_node_cls = TokenNode
 
     while stack:
         node, is_exit = stack_pop()
-        nid = id(node)
         if is_exit:
-            visiting_remove(nid)
-            call_visited_add(nid)
+            visiting_remove(id(node))
             if type(node) is packed_node_cls:
                 rule_opts = node.rule.options
                 p = (
@@ -500,53 +502,41 @@ def _fast_compute_priorities(root: Any, visited: set[int] | None = None) -> None
                 if len(children) == 1:
                     node.priority = next(iter(children)).priority
                 else:
-                    best = float("-inf")
+                    best = neg_inf
                     for c in children:
                         cp = c.priority
                         if cp > best:
                             best = cp
                     node.priority = best
-            if shared_visited is not None and node.priority != float("-inf"):
-                shared_visited.add(nid)
+            if cycle_seen is not None and node.priority == neg_inf:
+                cycle_seen.add(id(node))
             continue
 
-        if (
-            nid in call_visited
-            or nid in visiting
-            or (shared_visited is not None and nid in shared_visited)
-        ):
+        if node.priority != neg_inf:
+            continue
+        nid = id(node)
+        if nid in visiting:
+            if cycle_seen is None:
+                cycle_seen = set()
+            continue
+        if cycle_seen is not None and nid in cycle_seen:
+            continue
+        if type(node) is token_node_cls:
             continue
         visiting_add(nid)
         stack_append((node, True))
         if type(node) is packed_node_cls:
             right = node.right
-            if right is not None and type(right) is not token_node_cls:
-                rid = id(right)
-                if (
-                    rid not in call_visited
-                    and rid not in visiting
-                    and (shared_visited is None or rid not in shared_visited)
-                ):
-                    stack_append((right, False))
+            if right is not None and right.priority == neg_inf:
+                stack_append((right, False))
             left = node.left
-            if left is not None and type(left) is not token_node_cls:
-                lid = id(left)
-                if (
-                    lid not in call_visited
-                    and lid not in visiting
-                    and (shared_visited is None or lid not in shared_visited)
-                ):
-                    stack_append((left, False))
+            if left is not None and left.priority == neg_inf:
+                stack_append((left, False))
         else:
             if not node.paths_loaded:
                 node.load_paths()
             for child in node._children:
-                cid = id(child)
-                if (
-                    cid not in call_visited
-                    and cid not in visiting
-                    and (shared_visited is None or cid not in shared_visited)
-                ):
+                if child.priority == neg_inf:
                     stack_append((child, False))
 
 
@@ -563,7 +553,7 @@ def _fast_forest_to_parse_tree(
     cache: dict[int, Any] = {}
     visiting: set[int] = set()
     successful_visits: set[int] = set()
-    priority_computed: set[int] = set()
+    neg_inf = _NEG_INF
     sym_results: list[list[Any]] = []
     packed_results: list[list[Any]] = []
     on_cycle_retreat = False
@@ -608,8 +598,8 @@ def _fast_forest_to_parse_tree(
                 if len(raw) == 1:
                     children: Any = list(raw)
                 else:
-                    if lazy_priorities and id(sn) not in priority_computed:
-                        _fast_compute_priorities(sn, priority_computed)
+                    if lazy_priorities and sn.priority == neg_inf:
+                        _fast_compute_priorities(sn)
                     children = sorted(raw, key=_packed_sort_key)
                 stack_append((SYM_STEP, sn, children, 0))
             continue
