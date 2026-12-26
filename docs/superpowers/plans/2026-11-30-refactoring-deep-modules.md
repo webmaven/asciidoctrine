@@ -618,7 +618,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
     - Extract shared `_io_helpers.py` (or move `_read_via_loader_or_path` / `derive_file_id` into `loader.py`) to eliminate private `_parse_ast_impl` / `_derive_file_id` cross-imports across `lark_parser.py`, `pipeline.py`, and `workspace.py`; purge orphan `.pyc` files; verify explicit `__all__` on every public submodule; update `docs/grammar-learnings.md` for `ExtensionInline`.
     - **Done when:** `.\bin\dev.ps1 verify` and Node.js TCK (13/13) pass with `ItemsDelta == +0.0%` when `extra_inline_macros=None`.
 
-- [ ] **Task 8.18 (`asciimath2mathml` [L0] — Wave 1B: Unified `convert()` Options, Thread-Safe Bounded Cache Without Monkey-Patching, Input Validation & Grammar Parity):**
+- [x] **Task 8.18 (`asciimath2mathml` [L0] — Wave 1B: Unified `convert()` Options, Thread-Safe Bounded Cache Without Monkey-Patching, Input Validation & Grammar Parity):**
   - **Revises / Supersedes:** Revises Task 3.1 (`2a61ffd`), Task 8.8 (`ae0c35a`), and `1a19ce6` (`core.py` cache protocol & grammar sync test).
   - **Why (Architectural Reasoning — Simplicity Check Applied):**
     - `convert()` omits `strict`, `indent`, and `xmlns` supported by `convert_to_element()`, forcing `cli.py` (`L118–129`) to bypass `convert()` and re-serialize XML manually.
