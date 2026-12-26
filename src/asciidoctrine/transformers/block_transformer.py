@@ -46,6 +46,8 @@ class BlockTransformer(BaseTransformer):
     Mixin class for block-level AsciiDoc transformations.
     """
 
+    _synthetic_end_columns: dict[int, int] | None = None
+
     def _get_list_level(self, marker_token: Token) -> int:
         raw_marker = marker_token.value
         indent = len(raw_marker) - len(raw_marker.lstrip())
@@ -668,7 +670,9 @@ class BlockTransformer(BaseTransformer):
         ):
             node.location[1] = {
                 "line": end_token.line,
-                "col": end_token.column + len(delimiter) - 1,
+                "col": (self._synthetic_end_columns or {}).get(
+                    end_token.line, end_token.column + len(delimiter) - 1
+                ),
             }
         return node
 

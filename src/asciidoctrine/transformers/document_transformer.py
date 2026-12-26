@@ -100,6 +100,7 @@ class AsciiDocTransformer(
         extra_authority_schemes: tuple[str, ...] = (),
         extra_opaque_schemes: tuple[str, ...] = (),
         inline_parser_factory: Callable[..., Lark] | None = None,
+        synthetic_end_columns: dict[int, int] | None = None,
         *args: Any,
         **kwargs: Any,
     ) -> None:
@@ -109,6 +110,7 @@ class AsciiDocTransformer(
         self._extra_authority_schemes = extra_authority_schemes
         self._extra_opaque_schemes = extra_opaque_schemes
         self._inline_parser_factory = inline_parser_factory
+        self._synthetic_end_columns = synthetic_end_columns
         self.attributes: dict[str, list[Node]] = {}
 
     def _parse_raw_inline_token(self, tok: Token) -> list[Node]:
