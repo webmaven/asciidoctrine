@@ -320,3 +320,100 @@ def test_lark_parser_shim_deleted_no_private_pipeline_imports_and_explicit_all()
         if not has_all:
             missing_all.append(py_file.name)
     assert missing_all == [], f"Public submodules missing __all__: {missing_all}"
+
+
+def test_node_walk_and_visitors_traverse_header_titles_and_footnotes_without_double_visit() -> (
+    None
+):
+    """Node.walk(), find_all(), NodeVisitor, NodeTransformer, and WorkspaceCatalog visit header, titles, and footnotes once."""
+    from asciidoctrine import WorkspaceCatalog, parse
+    from asciidoctrine.nodes import (
+        IndexTerm,
+        NodeTransformer,
+        NodeVisitor,
+        Ref,
+    )
+
+    src = (
+        "= Doc ((HeaderTerm))footnote:[Header fn ((HeaderFnTerm)).]\n\n"
+        "== Section [[sec-inline-anchor]] ((SectionTerm))\n\n"
+        ".Block ((BlockTerm))\n"
+        "Body textfootnote:[Footnote with ((FootnoteTerm)).].\n\n"
+        "[discrete]\n"
+        "=== Discrete ((DiscreteTerm))\n"
+    )
+    doc = parse(src)
+
+    expected_terms = [
+        "HeaderTerm",
+        "HeaderFnTerm",
+        "SectionTerm",
+        "BlockTerm",
+        "FootnoteTerm",
+        "DiscreteTerm",
+    ]
+
+    # find_all() via Node.walk() finds all 6 index terms exactly once
+    terms = [t.terms[0] for t in doc.find_all(IndexTerm)]
+    assert terms == expected_terms
+
+    # NodeVisitor.generic_visit() visits each IndexTerm exactly once (no double-visiting)
+    visited_terms: list[str] = []
+
+    class _TermCollector(NodeVisitor):
+        def visit_indexterm(self, node: IndexTerm) -> None:
+            visited_terms.append(node.terms[0])
+
+    _TermCollector().visit(doc)
+    assert visited_terms == expected_terms
+
+    # NodeTransformer.generic_visit() visits header, titles, and footnote inlines once
+    transformed_terms: list[str] = []
+
+    class _TermTransformer(NodeTransformer):
+        def visit_indexterm(self, node: IndexTerm) -> Node:
+            transformed_terms.append(node.terms[0])
+            return node
+
+        def visit_text(self, node: Text) -> Node:
+            return node
+
+    _TermTransformer().visit(doc)
+    assert transformed_terms == expected_terms
+
+    # WorkspaceCatalog indexes inline anchors inside section titles
+    catalog = WorkspaceCatalog()
+    catalog.index_document("doc.adoc", doc)
+    anchors = [r for r in doc.find_all(Ref) if r.variant == "anchor"]
+    assert any(a.target == "sec-inline-anchor" for a in anchors)
+    assert "doc.adoc#sec-inline-anchor" in catalog.by_fqid
+
+    # Standalone Document.footnotes (not duplicated in body Ref.inlines) are also walked & visited
+    from asciidoctrine.footnotes import FootnoteEntry
+    from asciidoctrine.nodes import Document
+
+    standalone_fn_term = IndexTerm(terms=["StandaloneFnTerm"], variant="flow_double")
+    standalone_doc = Document(blocks=[])
+    standalone_doc.footnotes = [
+        FootnoteEntry(id=None, index=1, inlines=[standalone_fn_term])
+    ]
+    assert [t.terms[0] for t in standalone_doc.find_all(IndexTerm)] == [
+        "StandaloneFnTerm"
+    ]
+    visited_terms.clear()
+    _TermCollector().visit(standalone_doc)
+    assert visited_terms == ["StandaloneFnTerm"]
+    transformed_terms.clear()
+    _TermTransformer().visit(standalone_doc)
+    assert transformed_terms == ["StandaloneFnTerm"]
+
+
+def test_pipeline_parse_option_keys_introspected_from_typed_dict() -> None:
+    """pipeline._PARSE_OPTION_KEYS matches ParseOptions.__required_keys__ | __optional_keys__."""
+    from asciidoctrine import pipeline
+    from asciidoctrine.lark_parser import ParseOptions
+
+    expected = frozenset(
+        ParseOptions.__required_keys__ | ParseOptions.__optional_keys__
+    )
+    assert pipeline._PARSE_OPTION_KEYS == expected

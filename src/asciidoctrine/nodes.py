@@ -383,8 +383,36 @@ class Node:
         return {}
 
     def walk(self) -> Iterator[Node]:
-        """Walk the AST, yielding each node."""
+        """Walk the AST, yielding each node including header, title, and footnote inlines."""
+        if isinstance(self, Document) and self.footnotes:
+            seen: set[int] = set()
+            yield self
+            if self.header is not None:
+                for node in self.header.walk():
+                    seen.add(id(node))
+                    yield node
+            if self.title is not None:
+                for node in self.title.walk():
+                    seen.add(id(node))
+                    yield node
+            for collection in self.get_child_collections().values():
+                for child in collection:
+                    for node in child.walk():
+                        seen.add(id(node))
+                        yield node
+            for fn in self.footnotes:
+                for inline in fn.inlines:
+                    if id(inline) not in seen:
+                        for node in inline.walk():
+                            if id(node) not in seen:
+                                seen.add(id(node))
+                                yield node
+            return
         yield self
+        if isinstance(self, Document) and self.header is not None:
+            yield from self.header.walk()
+        if self.title is not None and self.name != "heading":
+            yield from self.title.walk()
         for collection in self.get_child_collections().values():
             for child in collection:
                 yield from child.walk()
@@ -2526,6 +2554,22 @@ class IndexTerm(InlineNode):
         self.inlines: list[Node] = list(inlines) if inlines else []
 
 
+def _collect_document_footnote_inline_ids(doc: Document) -> set[int]:
+    roots: list[Node] = []
+    if doc.header is not None:
+        roots.append(doc.header)
+    if doc.title is not None:
+        roots.append(doc.title)
+    roots.extend(doc.blocks)
+    return {
+        id(inline)
+        for root in roots
+        for ref in root.find_all(Ref)
+        if ref.variant == "footnote"
+        for inline in ref.inlines
+    }
+
+
 class NodeVisitor:
     """A base class for implementing the visitor pattern to traverse the AST."""
 
@@ -2535,15 +2579,36 @@ class NodeVisitor:
         return visitor(node, **kwargs)
 
     def generic_visit(self, node: Node, **kwargs: Any) -> Any:
+        if isinstance(node, Document) and node.header is not None:
+            self.visit(node.header, **kwargs)
+        if node.title is not None and node.name != "heading":
+            self.visit(node.title, **kwargs)
         for collection in node.get_child_collections().values():
             for child in collection:
                 self.visit(child, **kwargs)
+        if isinstance(node, Document) and node.footnotes:
+            body_footnote_inlines = _collect_document_footnote_inline_ids(node)
+            for fn in node.footnotes:
+                for inline in fn.inlines:
+                    if id(inline) not in body_footnote_inlines:
+                        self.visit(inline, **kwargs)
 
 
 class NodeTransformer(NodeVisitor):
     """A base class for implementing the transformer pattern to modify/rewrite the AST."""
 
     def generic_visit(self, node: Node, **kwargs: Any) -> Node:
+        body_footnote_inlines = (
+            _collect_document_footnote_inline_ids(node)
+            if isinstance(node, Document) and node.footnotes
+            else set()
+        )
+        if isinstance(node, Document) and node.header is not None:
+            res_header = self.visit(node.header, **kwargs)
+            node.header = res_header if isinstance(res_header, Header) else None
+        if node.title is not None and node.name != "heading":
+            res_title = self.visit(node.title, **kwargs)
+            node.title = res_title if isinstance(res_title, Title) else None
         for attr_name, collection in list(node.get_child_collections().items()):
             new_collection = []
             for child in collection:
@@ -2555,6 +2620,21 @@ class NodeTransformer(NodeVisitor):
                 else:
                     new_collection.append(res)
             setattr(node, attr_name, new_collection)
+        if isinstance(node, Document) and node.footnotes:
+            for fn in node.footnotes:
+                new_inlines: list[Node] = []
+                for inline in fn.inlines:
+                    if id(inline) in body_footnote_inlines:
+                        new_inlines.append(inline)
+                        continue
+                    res = self.visit(inline, **kwargs)
+                    if res is None:
+                        continue
+                    elif isinstance(res, list):
+                        new_inlines.extend(res)
+                    else:
+                        new_inlines.append(res)
+                fn.inlines = new_inlines
         return node
 
 

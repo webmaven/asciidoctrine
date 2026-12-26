@@ -106,50 +106,42 @@ def _build_plain_prose_document(
 
 
 _PARSER_LOCK = threading.RLock()
-_DOCUMENT_PARSERS: dict[tuple[str, float, tuple[str, ...], tuple[str, ...]], Lark] = {}
+_DOCUMENT_PARSERS: dict[tuple[str, float], Lark] = {}
 _INLINE_PARSERS: dict[
     tuple[str, float, tuple[str, ...], tuple[str, ...], tuple[str, ...]], Lark
 ] = {}
 
 
 def clear_caches() -> None:
-    """Clear all cached compiled parser instances."""
+    """Clear all cached compiled parser instances and engine digest cache."""
     with _PARSER_LOCK:
         _DOCUMENT_PARSERS.clear()
         _INLINE_PARSERS.clear()
+        grammar._get_default_engine_digest.cache_clear()
 
 
 def _get_document_parser(
     grammar_file: str = grammar.DEFAULT_GRAMMAR,
-    extra_authority_schemes: tuple[str, ...] | None = None,
-    extra_opaque_schemes: tuple[str, ...] | None = None,
 ) -> Lark:
     """
     Return a cached compiled Lark Earley parser for document parsing.
 
-    Recompiles only when grammar path, file modification timestamp, or custom URI schemes change.
+    Recompiles only when grammar path or file modification timestamp changes.
 
     *Parameters:*
 
     `grammar_file`:: Path to the Lark EBNF grammar file.
-    `extra_authority_schemes`:: Optional custom `scheme://` URI schemes.
-    `extra_opaque_schemes`:: Optional custom `scheme:` opaque URI schemes.
 
     *Returns:*
 
     A compiled and optimized `Lark` Earley parser instance.
     """
-    authority_schemes = tuple(extra_authority_schemes or ())
-    opaque_schemes = tuple(extra_opaque_schemes or ())
     mtime = grammar.get_grammar_mtime(grammar_file)
-    cache_key = (grammar_file, mtime, authority_schemes, opaque_schemes)
+    cache_key = (grammar_file, mtime)
 
     with _PARSER_LOCK:
         if cache_key in _DOCUMENT_PARSERS:
             return _DOCUMENT_PARSERS[cache_key]
-
-        if authority_schemes or opaque_schemes:
-            grammar.build_uri_terminal(list(authority_schemes), list(opaque_schemes))
 
         block_grammar = grammar.load_block_grammar(grammar_file)
         parser = Lark(
@@ -257,6 +249,11 @@ def _parse_ast_impl(
         if extra_inline_macros
         else ()
     )
+    if extra_authority_schemes or extra_opaque_schemes:
+        grammar.build_uri_terminal(
+            list(extra_authority_schemes or ()),
+            list(extra_opaque_schemes or ()),
+        )
 
     first_lf = source.find("\n")
     if first_lf != -1 and first_lf > 0 and source[first_lf - 1] == "\r":
@@ -322,10 +319,7 @@ def _parse_ast_impl(
                 filepath=filepath,
             )
 
-    parser = _get_document_parser(
-        extra_authority_schemes=tuple(extra_authority_schemes or ()),
-        extra_opaque_schemes=tuple(extra_opaque_schemes or ()),
-    )
+    parser = _get_document_parser()
     try:
         tree = parser.parse(processed_source)
     except UnexpectedInput as e:
@@ -515,6 +509,11 @@ def parse_inlines(
         if extra_inline_macros
         else ()
     )
+    if extra_authority_schemes or extra_opaque_schemes:
+        grammar.build_uri_terminal(
+            list(extra_authority_schemes or ()),
+            list(extra_opaque_schemes or ()),
+        )
     if not source:
         return []
 

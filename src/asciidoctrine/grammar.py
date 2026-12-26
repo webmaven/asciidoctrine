@@ -4,6 +4,7 @@ Grammar path constants, two-pass grammar builders, and custom URI scheme validat
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import os
 import re
@@ -62,8 +63,7 @@ def validate_custom_inline_macro(name: str) -> str:
     return cleaned
 
 
-def get_engine_digest(grammar_dir: str | os.PathLike[str] = DEFAULT_GRAMMAR) -> str:
-    """Return a deterministic SHA-256 hex digest over package version and `.lark` grammar sources."""
+def _compute_engine_digest(grammar_dir: str | os.PathLike[str]) -> str:
     from . import __version__
 
     hasher = hashlib.sha256()
@@ -81,6 +81,18 @@ def get_engine_digest(grammar_dir: str | os.PathLike[str] = DEFAULT_GRAMMAR) -> 
         with open(base, "rb") as fh:
             hasher.update(fh.read())
     return hasher.hexdigest()
+
+
+@functools.lru_cache(maxsize=1)
+def _get_default_engine_digest() -> str:
+    return _compute_engine_digest(DEFAULT_GRAMMAR)
+
+
+def get_engine_digest(grammar_dir: str | os.PathLike[str] = DEFAULT_GRAMMAR) -> str:
+    """Return a deterministic SHA-256 hex digest over package version and `.lark` grammar sources."""
+    if os.fspath(grammar_dir) == DEFAULT_GRAMMAR:
+        return _get_default_engine_digest()
+    return _compute_engine_digest(grammar_dir)
 
 
 def _read_grammar_part(base_dir: str, filename: str) -> str:

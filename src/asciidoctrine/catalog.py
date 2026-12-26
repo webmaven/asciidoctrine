@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .nodes import Document, Node
+from .nodes import Document, Node, Ref
 
 __all__ = ["WorkspaceCatalog"]
 
@@ -26,7 +26,7 @@ class WorkspaceCatalog:
 
     def index_document(self, file_id: str, document: Document) -> None:
         """
-        Recursively walk `document` via `get_child_collections()` to index all anchor IDs.
+        Recursively walk `document` via `Node.walk()` to index all anchor IDs.
 
         *Parameters:*
 
@@ -35,17 +35,17 @@ class WorkspaceCatalog:
         """
         self.by_fqid[f"{file_id}#"] = document
 
-        stack: list[Node] = [document]
-        header = getattr(document, "header", None)
-        if header:
-            stack.append(header)
-
-        while stack:
-            current_node = stack.pop()
-
+        for current_node in document.walk():
             node_id = getattr(current_node, "id", None) or current_node.attributes.get(
                 "id"
             )
+            if (
+                not node_id
+                and isinstance(current_node, Ref)
+                and current_node.variant == "anchor"
+                and current_node.target
+            ):
+                node_id = current_node.target
             if node_id:
                 id_str = (
                     str(node_id.value) if hasattr(node_id, "value") else str(node_id)
@@ -55,6 +55,3 @@ class WorkspaceCatalog:
                 local_files = self.by_local_id.setdefault(id_str, [])
                 if file_id not in local_files:
                     local_files.append(file_id)
-
-            for collection in current_node.get_child_collections().values():
-                stack.extend(reversed(collection))

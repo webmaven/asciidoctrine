@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import Unpack
+from typing import Any, Unpack, cast
 
 from .lark_parser import ParseOptions, parse_ast, parse_ast_file
 from .loader import derive_file_id
@@ -17,22 +17,15 @@ class FullParseOptions(ParseOptions, ResolveOptions, total=False):
     """Combined parse + semantic resolution keyword options for `parse()` and `parse_file()`."""
 
 
+_PARSE_OPTION_KEYS: frozenset[str] = frozenset(
+    ParseOptions.__required_keys__ | ParseOptions.__optional_keys__
+)
+
+
 def _extract_parse_options(options: FullParseOptions) -> ParseOptions:
-    parse_opts: ParseOptions = {}
-    if "base_dir" in options:
-        parse_opts["base_dir"] = options["base_dir"]
-    if "preprocess_directives" in options:
-        parse_opts["preprocess_directives"] = options["preprocess_directives"]
-    if "strict" in options:
-        parse_opts["strict"] = options["strict"]
-    if "extra_authority_schemes" in options:
-        parse_opts["extra_authority_schemes"] = options["extra_authority_schemes"]
-    if "extra_opaque_schemes" in options:
-        parse_opts["extra_opaque_schemes"] = options["extra_opaque_schemes"]
-    if "loader" in options:
-        parse_opts["loader"] = options["loader"]
-    if "emit_warnings" in options:
-        parse_opts["emit_warnings"] = options["emit_warnings"]
+    parse_opts: dict[str, Any] = {
+        k: v for k, v in options.items() if k in _PARSE_OPTION_KEYS
+    }
 
     explicit_macros = options.get("extra_inline_macros")
     macro_handlers = options.get("macro_handlers")
@@ -44,7 +37,7 @@ def _extract_parse_options(options: FullParseOptions) -> ParseOptions:
                     merged.append(k)
         parse_opts["extra_inline_macros"] = tuple(merged)
 
-    return parse_opts
+    return cast(ParseOptions, parse_opts)
 
 
 def parse(

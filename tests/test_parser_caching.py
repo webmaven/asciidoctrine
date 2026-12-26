@@ -40,20 +40,50 @@ def test_clear_caches_creates_fresh_instances():
 
 
 def test_custom_schemes_cache_separately():
-    """Verify different custom authority/opaque scheme configurations have separate cache entries."""
-    parser_default = _get_document_parser()
-    parser_custom = _get_document_parser(
-        extra_authority_schemes=("custom",),
-        extra_opaque_schemes=("isbn",),
-    )
-    assert parser_default is not parser_custom
+    """Verify Pass-2 inline parser caches custom schemes separately while Pass-1 document parser is shared."""
+    doc_parser1 = _get_document_parser()
+    doc_parser2 = _get_document_parser()
+    assert doc_parser1 is doc_parser2
 
-    # Calling with identical custom schemes returns the cached custom parser
-    parser_custom_repeat = _get_document_parser(
+    inline_default = _get_inline_parser()
+    inline_custom = _get_inline_parser(
         extra_authority_schemes=("custom",),
         extra_opaque_schemes=("isbn",),
     )
-    assert parser_custom is parser_custom_repeat
+    assert inline_default is not inline_custom
+
+    # Calling with identical custom schemes returns the cached custom inline parser
+    inline_custom_repeat = _get_inline_parser(
+        extra_authority_schemes=("custom",),
+        extra_opaque_schemes=("isbn",),
+    )
+    assert inline_custom is inline_custom_repeat
+
+
+def test_get_engine_digest_cached_and_cleared_by_clear_caches(monkeypatch):
+    """Verify get_engine_digest() caches DEFAULT_GRAMMAR and clear_caches() invalidates it."""
+    from asciidoctrine import grammar
+
+    calls = 0
+    original = grammar._compute_engine_digest
+
+    def spy_compute(grammar_dir):
+        nonlocal calls
+        calls += 1
+        return original(grammar_dir)
+
+    monkeypatch.setattr(grammar, "_compute_engine_digest", spy_compute)
+    clear_caches()
+
+    d1 = grammar.get_engine_digest()
+    d2 = grammar.get_engine_digest()
+    assert d1 == d2
+    assert calls == 1
+
+    clear_caches()
+    d3 = grammar.get_engine_digest()
+    assert d3 == d1
+    assert calls == 2
 
 
 def test_parse_ast_uses_cached_parser(monkeypatch):

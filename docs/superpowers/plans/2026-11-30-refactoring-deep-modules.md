@@ -701,7 +701,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
 
 #### Phase 8 Post-Review Extension — Topological Pre-1.0 Polish (From `ecosystem_architecture_review_v2.md`, L0 -> L1 -> L2 -> L3)
 
-- [ ] **Task 8.24 (`asciidoctrine` [L0] — Complete `Node.walk()`/`NodeVisitor` Title/Header Traversal, `ParseOptions` Key Introspection & Cached Engine Digest):**
+- [x] **Task 8.24 (`asciidoctrine` [L0] — Complete `Node.walk()`/`NodeVisitor` Title/Header Traversal, `ParseOptions` Key Introspection & Cached Engine Digest):**
   - **Source:** `ecosystem_architecture_review_v2.md` §6 Items #2 (P0) & #10 (P1).
   - **Concrete Changes:**
     - `src/asciidoctrine/nodes.py`: Traverse `Document.header`, `Node.title`, and `Document.footnotes` inlines in `Node.walk()`, `NodeVisitor.generic_visit()`, and `NodeTransformer.generic_visit()` (avoiding double-visiting in `SemanticResolver.generic_visit()`).
