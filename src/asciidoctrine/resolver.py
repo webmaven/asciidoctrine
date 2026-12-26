@@ -67,6 +67,8 @@ def _assign_document_section_ids(
 
     Honors `:!sectids:` / `:sectids!:` (in header or body), `:idprefix:`, and `:idseparator:`.
     """
+    if not any(isinstance(b, Section) for b in doc.blocks):
+        return
     attrs = (
         raw_attributes if raw_attributes is not None else getattr(doc, "attributes", {})
     )

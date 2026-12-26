@@ -54,6 +54,7 @@ Children = list[Any]
 Transformed = Node | Any | dict[str, Any] | list[Any] | str
 
 _INLINE_TRIGGER_CHARS = frozenset("*_`#[]{}<>~^\\+:@")
+_PLAIN_PROSE_INLINE_RE = re.compile(r"[*_`#\[\]{}<>~^\\+:@]")
 _LINE_START_TRIGGER_CHARS = frozenset("=*-./|'+ \t")
 _ORDERED_LIST_LINE_RE = re.compile(r"^(?:\d+|[a-zA-Z])\.\s")
 _INLINE_TRIGGER_RE = re.compile(
@@ -70,7 +71,7 @@ def is_plain_prose(source: str) -> bool:
     """Return True if *source* contains no AsciiDoc block or inline triggers."""
     if "\r" in source or ";;" in source or "((" in source or "))" in source:
         return False
-    if any(ch in _INLINE_TRIGGER_CHARS for ch in source):
+    if _PLAIN_PROSE_INLINE_RE.search(source) is not None:
         return False
     for line in source.splitlines():
         if not line.strip():
