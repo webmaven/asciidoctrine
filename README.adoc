@@ -12,7 +12,7 @@ v0.3.0a1
 image:https://img.shields.io/pypi/v/asciidoctrine.svg[PyPI Version, link=https://pypi.org/project/asciidoctrine/]
 image:https://img.shields.io/badge/License-Apache_2.0-blue.svg[License, link=https://opensource.org/licenses/Apache-2.0]
 image:https://img.shields.io/badge/python-3.11--3.14-blue.svg[Python Version]
-image:https://img.shields.io/badge/coverage-98%25-green.svg[Coverage, link=https://github.com/webmaven/asciidoctrine/actions/workflows/ci.yml]
+image:https://img.shields.io/badge/coverage-97%25-green.svg[Coverage, link=https://github.com/webmaven/asciidoctrine/actions/workflows/ci.yml]
 image:https://img.shields.io/badge/status-alpha-orange.svg[Development Status]
 image:https://img.shields.io/badge/docs-GitHub_Pages-blue[Documentation, link=https://webmaven.github.io/asciidoctrine/]
 
@@ -33,53 +33,64 @@ AsciiDoctrine is built from the ground up to provide:
 
 == Architecture
 
-The parser operates in a multi-pass pipeline to handle the inherent complexity of AsciiDoc:
+The parser operates in a multi-stage pipeline to handle AsciiDoc's directives, context-sensitive syntax, and cross-document semantics cleanly:
 
 [source,mermaid]
 ....
-graph LR
-    A[Source] --> B(Lark Parser)
-    B --> C[Concrete Syntax Tree]
-    C --> D(Transformer)
-    D --> E[Structured AST]
-    E --> F(SemanticResolver)
+flowchart LR
+    A[AsciiDoc Source] --> B(Preprocessor)
+    B --> C(Pass 1: Block Earley)
+    C --> D(Pass 2: Deferred Inline Earley)
+    D --> E[Unresolved AST Document]
+    E --> F(SemanticResolver / WorkspaceBuilder)
     F --> G[Resolved Document]
     G --> H(serialize_to_asg)
     H --> I[ASG JSON]
+    G --> J(serialize_to_asciidoc)
+    J --> K[AsciiDoc Source]
 ....
 
-* **AST (Abstract Syntax Tree)**: Typed `Node` tree defined in `nodes.py` (created by `parse_ast()` / `parse_ast_file()`).
-* **Resolved Document & ASG**: Semantically resolved `Document` produced by `parse()`, `parse_file()`, or `SemanticResolver().resolve(ast)`, serializable to the official ASG JSON schema via `serialize_to_asg()`.
+* **Preprocessing (`Preprocessor` / `scan_includes()`)**: Handles `ifdef`/`ifndef`/`ifeval` conditionals, confined `include::` directives (`FsLoader` / `MemoryLoader`), multiline attribute continuations, and verbatim block shielding before syntax parsing.
+* **Two-Pass Syntax AST (`parse_ast()` / `parse_ast_file()`)**: Pass 1 parses block structure (`blocks.lark` + `pass1_bindings.lark`) and Pass 2 lazily parses inline content (`inlines.lark`), short-circuiting plain trigger-free prose in `O(N)` without invoking Earley.
+* **Resolved Document & Edge Serializers**: `parse()`, `parse_file()`, `SemanticResolver`, and `WorkspaceBuilder` resolve attributes, footnotes, collision-safe section IDs (`slugify_id()`), custom macros (`MacroHandler`), and cross-references into a pure-data `Document`, serializable to the official ASG JSON schema via `serialize_to_asg()` or back to AsciiDoc via `serialize_to_asciidoc()`.
 
 == Technical Choices
 
-*   **Lark Parsing Engine**: We use Lark because it supports multiple parsing algorithms (Earley, LALR) and has an experimental PEG mode. This allows us to handle the context-sensitive nature of AsciiDoc without the maintenance nightmare of large regex collections.
-*   **Two-Pass Pipeline**: Handling attributes and includes requires knowing the state of the whole document. Our multi-pass approach ensures that we can resolve semantic details (like cross-references) correctly.
-*   **Pure Python**: Zero C-extensions means easy installation on all platforms including Pyodide and WebAssembly.
+*   **Lark Earley Engine + Lossless Optimizer**: We use Lark's general Earley parser (`ordered_sets=True`) paired with a lossless chart and iterative SPPF optimizer (`earley_optimizer.py`) to parse context-sensitive AsciiDoc constructs deterministically without fragile regex cascades.
+*   **Multi-Stage Pipeline**: Separating directive preprocessing (`Preprocessor`), block/inline syntax parsing (`parse_ast()`), and semantic/workspace resolution (`SemanticResolver` / `WorkspaceBuilder`) keeps syntax trees round-trip faithful while resolving document- and workspace-wide references accurately.
+*   **Pure Python**: A single runtime dependency (`lark`) with zero C extensions enables straightforward installation across Linux, macOS, Windows, Pyodide, and WebAssembly.
 
 == Installation & Setup
 
-End-users can install the official, stable release of AsciiDoctrine from link:https://pypi.org/project/asciidoctrine/[PyPI]:
+AsciiDoctrine is currently in **pre-1.0 alpha** (`0.3.0a*`). Install the latest pre-release from link:https://pypi.org/project/asciidoctrine/[PyPI] with `--pre`:
 
 [source,bash]
 ----
-pip install asciidoctrine
+pip install --pre asciidoctrine
 ----
 
-For developers and contributors, the recommended "happy path" is to set up a local virtual environment and install AsciiDoctrine in editable development mode:
+For developers and contributors, clone with `--recurse-submodules` (required for the official TCK and DocTest corpora) and install in editable mode:
 
 [source,bash]
 ----
-# 1. Clone the repository
-git clone https://github.com/webmaven/asciidoctrine.git
+# 1. Clone the repository with vendor submodules
+git clone --recurse-submodules https://github.com/webmaven/asciidoctrine.git
 cd asciidoctrine
 
-# 2. Create and activate a Python virtual environment
+# 2. Create and activate a Python virtual environment (POSIX)
 python3 -m venv venv
 source venv/bin/activate
 
 # 3. Install in development mode with test and documentation dependencies
 pip install -e ".[test,docs]"
+----
+
+On Windows PowerShell, use the cross-platform contributor runner:
+
+[source,powershell]
+----
+.\bin\dev.ps1 setup
+.\bin\dev.ps1 verify
 ----
 
 [NOTE]
@@ -115,17 +126,17 @@ asg = serialize_to_asg(resolved, include_locations=False)
 assert asg["blocks"][0]["name"] == "section"
 ----
 
-=== Phase 8 (1.0) Core API Surface
+=== Core Public API
 
-* **Parsing & Caching**: `parse()`, `parse_file()`, `parse_ast()`, `parse_ast_file()`, `parse_inlines()`, `parse_header()` -> `DocumentHeaderInfo`, and `clear_caches()`.
-* **Semantic Resolution & Serialization**: `SemanticResolver`, `resolve()`, `serialize_to_asg()`, and `serialize_to_asciidoc()`.
-* **Typed AST & Helpers**: `Node.plain_text`, `Document.document_title`, `Table.partition_rows()` -> `TableSections`, `SourceSpan`, `ColumnSpec`, `FootnoteEntry`, `InlineImage`, and `Icon`.
-* **Diagnostics & Errors**: `AsciiDocError` hierarchy (`AsciiDocSyntaxError`, `AsciiDocConfinementError`, `PreprocessorError`, `CircularIncludeError`), `AsciiDocDiagnostic`, and `Document.diagnostics`.
-* **Hermetic & Confined I/O**: `FsLoader(confined=True)` and `MemoryLoader(confined=True)`.
+* **Parsing, Dependency Scanning & Caching**: `parse()`, `parse_file()`, `parse_ast()`, `parse_ast_file()`, `parse_inlines()`, `parse_header()` -> `DocumentHeaderInfo`, `scan_includes()` -> `IncludeScanResult`, `might_contain_listings()`, `get_engine_digest()`, and `clear_caches()` (typed via `ParseOptions`, `ResolveOptions`, and `FullParseOptions`).
+* **Semantic & Workspace Resolution**: `SemanticResolver`, `resolve()`, `WorkspaceCatalog`, `WorkspaceBuilder`, `MacroHandler`, and `slugify_id()`.
+* **Serialization**: `serialize_to_asg()` and `serialize_to_asciidoc()`.
+* **Typed AST & Traversal**: `Node`, `BlockNode`, `InlineNode`, `Document`, `ExtensionBlock`, `ExtensionInline`, `InlineImage`, `Icon`, `SourceSpan`, `ColumnSpec`, `parse_cols()`, `FootnoteEntry`, `TableSections` (`Table.partition_rows()`), `NodeVisitor`, and `NodeTransformer`.
+* **Diagnostics, Errors & Confined I/O**: `AsciiDocError` hierarchy (`AsciiDocSyntaxError`, `AsciiDocConfinementError`, `PreprocessorError`, `CircularIncludeError`), `PreprocessorWarning`, `AsciiDocDiagnostic` (`Document.diagnostics`), and `FileProvider` (`FsLoader(base_dir)` and `MemoryLoader(files)`, both `confined=True` by default).
 
 === ASG Representation
 
-Calling `serialize_to_asg(doc, include_locations=False)` on a resolved `Document` yields a structured, spec-compliant representation matching the official AsciiDoc Language ASG schema:
+Calling `serialize_to_asg(resolved, include_locations=False)` on a resolved `Document` yields a structured, spec-compliant dictionary matching the official AsciiDoc Language ASG schema:
 
 [source,json]
 ----
@@ -137,104 +148,152 @@ Calling `serialize_to_asg(doc, include_locations=False)` on a resolved `Document
       "name": "section",
       "type": "block",
       "level": 1,
-      "title": [
-        { "name": "text", "type": "string", "value": "Section Title" }
-      ],
       "blocks": [
         {
           "name": "paragraph",
           "type": "block",
           "inlines": [
-            { "name": "text", "type": "string", "value": "This is a " },
+            {
+              "name": "text",
+              "type": "string",
+              "value": "This is a "
+            },
             {
               "name": "span",
               "type": "inline",
               "variant": "strong",
               "form": "constrained",
               "inlines": [
-                { "name": "text", "type": "string", "value": "bold" }
+                {
+                  "name": "text",
+                  "type": "string",
+                  "value": "bold"
+                }
               ]
             },
-            { "name": "text", "type": "string", "value": " word in a paragraph." }
+            {
+              "name": "text",
+              "type": "string",
+              "value": " word in a paragraph."
+            }
           ]
         }
-      ]
+      ],
+      "title": [
+        {
+          "name": "text",
+          "type": "string",
+          "value": "Section Title"
+        }
+      ],
+      "attributes": {
+        "id": "_section_title"
+      }
     }
-  ],
-  "attributes": {}
+  ]
 }
 ----
 
-== Roadmap to Syntax Parity
+== Roadmap & Ecosystem
 
-The path to 1:1 syntactic specification compliance is tracked through the following phases:
+=== Syntax & Spec Roadmap
 
 [cols="1,3,1"]
 |===
 | Phase | Focus | Status
 
-| **0** | **Foundations**: PEG/Earley grammar, structured AST, and TCK test harness. | ✅
+| **0** | **Foundations**: Modular Lark Earley grammar, structured AST, and TCK test harness. | ✅
 | **1** | **Advanced Blocks**: Admonitions ✅, Sidebars ✅, Source blocks ✅, Example blocks ✅, and Open blocks ✅. | ✅
 | **2** | **Document Infra**: Headers ✅, dynamic attribute resolution ✅, and multi-file includes ✅. | ✅
-| **3** | **Tables & Description Lists**: Nested/mixed description lists, checklists ✅, and advanced table formatting/spans ✅. | ✅
-| **4** | **Testing & Developer Experience**: Callout stripping, strict AST syntax auditing ✅, and precise source location coordinate tracking ✅. | ✅
-| **5** | **Structural Resolution & SSG**: TOC outline extraction ✅, cross-references (`xref`) ✅, and bare URL/email autolinks ✅. | ✅
-| **6** | **Sphinx Extension Support**: Relocated to `sphinx-asciidoctrine` for full renderer neutrality ✅. | ✅
+| **3** | **Tables & Description Lists**: Nested/mixed description lists ✅, checklists ✅, and advanced table formatting/spans ✅. | ✅
+| **4** | **Testing & Developer Experience**: Callout markers & callout lists ✅, strict AST syntax auditing ✅, and precise source location coordinate tracking ✅. | ✅
+| **5** | **Structural Resolution & Workspaces**: `toc::[]` AST nodes ✅, cross-references (`xref`) & `WorkspaceBuilder` ✅, and bare URL/email autolinks ✅. | ✅
+| **6** | **Renderer Neutrality**: Core parser kept 100% renderer-neutral; HTML/Docutils rendering delegated to downstream ecosystem packages ✅. | ✅
 | **7** | **Spec & TCK Conformance**: Authoring language specification modules, ASG schema convergence, and upstream TCK contributions. | 🔄
 |===
+
+=== AsciiDoctrine Ecosystem
+
+AsciiDoctrine serves as the foundational parser and semantic AST layer (`Node` spine) for a modular suite of Python documentation tools:
+
+* **`asciidocstring`**: Structured Python docstring parser supporting AsciiDoc, Google, NumPy, and Sphinx conventions.
+* **`asciidoctype`**: Component-based HTML5/Chameleon renderer and static template security auditor for AsciiDoc `Node` trees.
+* **`asciidoctest`**: Stateful, multi-language executable documentation test runner for `.adoc` files and Python docstrings.
+* **`sphinx-asciidoctrine`**: Native AsciiDoc source and docstring integration for Sphinx.
+* **`golem`** (`golem-docs`): Incremental AsciiDoc static site generator and API documentation engine.
 
 == Project Structure
 
 [source,text]
 ----
 asciidoctrine/
+├── bin/                        # Contributor & CI scripts (dev.ps1, bench.py, tck-adapter.py)
+├── docs/                       # Self-hosted AsciiDoc documentation (built with Golem)
+├── examples/                   # Standalone AST & round-trip usage examples
 ├── src/
-│   └── asciidoctrine/          # Core parser logic
-│       ├── grammars/           # Modular EBNF grammars (blocks, inlines, shared)
-│       ├── transformers/       # CST-to-AST transformers
+│   └── asciidoctrine/          # Core package source
+│       ├── grammars/           # Modular EBNF rules (blocks, inlines, pass1_bindings, shared)
+│       ├── transformers/       # CST-to-AST transformation mixins
 │       ├── asg_serializer.py   # ASG JSON serializer (serialize_to_asg)
-│       ├── earley_optimizer.py # Earley chart & SPPF hot-path optimizer
-│       ├── lark_parser.py      # Parser entry points (parse, parse_ast, parse_file, parse_ast_file, parse_inlines)
-│       ├── nodes.py            # AST Node definitions
-│       ├── resolver.py         # SemanticResolver & resolve()
-│       └── __init__.py         # Public API
-├── examples/                 # Real-world usage samples
-├── tests/                    # Unit and integration tests
-├── pyproject.toml            # Build configuration
-└── README.adoc               # This file
+│       ├── docinfo.py          # Confined docinfo file resolution
+│       ├── earley_optimizer.py # Lossless Earley chart & iterative SPPF optimizer
+│       ├── errors.py           # AsciiDocError hierarchy & AsciiDocDiagnostic
+│       ├── grammar.py          # Two-pass grammar loader & get_engine_digest()
+│       ├── header.py           # Fast header scanner (parse_header, DocumentHeaderInfo)
+│       ├── lark_parser.py      # Syntax entry points (parse_ast, parse_ast_file, parse_inlines)
+│       ├── loader.py           # FileProvider, FsLoader & MemoryLoader
+│       ├── nodes.py            # Typed AST Node definitions, visitors & transformers
+│       ├── pipeline.py         # Full parse+resolve entry points (parse, parse_file)
+│       ├── preprocessor.py     # Conditional & include preprocessor (scan_includes)
+│       ├── resolver.py         # SemanticResolver, resolve() & slugify_id()
+│       ├── serializer.py       # Lossless AsciiDoc serializer (serialize_to_asciidoc)
+│       ├── workspace.py        # Multi-document WorkspaceCatalog & WorkspaceBuilder
+│       └── __init__.py         # Public API exports
+├── tests/                      # Unit, integration, Pyodide, and local TCK tests
+├── themes/                     # Custom Golem documentation theme (malachite)
+├── vendor/                     # Submodules (asciidoc-tck, asciidoc-lang, asciidoctor-doctest)
+├── pyproject.toml              # Package & tool configuration
+└── README.adoc                 # This file
 ----
 
 == Testing & Compliance
 
 We prioritize correctness by testing against three fronts:
-1. **Unit & Integration Tests**: Granular tests for grammar and semantic components.
+1. **Unit & Integration Tests**: Granular tests for grammar, preprocessor, AST, round-trip serialization, and semantic components.
 2. **External Corpus (DocTest)**: Real-world examples from the `asciidoctor-doctest` corpus.
-3. **TCK (Technology Compatibility Kit)**: Direct compliance with the official AsciiDoc Language TCK suite.
+3. **TCK (Technology Compatibility Kit)**: Direct compliance with the official AsciiDoc Language TCK suite (requires Node.js >= 20).
 
-Run the stable Pytest suite locally with:
+Run verification locally:
 [source,bash]
 ----
+# Core unit & integration suite
 pytest -k "not functional"
+
+# External DocTest corpus
+RUN_DOCTESTS=1 pytest tests/test_doctest_parsing.py
+
+# Official Node.js TCK suite
+./run-tck.sh
+
+# Quick performance benchmark suite
+python bin/bench.py --tier quick
 ----
 
-Run the official TCK test suite with:
-[source,bash]
-----
-./run-tck.sh
-----
+On Windows PowerShell, `.\bin\dev.ps1` wraps LF checks, `ruff`, `mypy`, and test suites (`.\bin\dev.ps1 verify`, `.\bin\dev.ps1 doctest`, `.\bin\dev.ps1 tck`, `.\bin\dev.ps1 all`).
 
 == Self-Hosted Documentation
 
-This project's documentation is authored entirely in AsciiDoc, compiled using *Golem* (`golem-docs`), and published online at link:https://webmaven.github.io/asciidoctrine/[https://webmaven.github.io/asciidoctrine/]!
+This project's documentation is authored in AsciiDoc, compiled using *Golem* (`golem-docs`), and published online at link:https://webmaven.github.io/asciidoctrine/[https://webmaven.github.io/asciidoctrine/].
 
-Build and view the documentation locally:
+Build, validate, or preview the documentation locally:
 [source,bash]
 ----
-# Compile HTML documentation
+# Compile HTML documentation into dist/ and validate links/diagnostics
 golem build --clean
+golem check --strict
 
-# Open in your browser (macOS example)
-open dist/index.html
+# Start local live-reload preview server
+golem serve
 ----
 
 == Contributing

@@ -28,6 +28,9 @@
   - Masked `Span(variant="code")` subtrees in `ASTSyntaxAuditor.visit_paragraph()` so literal inline code spans such as `` `[0, 1)` ``, `` `image::logo.png` ``, `` `[[unclosed` ``, and `` `::` `` do not trigger false-positive strict syntax errors (Issue pass:[#199]).
 
 === Changed
+* **README & CI Workflow Accuracy Refresh:**
+  - Updated `README.adoc` to reflect the full multi-stage pipeline (`Preprocessor`, two-pass Earley syntax parsing, `SemanticResolver` / `WorkspaceBuilder`, `serialize_to_asg`, and `serialize_to_asciidoc`), accurate pre-1.0 `--pre` installation and `--recurse-submodules` / `.\bin\dev.ps1` contributor setup, complete top-level public API exports, exact `serialize_to_asg(..., include_locations=False)` output (including default `Section.id`), current module/directory layout (`pipeline.py`, `grammars/*.lark`), and ecosystem overview.
+  - Updated `.github/workflows/ci.yml` to check `src/asciidoctrine/grammars/` for LF line endings, validate docs with `golem build --clean` / `golem check --strict` instead of `sphinx-build`, and drop removed `platformdirs` from the Pyodide wheel download step.
 * **Pre-1.0 Packaging & Submodule Export Hygiene (Phase 8, Task 8.30):**
   - Adopted PEP 639 SPDX `license = "Apache-2.0"` metadata in `pyproject.toml` (removing legacy `License` trove classifier and `core-metadata-version = "2.3"` pin), declared explicit `__all__` across all `asciidoctrine.transformers` submodules, and renamed `test_task_*` functions to evergreen domain test names.
 * **1.0 API Hardening & Security Fixes (Phase 8 Review Pass):**

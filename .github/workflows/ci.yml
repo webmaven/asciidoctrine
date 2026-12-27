@@ -55,7 +55,7 @@ jobs:
       # .gitattributes pins `eol=lf`. If that ever regresses, the working tree
       # fills with CRLF and round-trip parity tests fail -- verify it explicitly
       # so the root cause is obvious rather than showing up as a test failure.
-      run: git ls-files --eol src/asciidoctrine/grammar.lark
+      run: git ls-files --eol src/asciidoctrine/grammars/
 
     - name: Fail if any text file checked out with CRLF
       shell: pwsh
@@ -100,8 +100,6 @@ jobs:
   build-docs:
     runs-on: ubuntu-latest
     continue-on-error: true
-    permissions:
-      contents: write
     steps:
     - uses: actions/checkout@v4
       with:
@@ -112,16 +110,11 @@ jobs:
         python-version: '3.14'
         cache: 'pip'
     - name: Install dependencies
-      run: pip install -e '.[docs]'
-    - name: Build documentation
-      run: sphinx-build -W -b html docs/ docs/_build/html
-
-    - name: Deploy to GitHub Pages
-      if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-      uses: peaceiris/actions-gh-pages@v4
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        publish_dir: docs/_build/html
+      run: pip install --pre -e '.[docs]'
+    - name: Build and check documentation with Golem
+      run: |
+        golem build --clean
+        golem check --strict
 
   test-matrix:
     runs-on: ubuntu-latest
@@ -213,7 +206,6 @@ jobs:
         python -m build --wheel
         # Download dependencies into dist directory for pyodide to find them
         pip download lark -d dist/
-        pip download platformdirs -d dist/
         # Download and extract pyodide distribution
         curl -L https://github.com/pyodide/pyodide/releases/download/314.0.2/pyodide-314.0.2.tar.bz2 -o pyodide.tar.bz2
         tar -xjf pyodide.tar.bz2
