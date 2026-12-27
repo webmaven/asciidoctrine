@@ -53,6 +53,7 @@ from .nodes import (
     SourceSpan,
     TableSections,
 )
+from .outline import OutlineEntry, extract_outline
 from .pipeline import FullParseOptions, parse, parse_file
 from .preprocessor import IncludeScanResult, scan_includes
 from .resolver import (
@@ -110,6 +111,8 @@ __all__ = [
     "parse_cols",
     "FootnoteEntry",
     "TableSections",
+    "OutlineEntry",
+    "extract_outline",
     "NodeVisitor",
     "NodeTransformer",
     "SemanticResolver",
