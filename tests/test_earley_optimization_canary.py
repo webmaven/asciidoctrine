@@ -9,6 +9,10 @@ import pytest
 
 from asciidoctrine import serialize_to_asg
 from asciidoctrine.earley_optimizer import (
+    _lark_has_pr1_ordered_set_and_lazy_paths,
+    _lark_has_pr2_ambiguity_gated_sum_visitor,
+    _lark_has_pr3_iterative_forest_to_parse_tree,
+    _lark_has_pr4_earley_chart_optimizations,
     optimize_earley_parser,
     regex_first_chars,
 )
@@ -52,6 +56,30 @@ def test_regex_first_chars_tripwire() -> None:
     assert regex_first_chars(r"https?://") == {"h"}
     assert regex_first_chars(r"[*_`]") == {"*", "_", "`"}
     assert regex_first_chars(r"foo|bar") == {"f", "b"}
+
+
+def test_upstream_lark_incorporation_canary_tripwires() -> None:
+    """Canary: alert CI when installed Lark incorporates upstream PRs #1787-#1790 (#200-#204)."""
+    assert _lark_has_pr1_ordered_set_and_lazy_paths() is False, (
+        "Installed Lark incorporates PR 1 (lark#1787 / asciidoctrine#200): "
+        "verify benchmarks, retire _FastOrderedSet/_FastStableSymbolNode in earley_optimizer.py, "
+        "and update this canary."
+    )
+    assert _lark_has_pr2_ambiguity_gated_sum_visitor() is False, (
+        "Installed Lark incorporates PR 2 (lark#1788 / asciidoctrine#201): "
+        "verify benchmarks, retire _fast_compute_priorities in earley_optimizer.py, "
+        "and update this canary."
+    )
+    assert _lark_has_pr3_iterative_forest_to_parse_tree() is False, (
+        "Installed Lark incorporates PR 3 (lark#1789 / asciidoctrine#202): "
+        "verify benchmarks, retire _fast_forest_to_parse_tree in earley_optimizer.py, "
+        "and update this canary."
+    )
+    assert _lark_has_pr4_earley_chart_optimizations() is False, (
+        "Installed Lark incorporates PR 4 (lark#1790 / asciidoctrine#203): "
+        "verify ChartBounds & bin/bench.py parity, retire generic chart monkeypatching in "
+        "earley_optimizer.py, and update this canary."
+    )
 
 
 def test_earley_optimization_env_kill_switch(monkeypatch: pytest.MonkeyPatch) -> None:

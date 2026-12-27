@@ -503,3 +503,152 @@ def test_pr2_ambiguity_gated_priorities_and_tripwire(
     assert opt.parser.parser._asciidoctrine_pr2_optimized is True
     assert opt.parse("z") == stock.parse("z")
     clear_caches()
+
+
+def test_pr3_iterative_forest_to_parse_tree_tripwire_and_bypass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PR 3 tripwire detects direct ForestToParseTree.transform and retires _fast_forest_to_parse_tree."""
+    from asciidoctrine import earley_optimizer as eo
+
+    assert eo._lark_has_pr3_iterative_forest_to_parse_tree() is False
+
+    sample = "= Document Title\n\n== Section One\n\nParagraph with *bold* and `code`.\n"
+    clear_caches()
+    baseline_pretty = parse_ast(sample).pretty(include_locations=True)
+
+    # 1. Env kill-switch ASCIIDOCTRINE_NO_PR3_OPT=1 keeps PR 2 ambiguity-gated scoring active
+    #    while delegating tree materialization to Lark's ForestToParseTree.transform
+    monkeypatch.setenv("ASCIIDOCTRINE_NO_PR3_OPT", "1")
+    clear_caches()
+    p_no_pr3 = _get_document_parser()
+    assert p_no_pr3.parser.parser._asciidoctrine_pr3_optimized is False
+    assert p_no_pr3.parser.parser._asciidoctrine_pr2_optimized is True
+    assert parse_ast(sample).pretty(include_locations=True) == baseline_pretty
+
+    # Exercise ambiguous SPPF scoring under _score_ambiguous_subtrees (pr3_enabled=False, pr2_enabled=True)
+    ambig_grammar = r"""
+        start: expr
+        expr.2: ab1 -> high | ab2 -> low
+        ab1: "a" "b"
+        ab2: "a" "b"
+    """
+    stock_ambig = Lark(ambig_grammar, parser="earley", propagate_positions=True)
+    opt_ambig = Lark(ambig_grammar, parser="earley", propagate_positions=True)
+    optimize_earley_parser(opt_ambig)
+    assert _cst_with_meta(opt_ambig.parse("ab")) == _cst_with_meta(
+        stock_ambig.parse("ab")
+    )
+
+    # 2. Simulate upstream Lark incorporating PR 3 (lark#1789): ForestToParseTree.transform
+    #    materializes acyclic resolve_ambiguity=True SPPFs without ForestVisitor.visit_*_in
+    orig_fpt = eo.ForestToParseTree
+
+    class _UpstreamPR3ForestToParseTree(orig_fpt):  # type: ignore[valid-type, misc]
+        def transform(self, root: object) -> object:
+            if not self.resolve_ambiguity:
+                return super().transform(root)
+            if self.prioritizer:
+                self.prioritizer.visit(root)
+            # Bypass visit_symbol_node_in reflection for the probe and delegate real trees cleanly
+            if getattr(getattr(root, "s", None), "name", None) == "_probe":
+                pn = next(iter(root._children))  # type: ignore[attr-defined]
+                return self.callbacks[pn.rule]([])
+            return super().transform(root)
+
+    monkeypatch.delenv("ASCIIDOCTRINE_NO_PR3_OPT", raising=False)
+    monkeypatch.setattr(eo, "ForestToParseTree", _UpstreamPR3ForestToParseTree)
+    assert eo._lark_has_pr3_iterative_forest_to_parse_tree() is True
+
+    clear_caches()
+    p_pr3_native = _get_document_parser()
+    assert p_pr3_native.parser.parser._asciidoctrine_pr3_native is True
+    assert p_pr3_native.parser.parser._asciidoctrine_pr3_optimized is False
+    assert parse_ast(sample).pretty(include_locations=True) == baseline_pretty
+
+    # 3. When ONLY PR 2 is native upstream (while PR 3 remains local), fast_parse delegates
+    #    priority scoring to native ForestSumVisitor instead of eager _fast_compute_priorities
+    monkeypatch.setattr(eo, "ForestToParseTree", orig_fpt)
+    monkeypatch.setattr(eo, "_lark_has_pr2_ambiguity_gated_sum_visitor", lambda: True)
+    eager_calls: list[bool] = []
+    orig_eager = eo._fast_compute_priorities
+    monkeypatch.setattr(
+        eo,
+        "_fast_compute_priorities",
+        lambda r: (eager_calls.append(True), orig_eager(r))[1],
+    )
+    clear_caches()
+    p_pr2_only_native = _get_document_parser()
+    assert p_pr2_only_native.parser.parser._asciidoctrine_pr2_native is True
+    assert p_pr2_only_native.parser.parser._asciidoctrine_pr2_optimized is False
+    assert p_pr2_only_native.parser.parser._asciidoctrine_pr3_optimized is True
+    assert parse_ast(sample).pretty(include_locations=True) == baseline_pretty
+    assert not eager_calls
+    monkeypatch.setattr(eo, "_fast_compute_priorities", orig_eager)
+
+    # 4. When BOTH PR 2 and PR 3 are native upstream, fast_parse wrapper is skipped completely
+    monkeypatch.setattr(eo, "ForestToParseTree", _UpstreamPR3ForestToParseTree)
+    clear_caches()
+    p_pr23_native = _get_document_parser()
+    assert p_pr23_native.parser.parser._asciidoctrine_pr2_optimized is False
+    assert p_pr23_native.parser.parser._asciidoctrine_pr3_optimized is False
+    assert p_pr23_native.parser.parser._asciidoctrine_sppf_optimized is False
+    assert parse_ast(sample).pretty(include_locations=True) == baseline_pretty
+    clear_caches()
+
+
+def test_pr4_earley_chart_tripwire_and_bypass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PR 4 tripwire detects upstream precomputed Earley item states / prediction caches and skips double-patching."""
+    from asciidoctrine import earley_optimizer as eo
+
+    assert eo._lark_has_pr4_earley_chart_optimizations() is False
+
+    sample = "= Document Title\n\n* Item 1 with *bold*\n* Item 2 with `code`\n"
+    clear_caches()
+    baseline_pretty = parse_ast(sample).pretty(include_locations=True)
+
+    # 1. Env kill-switch ASCIIDOCTRINE_NO_PR4_OPT=1 disables chart monkeypatch while keeping SPPF opts active
+    #    and remains strictly idempotent across repeated optimize_earley_parser() calls
+    monkeypatch.setenv("ASCIIDOCTRINE_NO_PR4_OPT", "1")
+    clear_caches()
+    p_no_pr4 = _get_document_parser()
+    first_parse_wrapper = p_no_pr4.parser.parser.parse
+    assert p_no_pr4.parser.parser._asciidoctrine_pr1_optimized is True
+    assert p_no_pr4.parser.parser._asciidoctrine_pr4_optimized is False
+    assert p_no_pr4.parser.parser._asciidoctrine_optimized is False
+    assert p_no_pr4.parser.parser._asciidoctrine_sppf_optimized is True
+    optimize_earley_parser(p_no_pr4)
+    assert p_no_pr4.parser.parser._asciidoctrine_pr1_optimized is True
+    assert p_no_pr4.parser.parser.parse is first_parse_wrapper
+    assert parse_ast(sample).pretty(include_locations=True) == baseline_pretty
+    monkeypatch.delenv("ASCIIDOCTRINE_NO_PR4_OPT", raising=False)
+
+    # 2. Simulate upstream Lark incorporating PR 4 (lark#1790): Item.from_state or parser_impl._predicted_states
+    class _UpstreamPR4Item(eo.Item):  # type: ignore[valid-type, misc]
+        @classmethod
+        def from_state(cls, state: object, start: int) -> object:
+            return state
+
+    monkeypatch.setattr(eo, "Item", _UpstreamPR4Item)
+    assert eo._lark_has_pr4_earley_chart_optimizations() is True
+
+    clear_caches()
+    p_pr4_native = _get_document_parser()
+    assert p_pr4_native.parser.parser._asciidoctrine_pr4_native is True
+    assert p_pr4_native.parser.parser._asciidoctrine_pr4_optimized is False
+    assert p_pr4_native.parser.parser._asciidoctrine_optimized is False
+    assert p_pr4_native.parser.parser._asciidoctrine_sppf_optimized is True
+    assert parse_ast(sample).pretty(include_locations=True) == baseline_pretty
+
+    # 3. Also detect via parser_impl._predicted_states attribute on live Earley parser instance
+    monkeypatch.undo()
+    parser = Lark('start: "a" "b"', parser="earley", propagate_positions=True)
+    parser.parser.parser._predicted_states = {}  # type: ignore[attr-defined]
+    assert eo._lark_has_pr4_earley_chart_optimizations(parser.parser.parser) is True
+    optimize_earley_parser(parser)
+    assert parser.parser.parser._asciidoctrine_pr4_native is True
+    assert parser.parser.parser._asciidoctrine_optimized is False
+    assert parser.parse("ab").data == "start"
+    clear_caches()

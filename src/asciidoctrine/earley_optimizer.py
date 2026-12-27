@@ -156,6 +156,53 @@ def _lark_has_pr2_ambiguity_gated_sum_visitor() -> bool:
         return False
 
 
+def _lark_has_pr3_iterative_forest_to_parse_tree() -> bool:
+    """Return True if stock Lark's ForestToParseTree transforms acyclic SPPFs without ForestVisitor reflection."""
+    if ForestToParseTree is None or SymbolNode is None or PackedNode is None:
+        return False
+    try:
+        from lark import Tree
+
+        sym_cls: Any = SymbolNode
+        packed_cls: Any = PackedNode
+        fpt_cls: Any = ForestToParseTree
+        probe = sym_cls(NonTerminal("_probe"), 0, 1)
+        rule = object()
+        probe._children.add(
+            packed_cls(probe, NonTerminal("_probe"), rule, 0, None, None)
+        )
+        ft = fpt_cls(Tree, {rule: list}, None, True, False)
+        visited_reflectively: list[bool] = []
+        ft.visit_symbol_node_in = lambda _n: visited_reflectively.append(True)
+        res = ft.transform(probe)
+        return bool(res == [] and not visited_reflectively)
+    except Exception:  # pragma: no cover
+        return False
+
+
+def _lark_has_pr4_earley_chart_optimizations(parser_impl: Any = None) -> bool:
+    """Return True if stock Lark provides precomputed Earley item states or prediction/originator caches."""
+    if Item is None:
+        return False
+    item_slots = getattr(Item, "__slots__", ())
+    if "_state" in item_slots or hasattr(Item, "from_state"):
+        return True
+    if parser_impl is not None and (
+        hasattr(parser_impl, "_predicted_states")
+        or hasattr(parser_impl, "_waiting_by_col")
+    ):
+        return True
+    try:
+        from lark.parsers.earley import Parser as EarleyParser
+
+        init_code = getattr(EarleyParser.__init__, "__code__", None)
+        if init_code is not None and "_predicted_states" in init_code.co_names:
+            return True
+    except Exception:  # pragma: no cover
+        pass
+    return False
+
+
 class _EarleyState:
     """Precomputed Earley item state shared across chart columns."""
 
@@ -228,10 +275,15 @@ class _EarleyState:
         self.next_state: _EarleyState | None = None
 
 
+_FAST_ITEM_EXTRA_SLOTS: tuple[str, ...] = tuple(
+    s for s in ("_state", "_key") if s not in getattr(_ItemBase, "__slots__", ())
+)
+
+
 class _FastItem(_ItemBase):
     """Lightweight Earley Item using precomputed state and an integer identity key."""
 
-    __slots__ = ("_state", "_key")
+    __slots__ = _FAST_ITEM_EXTRA_SLOTS
 
     _state: _EarleyState
     _key: int
@@ -540,6 +592,37 @@ def _fast_compute_priorities(root: Any) -> None:
                     stack_append((child, False))
 
 
+def _score_ambiguous_subtrees(root: Any) -> None:
+    """Run ``_fast_compute_priorities`` only on subtrees rooted at ambiguous ``SymbolNode``s (PR 2)."""
+    neg_inf = _NEG_INF
+    seen: set[int] = set()
+    stack: list[Any] = [root]
+    token_node_cls = TokenNode
+    symbol_node_cls: Any = SymbolNode
+    while stack:
+        node = stack.pop()
+        nid = id(node)
+        if nid in seen or type(node) is token_node_cls:
+            continue
+        seen.add(nid)
+        if isinstance(node, symbol_node_cls):
+            sym_node: Any = node
+            if not sym_node.paths_loaded:
+                sym_node.load_paths()
+            children = sym_node._children
+            if len(children) > 1:
+                if sym_node.priority == neg_inf:
+                    _fast_compute_priorities(sym_node)
+                continue
+            for child in children:
+                stack.append(child)
+        else:
+            if node.right is not None:
+                stack.append(node.right)
+            if node.left is not None:
+                stack.append(node.left)
+
+
 def _fast_forest_to_parse_tree(
     root: Any,
     tree_class: Any,
@@ -767,58 +850,8 @@ def _fast_forest_to_parse_tree(
     return None
 
 
-def optimize_earley_parser(lark_parser: Lark) -> None:
-    """
-    Apply lossless prediction memoization, originator indexing, and precomputed states.
-
-    Per-parse mutable state (`waiting_cache`, `last_columns_id`, `current_text`) is
-    stored on `threading.local()` so cached `Lark` parsers can be shared safely
-    across concurrent threads.
-
-    *Parameters:*
-
-    `lark_parser`:: The `Lark` Earley parser instance to optimize in place.
-    """
-    if Item is None:
-        warnings.warn(
-            "Earley optimizer disabled: lark.parsers.earley_common.Item unavailable; "
-            "falling back to unoptimized Lark.",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-        return
-    if os.environ.get("ASCIIDOCTRINE_NO_EARLEY_OPT", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    ):
-        return
-    parser_impl = getattr(getattr(lark_parser, "parser", None), "parser", None)
-    if parser_impl is None:
-        return
-    if getattr(parser_impl, "_asciidoctrine_optimized", False):
-        return
-    incompat = _check_earley_capabilities(parser_impl)
-    if incompat is not None:
-        warnings.warn(
-            f"Disabling AsciiDoctrine Earley optimization due to Lark incompatibility: {incompat}",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-        return
-
-    pr1_enabled = (
-        not _is_env_flag_set("ASCIIDOCTRINE_NO_PR1_OPT")
-        and _FastStableSymbolNode is not None
-        and parser_impl.SymbolNode is StableSymbolNode
-        and parser_impl.Set is OrderedSet
-        and not _lark_has_pr1_ordered_set_and_lazy_paths()
-    )
-    if pr1_enabled:
-        parser_impl.Set = _FastOrderedSet
-        parser_impl.SymbolNode = _FastStableSymbolNode
-    parser_impl._asciidoctrine_pr1_optimized = pr1_enabled
+def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
+    """Install precomputed Earley states, FIRST1 lookahead, and originator-indexed completion (PR 4)."""
 
     terminals = parser_impl.TERMINALS
     non_terminals = parser_impl.NON_TERMINALS
@@ -1303,6 +1336,79 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
     parser_impl._asciidoctrine_optimized = True
     parser_impl._asciidoctrine_lookahead_hits = 0
 
+
+def optimize_earley_parser(lark_parser: Lark) -> None:
+    """
+    Apply lossless prediction memoization, originator indexing, and precomputed states.
+
+    Per-parse mutable state (`waiting_cache`, `last_columns_id`, `current_text`) is
+    stored on `threading.local()` so cached `Lark` parsers can be shared safely
+    across concurrent threads.
+
+    *Parameters:*
+
+    `lark_parser`:: The `Lark` Earley parser instance to optimize in place.
+    """
+    if Item is None:
+        warnings.warn(
+            "Earley optimizer disabled: lark.parsers.earley_common.Item unavailable; "
+            "falling back to unoptimized Lark.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return
+    if os.environ.get("ASCIIDOCTRINE_NO_EARLEY_OPT", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    ):
+        return
+    parser_impl = getattr(getattr(lark_parser, "parser", None), "parser", None)
+    if parser_impl is None:
+        return
+    if getattr(parser_impl, "_asciidoctrine_configured", False) or getattr(
+        parser_impl, "_asciidoctrine_optimized", False
+    ):
+        return
+
+    has_pr4 = _lark_has_pr4_earley_chart_optimizations(parser_impl)
+    pr4_enabled = not _is_env_flag_set("ASCIIDOCTRINE_NO_PR4_OPT") and not has_pr4
+    parser_impl._asciidoctrine_pr4_native = has_pr4
+    if pr4_enabled:
+        incompat = _check_earley_capabilities(parser_impl)
+        if incompat is not None:
+            warnings.warn(
+                f"Disabling AsciiDoctrine Earley optimization due to Lark incompatibility: {incompat}",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            parser_impl._asciidoctrine_pr4_optimized = False
+            return
+    parser_impl._asciidoctrine_configured = True
+
+    has_pr1 = _lark_has_pr1_ordered_set_and_lazy_paths()
+    pr1_enabled = (
+        not _is_env_flag_set("ASCIIDOCTRINE_NO_PR1_OPT")
+        and _FastStableSymbolNode is not None
+        and parser_impl.SymbolNode is StableSymbolNode
+        and parser_impl.Set is OrderedSet
+        and not has_pr1
+    )
+    if pr1_enabled:
+        parser_impl.Set = _FastOrderedSet
+        parser_impl.SymbolNode = _FastStableSymbolNode
+    parser_impl._asciidoctrine_pr1_native = has_pr1
+    parser_impl._asciidoctrine_pr1_optimized = pr1_enabled
+
+    if pr4_enabled:
+        _apply_pr4_chart_optimizations(lark_parser, parser_impl)
+        parser_impl._asciidoctrine_pr4_optimized = True
+    else:
+        parser_impl._asciidoctrine_optimized = False
+        parser_impl._asciidoctrine_pr4_optimized = False
+        parser_impl._asciidoctrine_lookahead_hits = 0
+
     sppf_incompat = _check_sppf_capabilities(parser_impl)
     if sppf_incompat is not None:
         warnings.warn(
@@ -1313,11 +1419,24 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
         parser_impl._asciidoctrine_sppf_optimized = False
         return
 
+    has_pr2 = _lark_has_pr2_ambiguity_gated_sum_visitor()
+    has_pr3 = _lark_has_pr3_iterative_forest_to_parse_tree()
+    pr2_enabled = not _is_env_flag_set("ASCIIDOCTRINE_NO_PR2_OPT") and not has_pr2
+    pr3_enabled = not _is_env_flag_set("ASCIIDOCTRINE_NO_PR3_OPT") and not has_pr3
+    parser_impl._asciidoctrine_pr2_native = has_pr2
+    parser_impl._asciidoctrine_pr3_native = has_pr3
+    parser_impl._asciidoctrine_pr2_optimized = pr2_enabled
+    parser_impl._asciidoctrine_pr3_optimized = pr3_enabled
+
+    if not pr3_enabled and (
+        not pr2_enabled or parser_impl.forest_sum_visitor is not ForestSumVisitor
+    ):
+        parser_impl._asciidoctrine_sppf_optimized = False
+        return
+
     orig_parse_method = parser_impl.parse
-    pr2_enabled = (
-        not _is_env_flag_set("ASCIIDOCTRINE_NO_PR2_OPT")
-        and not _lark_has_pr2_ambiguity_gated_sum_visitor()
-    )
+    predictions = parser_impl.predictions
+    terminals = parser_impl.TERMINALS
 
     def fast_parse(lexer: Any, start: str) -> Any:
         if parser_impl.debug or parser_impl.Tree is None:
@@ -1352,9 +1471,27 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
             )
         (solution,) = solutions
         fsv = parser_impl.forest_sum_visitor
+        if not pr3_enabled:
+            if fsv is ForestSumVisitor:
+                _score_ambiguous_subtrees(solution)
+            elif fsv is not None:
+                fsv().visit(solution)
+            use_cache = not parser_impl.resolve_ambiguity
+            fpt_cls: Any = ForestToParseTree
+            return fpt_cls(
+                parser_impl.Tree,
+                parser_impl.callbacks,
+                None,
+                parser_impl.resolve_ambiguity,
+                use_cache,
+            ).transform(solution)
+
         use_lazy = fsv is ForestSumVisitor and pr2_enabled
         if fsv is ForestSumVisitor:
-            if not use_lazy:
+            if has_pr2:
+                fsv_cls: Any = fsv
+                fsv_cls().visit(solution)
+            elif not use_lazy:
                 _fast_compute_priorities(solution)
         elif fsv is not None:
             fsv().visit(solution)
@@ -1368,4 +1505,3 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
 
     parser_impl.parse = fast_parse
     parser_impl._asciidoctrine_sppf_optimized = True
-    parser_impl._asciidoctrine_pr2_optimized = pr2_enabled
