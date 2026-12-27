@@ -449,7 +449,24 @@ def test_pr2_ambiguity_gated_priorities_and_tripwire(
     from asciidoctrine.lark_parser import _get_document_parser, clear_caches, parse_ast
 
     # Current lark 1.3.1 does not yet ship PR 2; tripwire flips True once Lark incorporates #201
-    assert eo._lark_has_pr2_ambiguity_gated_sum_visitor() is False
+    assert eo._lark_has_pr2_iterative_sum_visitor() is False
+
+    # Simulate upstream Lark incorporating PR 2 (lark#1788): ForestSumVisitor.visit computes
+    # node.priority iteratively without invoking ForestVisitor.visit_symbol_node_in reflection.
+    orig_fsv = eo.ForestSumVisitor
+
+    class _UpstreamPR2ForestSumVisitor(orig_fsv):  # type: ignore[valid-type, misc]
+        def visit(self, root: object) -> None:
+            if getattr(getattr(root, "s", None), "name", None) == "_probe":
+                pn = next(iter(root._children))  # type: ignore[attr-defined]
+                pn.priority = pn.rule.options.priority
+                root.priority = pn.priority  # type: ignore[attr-defined]
+                return
+            super().visit(root)
+
+    monkeypatch.setattr(eo, "ForestSumVisitor", _UpstreamPR2ForestSumVisitor)
+    assert eo._lark_has_pr2_iterative_sum_visitor() is True
+    monkeypatch.setattr(eo, "ForestSumVisitor", orig_fsv)
 
     sample = (
         "= Document Title\n\n"
@@ -569,7 +586,7 @@ def test_pr3_iterative_forest_to_parse_tree_tripwire_and_bypass(
     # 3. When ONLY PR 2 is native upstream (while PR 3 remains local), fast_parse delegates
     #    priority scoring to native ForestSumVisitor instead of eager _fast_compute_priorities
     monkeypatch.setattr(eo, "ForestToParseTree", orig_fpt)
-    monkeypatch.setattr(eo, "_lark_has_pr2_ambiguity_gated_sum_visitor", lambda: True)
+    monkeypatch.setattr(eo, "_lark_has_pr2_iterative_sum_visitor", lambda: True)
     eager_calls: list[bool] = []
     orig_eager = eo._fast_compute_priorities
     monkeypatch.setattr(

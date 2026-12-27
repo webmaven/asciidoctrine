@@ -10,7 +10,7 @@ import pytest
 from asciidoctrine import serialize_to_asg
 from asciidoctrine.earley_optimizer import (
     _lark_has_pr1_ordered_set_and_lazy_paths,
-    _lark_has_pr2_ambiguity_gated_sum_visitor,
+    _lark_has_pr2_iterative_sum_visitor,
     _lark_has_pr3_iterative_forest_to_parse_tree,
     _lark_has_pr4_earley_chart_optimizations,
     optimize_earley_parser,
@@ -65,7 +65,7 @@ def test_upstream_lark_incorporation_canary_tripwires() -> None:
         "verify benchmarks, retire _FastOrderedSet/_FastStableSymbolNode in earley_optimizer.py, "
         "and update this canary."
     )
-    assert _lark_has_pr2_ambiguity_gated_sum_visitor() is False, (
+    assert _lark_has_pr2_iterative_sum_visitor() is False, (
         "Installed Lark incorporates PR 2 (lark#1788 / asciidoctrine#201): "
         "verify benchmarks, retire _fast_compute_priorities in earley_optimizer.py, "
         "and update this canary."

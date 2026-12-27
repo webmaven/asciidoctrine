@@ -135,8 +135,8 @@ def _lark_has_pr1_ordered_set_and_lazy_paths() -> bool:
         return False
 
 
-def _lark_has_pr2_ambiguity_gated_sum_visitor() -> bool:
-    """Return True if stock Lark's ForestSumVisitor already short-circuits unambiguous SPPFs."""
+def _lark_has_pr2_iterative_sum_visitor() -> bool:
+    """Return True if stock Lark's ForestSumVisitor computes priorities iteratively without ForestVisitor reflection."""
     if ForestSumVisitor is None or SymbolNode is None or PackedNode is None:
         return False
     try:
@@ -150,8 +150,11 @@ def _lark_has_pr2_ambiguity_gated_sum_visitor() -> bool:
         probe._children.add(
             packed_cls(probe, NonTerminal("_probe"), rule, 0, None, None)
         )
-        fsv_cls().visit(probe)
-        return bool(probe.priority == float("-inf"))
+        fsv = fsv_cls()
+        visited_reflectively: list[bool] = []
+        fsv.visit_symbol_node_in = lambda _n: visited_reflectively.append(True)
+        fsv.visit(probe)
+        return bool(probe.priority == 1 and not visited_reflectively)
     except Exception:  # pragma: no cover
         return False
 
@@ -1419,7 +1422,7 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
         parser_impl._asciidoctrine_sppf_optimized = False
         return
 
-    has_pr2 = _lark_has_pr2_ambiguity_gated_sum_visitor()
+    has_pr2 = _lark_has_pr2_iterative_sum_visitor()
     has_pr3 = _lark_has_pr3_iterative_forest_to_parse_tree()
     pr2_enabled = not _is_env_flag_set("ASCIIDOCTRINE_NO_PR2_OPT") and not has_pr2
     pr3_enabled = not _is_env_flag_set("ASCIIDOCTRINE_NO_PR3_OPT") and not has_pr3
