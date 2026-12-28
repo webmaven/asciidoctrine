@@ -58,17 +58,27 @@ def slugify_id(text: str, *, prefix: str = "_", separator: str = "_") -> str:
 
 
 def _assign_document_section_ids(
-    doc: Document,
+    doc: Node,
     *,
     raw_attributes: dict[str, Any] | None = None,
     resolved_attributes: dict[str, str] | None = None,
 ) -> None:
     """Populate collision-safe slug IDs on un-anchored sections in document order.
 
-    Honors `:!sectids:` / `:sectids!:` (in header or body), `:idprefix:`, and `:idseparator:`.
+    Accepts either a root `Document` or a standalone fragment `Node` (such as a
+    `Section`). Honors `:!sectids:` / `:sectids!:` (in header or body),
+    `:idprefix:`, and `:idseparator:`.
     """
-    if not any(isinstance(b, Section) for b in doc.blocks):
-        return
+    if isinstance(doc, Document):
+        top_blocks: list[Node] = doc.blocks
+        if not any(isinstance(b, Section) for b in doc.blocks):
+            return
+    else:
+        top_blocks = [doc]
+        if not isinstance(doc, Section) and not any(
+            isinstance(n, Section) for n in doc.walk()
+        ):
+            return
     attrs = (
         raw_attributes if raw_attributes is not None else getattr(doc, "attributes", {})
     )
@@ -82,7 +92,7 @@ def _assign_document_section_ids(
     collision_sep = idseparator if idseparator else "_"
 
     header_unset: set[str] = set(getattr(doc, "_unset_attributes", ()))
-    if doc.header is not None:
+    if isinstance(doc, Document) and doc.header is not None:
         header_unset.update(getattr(doc.header, "_unset_attributes", ()))
     sectids_enabled = (
         "sectids" not in header_unset
@@ -143,7 +153,7 @@ def _assign_document_section_ids(
                 if child_coll:
                     _walk_blocks(child_coll)
 
-    _walk_blocks(doc.blocks)
+    _walk_blocks(top_blocks)
 
 
 class ResolveOptions(TypedDict, total=False):
@@ -250,7 +260,7 @@ class SemanticResolver(NodeTransformer):
                 return list(result)
         return super().visit(node, **kwargs)
 
-    def _assign_section_ids(self, doc: Document) -> None:
+    def _assign_section_ids(self, doc: Node) -> None:
         """Populate collision-safe slug IDs on un-anchored sections before catalog indexing."""
         _assign_document_section_ids(
             doc,
@@ -319,6 +329,8 @@ class SemanticResolver(NodeTransformer):
                     target.diagnostics.append(diag)
                     existing.add(diag)
         else:
+            if self.assign_section_ids:
+                self._assign_section_ids(target)
             self.footnote_registry.reset()
             self.diagnostics = []
             self.visit(target)

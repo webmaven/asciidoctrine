@@ -782,7 +782,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
     - Escape or template-render all TOC titles, IDs, and `glyph` attributes per chosen option; add adversarial tests with `<script>`, `Map<K, V> & "quotes"`, and crafted `glyph` dicts.
     - **Done when:** Adversarial heading/glyph inputs produce 100% escaped valid HTML5, `audit_search_paths(strict=True)` passes (if template-backed), and `.\bin\verify.ps1` / `.\bin\dev.ps1 verify` exit `0`.
 
-- [ ] **Task 8.32 (`asciidoctype` [L1] & `golem` [L3] — P0-2: Eliminate Private `ctx` Key Smuggling (`_visited`, `_listing_uid_state`, `_validate_templates`) & Render-Time AST Copying Between `GolemRenderer` and `AsciiDoctypeRenderer`):**
+- [x] **Task 8.32 (`asciidoctype` [L1] & `golem` [L3] — P0-2: Eliminate Private `ctx` Key Smuggling (`_visited`, `_listing_uid_state`, `_validate_templates`) & Render-Time AST Copying Between `GolemRenderer` and `AsciiDoctypeRenderer`):**
   - **Revises / Supersedes:** **Revises** Task 4.4 (`get_listing_uid` & `view_providers`), Task 8.5 / Task 8.5B (`ViewProvider` & `AsciiDoctypeRenderer.render()`), Task 8.16 (`render_body()` standalone non-mutating fallback + `validate_templates` threading), and Task 8.29 (`xref_ext=".html"` + `slugify_id()` in `BuildEngine`).
   - **Why (Architectural Reasoning):** `golem/src/golem/renderer.py` is tightly coupled to undocumented private dictionary keys inside `AsciiDoctypeRenderer` (`asciidoctype/src/asciidoctype/renderer.py:605–619`):
     1. `GolemRenderer.render()` (`golem/renderer.py:139–160`) shallow-copies unresolved standalone `Section` and `Ref` nodes at render time and manually reads/writes `context["_visited"]` (`set[int]` of `id(node)`) to replicate `AsciiDoctypeRenderer`'s internal cycle guard.

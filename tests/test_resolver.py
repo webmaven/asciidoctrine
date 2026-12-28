@@ -1716,3 +1716,36 @@ def test_macro_handlers_expand_block_and_pass2_inline_extensions() -> None:
     para = resolved.blocks[1]
     assert isinstance(para, Paragraph)
     assert para.plain_text == "Status: [v2.0] ok."
+
+
+def test_resolve_assigns_section_ids_on_standalone_fragment() -> None:
+    """resolve() assigns slugged section IDs and rewrites xrefs on non-Document fragments."""
+    from asciidoctrine import resolve
+    from asciidoctrine.nodes import Paragraph, Ref, Section, Text, Title
+
+    child = Section(
+        level=2,
+        title=Title(inlines=[Text("Child Part")]),
+        blocks=[Paragraph(inlines=[Ref(variant="xref", target="guide.adoc#top")])],
+    )
+    fragment = Section(
+        level=1,
+        title=Title(inlines=[Text("Standalone Fragment")]),
+        blocks=[child],
+    )
+
+    resolved = resolve(
+        fragment, in_place=False, assign_section_ids=True, xref_ext=".html"
+    )
+
+    assert resolved.id == "_standalone_fragment"
+    resolved_child = resolved.blocks[0]
+    assert isinstance(resolved_child, Section)
+    assert resolved_child.id == "_child_part"
+    resolved_ref = resolved_child.find_all(Ref)[0]
+    assert resolved_ref.target == "guide.html#top"
+
+    # Caller fragment remains untouched
+    assert fragment.id is None
+    assert child.id is None
+    assert child.find_all(Ref)[0].target == "guide.adoc#top"

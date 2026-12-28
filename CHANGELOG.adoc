@@ -18,6 +18,8 @@
   - Moved `read_via_loader_or_path()` and `derive_file_id()` into `asciidoctrine.loader`, removed private cross-imports from `pipeline.py`, deleted the `lark_parser.__getattr__` shim, and declared explicit `__all__` on all public submodules.
 
 === Fixed
+* **Standalone Fragment Section ID Assignment in `SemanticResolver.resolve()`:**
+  - Widened `_assign_document_section_ids()` and `SemanticResolver._assign_section_ids()` to accept non-`Document` fragment `Node`s (such as standalone `Section` trees) when `assign_section_ids=True`, ensuring standalone fragment resolution assigns collision-safe slug IDs consistently with `Document` resolution.
 * **Complete AST Traversal (`Node.walk()`, `NodeVisitor`, `NodeTransformer`), `ParseOptions` Introspection & Cached Engine Digest (Phase 8, Task 8.24):**
   - Updated `Node.walk()`, `NodeVisitor.generic_visit()`, and `NodeTransformer.generic_visit()` in `nodes.py` to traverse `Document.header`, `Node.title` (skipping `DiscreteHeading` to avoid double-visiting), and `Document.footnotes` inlines, and simplified `WorkspaceCatalog.index_document()` onto `document.walk()`.
   - Derived `pipeline._PARSE_OPTION_KEYS` from `ParseOptions.__required_keys__ | ParseOptions.__optional_keys__`, dropped unused `(authority_schemes, opaque_schemes)` from Pass-1 `_DOCUMENT_PARSERS` cache keys, and cached `get_engine_digest()` for `DEFAULT_GRAMMAR` (cleared by `clear_caches()`).
