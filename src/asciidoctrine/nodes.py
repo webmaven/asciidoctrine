@@ -460,6 +460,17 @@ class Node:
         _fmt(self, 0)
         return "\n".join(lines)
 
+    def collect_node_types(self) -> list[str]:
+        """Return sorted unique lowercase node names (and extension kinds) in this subtree."""
+        node_types: set[str] = set()
+        for node in self.walk():
+            name = node.name
+            if name:
+                node_types.add(name.lower())
+                if isinstance(node, (ExtensionBlock, ExtensionInline)) and node.kind:
+                    node_types.add(node.kind.lower())
+        return sorted(node_types)
+
     if not TYPE_CHECKING:
 
         def __getattr__(self, name: str) -> Never:

@@ -5,6 +5,7 @@
 
 === Added
 * **Top-Level `FootnoteRegistry` Export:** Exported `FootnoteRegistry` in `asciidoctrine.__init__` / `__all__` alongside `FootnoteEntry` so downstream packages never import internal `asciidoctrine.footnotes` submodules.
+* **`Node.collect_node_types()` (Task 8.37):** Added `Node.collect_node_types(self) -> list[str]` in `asciidoctrine.nodes`, walking the subtree and returning sorted unique lowercase node names plus `ExtensionBlock.kind` / `ExtensionInline.kind` via direct `isinstance` checks.
 * **Document Outline Extraction (`OutlineEntry` & `extract_outline()`):**
   - Added immutable `OutlineEntry(id, title, level, children, attributes)` and `extract_outline(node, *, max_depth=None) -> tuple[OutlineEntry, ...]` in `asciidoctrine.outline` (exported in `asciidoctrine.__all__`), recursively freezing nested attribute containers and clamping shallower sections to `base_level` without mutating the AST.
 * **Earley Optimizer PR 1–PR 4 Adoption Tripwires, `_FastOrderedSet`, Lazy `SymbolNode.paths` & Ambiguity-Gated Priorities:**

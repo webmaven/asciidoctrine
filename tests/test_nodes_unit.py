@@ -1894,3 +1894,45 @@ def test_extension_block_and_no_container_name_override() -> None:
         Admonition(variant="NOTE", name="custom")  # type: ignore[call-arg]
     with pytest.raises(TypeError):
         Example(name="custom")  # type: ignore[call-arg]
+
+
+def test_node_collect_node_types():
+    """Node.collect_node_types() returns sorted unique lowercase names and extension kinds."""
+    from asciidoctrine.nodes import ExtensionBlock, ExtensionInline
+
+    doc = Document(
+        blocks=[
+            Section(
+                level=1,
+                title=Title([Text("Heading")]),
+                blocks=[
+                    Paragraph(
+                        inlines=[
+                            Text("Hello"),
+                            ExtensionInline(kind="Badge", target="ok"),
+                        ]
+                    ),
+                    ExtensionBlock(
+                        kind="ApiClass",
+                        blocks=[Listing(inlines=[Text("x = 1")])],
+                    ),
+                    Admonition(variant="note", blocks=[Paragraph([Text("Note")])]),
+                ],
+            )
+        ]
+    )
+    types = doc.collect_node_types()
+    assert types == sorted(set(types))
+    for expected in (
+        "document",
+        "section",
+        "title",
+        "paragraph",
+        "text",
+        "extension",
+        "badge",
+        "apiclass",
+        "listing",
+        "admonition",
+    ):
+        assert expected in types
