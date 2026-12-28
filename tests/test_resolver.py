@@ -1599,7 +1599,7 @@ def test_extracted_modules_warnings_and_table_alignment(tmp_path) -> None:
 
     assert "parse_cols" in asciidoctrine.__all__
     assert "resolve_docinfo" not in asciidoctrine.__all__
-    assert "FootnoteRegistry" not in asciidoctrine.__all__
+    assert "FootnoteRegistry" in asciidoctrine.__all__
     assert "SemanticResolver" in asciidoctrine.__all__
     assert "TableSections" in asciidoctrine.__all__
     assert "Icon" in asciidoctrine.__all__

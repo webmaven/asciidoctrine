@@ -27,7 +27,7 @@ from .errors import (
     PreprocessorError,
     PreprocessorWarning,
 )
-from .footnotes import FootnoteEntry
+from .footnotes import FootnoteEntry, FootnoteRegistry
 from .grammar import get_engine_digest
 from .header import DocumentHeaderInfo, parse_header
 from .lark_parser import (
@@ -110,6 +110,7 @@ __all__ = [
     "ColumnSpec",
     "parse_cols",
     "FootnoteEntry",
+    "FootnoteRegistry",
     "TableSections",
     "OutlineEntry",
     "extract_outline",

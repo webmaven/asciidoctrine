@@ -62,11 +62,11 @@ def test_public_node_and_span_exports_in_all() -> None:
         "get_document_title",
         "partition_table_rows",
         "resolve_docinfo",
-        "FootnoteRegistry",
     )
     for name in removed:
         assert name not in asciidoctrine.__all__
     assert "parse_cols" in asciidoctrine.__all__
+    assert "FootnoteRegistry" in asciidoctrine.__all__
 
 
 def test_document_title_property() -> None:

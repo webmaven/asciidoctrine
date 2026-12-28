@@ -161,11 +161,11 @@ class TestPackageMetadata:
             "get_document_title",
             "partition_table_rows",
             "resolve_docinfo",
-            "FootnoteRegistry",
         ):
             assert not hasattr(asciidoctrine, removed)
             assert removed not in asciidoctrine.__all__
         assert "parse_cols" in asciidoctrine.__all__
+        assert "FootnoteRegistry" in asciidoctrine.__all__
 
         assert not hasattr(lark_parser, "AsciiDocSyntaxError")
         assert not hasattr(lark_parser, "ASTSyntaxAuditor")

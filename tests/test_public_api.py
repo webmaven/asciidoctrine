@@ -12,6 +12,14 @@ def test_top_level_exports_include_parse_inlines():
     assert "parse_inlines" in asciidoctrine.__all__
 
 
+def test_top_level_exports_include_footnote_registry():
+    """Verify FootnoteRegistry is exported from top-level asciidoctrine.__all__."""
+    from asciidoctrine.footnotes import FootnoteRegistry
+
+    assert "FootnoteRegistry" in asciidoctrine.__all__
+    assert getattr(asciidoctrine, "FootnoteRegistry", None) is FootnoteRegistry
+
+
 def test_top_level_exports_include_cache_utilities():
     """Verify parser caching and entry-point utilities are exported cleanly from top-level asciidoctrine."""
     import asciidoctrine.lark_parser as lp
