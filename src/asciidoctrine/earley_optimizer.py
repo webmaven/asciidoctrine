@@ -19,8 +19,9 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from lark import Lark
-from lark.exceptions import UnexpectedEOF
+from lark.exceptions import UnexpectedCharacters, UnexpectedEOF
 from lark.grammar import NonTerminal
+from lark.lexer import Token
 from lark.utils import OrderedSet, dedup_list
 from lark.visitors import Discard
 
@@ -637,196 +638,113 @@ def _fast_forest_to_parse_tree(
     *,
     lazy_priorities: bool = False,
 ) -> Any:
-    """Iterative SPPF-to-CST transformer equivalent to ``ForestToParseTree.transform``."""
-    use_cache = not resolve_ambiguity
-    cache: dict[int, Any] = {}
-    visiting: set[int] = set()
-    successful_visits: set[int] = set()
+    """Iterative post-order SPPF-to-CST transform aligned with upstream PR 3 (``#1789``).
+
+    Handles acyclic ``resolve_ambiguity=True`` SPPFs directly via parallel stacks,
+    delegating ``resolve_ambiguity=False`` and cyclic SPPFs to Lark's
+    ``ForestToParseTree`` for exact stock semantics (scoring once before cycle
+    fallback when ``lazy_priorities=True``).
+    """
+    if not resolve_ambiguity:
+        fpt_cls: Any = ForestToParseTree
+        return fpt_cls(tree_class, callbacks, None, False, True).transform(root)
+
     neg_inf = _NEG_INF
-    sym_results: list[list[Any]] = []
-    packed_results: list[list[Any]] = []
-    on_cycle_retreat = False
-    cycle_node: Any = None
-
-    # Stack ops:
-    #   0: enter SymbolNode
-    #   1: step SymbolNode children (node, children, idx)
-    #   2: exit PackedNode
-    #   3: append TokenNode.token
-    SYM_ENTER = 0
-    SYM_STEP = 1
-    PACKED_EXIT = 2
-    TOKEN_APPEND = 3
-
-    stack: list[Any] = [(SYM_ENTER, root)]
-    stack_append = stack.append
-    stack_pop = stack.pop
-    visiting_add = visiting.add
-    visiting_remove = visiting.remove
     token_node_cls = TokenNode
+    symbol_node_cls: Any = SymbolNode
     no_data = _NO_DATA
+    nodes: list[Any] = [root]
+    expanded: list[bool] = [False]
+    results: list[Any] = []
+    in_progress: set[int] = set()
+    nodes_append = nodes.append
+    nodes_pop = nodes.pop
+    exp_append = expanded.append
+    exp_pop = expanded.pop
+    res_append = results.append
+    res_pop = results.pop
+    in_progress_add = in_progress.add
+    in_progress_discard = in_progress.discard
 
-    while stack:
-        frame = stack_pop()
-        op = frame[0]
-
-        if op == TOKEN_APPEND:
-            packed_results[-1].append(frame[1])
+    while nodes:
+        node = nodes_pop()
+        if type(node) is token_node_cls:
+            exp_pop()
+            res_append(node.token)
             continue
 
-        if op == SYM_ENTER:
-            sn = frame[1]
-            visiting_add(id(sn))
-            sym_results.append([])
-            if on_cycle_retreat:
-                stack_append((SYM_STEP, sn, (), 0))
-            else:
-                if not sn.paths_loaded:
-                    sn.load_paths()
-                raw = sn._children
+        if not exp_pop():
+            if isinstance(node, symbol_node_cls):
+                nid = id(node)
+                if nid in in_progress:
+                    if lazy_priorities:
+                        _fast_compute_priorities(root)
+                    fpt_cls = ForestToParseTree
+                    return fpt_cls(tree_class, callbacks, None, True, False).transform(
+                        root
+                    )
+                if not node.paths_loaded:
+                    node.load_paths()
+                raw = node._children
+                if not raw:
+                    res_append(Discard)
+                    continue
+                in_progress_add(nid)
                 if len(raw) == 1:
-                    children: Any = list(raw)
+                    packed = next(iter(raw))
                 else:
-                    if lazy_priorities and sn.priority == neg_inf:
-                        _fast_compute_priorities(sn)
-                    children = sorted(raw, key=_packed_sort_key)
-                stack_append((SYM_STEP, sn, children, 0))
-            continue
-
-        if op == SYM_STEP:
-            _, sn, children, idx = frame
-            sn_id = id(sn)
-            if (resolve_ambiguity and sn_id in successful_visits) or idx >= len(
-                children
-            ):
-                visiting_remove(sn_id)
-                data = sym_results.pop()
-                if sn_id not in successful_visits:
-                    val: Any = Discard
-                else:
-                    if on_cycle_retreat:
-                        cycle_node = None
-                        on_cycle_retreat = False
-                    successful_visits.remove(sn_id)
-                    if sn.is_intermediate:
-                        if len(data) > 1:
-                            val = tree_class(
-                                "_iambig",
-                                [tree_class("_inter", c) for c in data],
-                            )
-                        else:
-                            val = data[0]
-                    else:
-                        if len(data) > 1 or (
-                            data and getattr(data[0], "data", None) == "_ambig"
-                        ):
-                            collapsed: list[Any] = []
-                            for ch in data:
-                                if getattr(ch, "data", None) == "_ambig":
-                                    collapsed += ch.children
-                                else:
-                                    collapsed.append(ch)
-                            data = collapsed
-                        if len(data) > 1:
-                            val = tree_class("_ambig", data)
-                        elif data:
-                            val = data[0]
-                        else:
-                            val = Discard
-
-                if not stack:
-                    return None if val is Discard else val
-                packed_results[-1].append(val)
-                continue
-
-            pn = children[idx]
-            stack_append((SYM_STEP, sn, children, idx + 1))
-            on_cycle_retreat = False
-            pn_id = id(pn)
-            if use_cache and pn_id in cache:
-                successful_visits.add(sn_id)
-                sym_results[-1].append(cache[pn_id])
-                continue
-
-            visiting_add(pn_id)
-            stack_append((PACKED_EXIT, pn))
-            packed_results.append([])
-
-            right = pn.right
-            if right is not None:
-                if type(right) is token_node_cls:
-                    stack_append((TOKEN_APPEND, right.token))
-                elif id(right) in visiting:
-                    cycle_node = right
-                    on_cycle_retreat = True
-                else:
-                    stack_append((SYM_ENTER, right))
-
-            left = pn.left
-            if left is not None:
-                if type(left) is token_node_cls:
-                    stack_append((TOKEN_APPEND, left.token))
-                elif id(left) in visiting:
-                    cycle_node = left
-                    on_cycle_retreat = True
-                else:
-                    stack_append((SYM_ENTER, left))
-            continue
-
-        # op == PACKED_EXIT
-        pn = frame[1]
-        pn_id = id(pn)
-        visiting_remove(pn_id)
-        data = packed_results.pop()
-        if on_cycle_retreat:
-            if pn is cycle_node or pn_id in successful_visits:
-                cycle_node = None
-                on_cycle_retreat = False
+                    if lazy_priorities and node.priority == neg_inf:
+                        _fast_compute_priorities(node)
+                    packed = min(raw, key=_packed_sort_key)
+                nodes_append(node)
+                exp_append(True)
+                nodes_append(packed)
+                exp_append(False)
             else:
-                continue
-
-        parent = pn.parent
-        parent_id = id(parent)
-        already_ok = parent_id in successful_visits
-        successful_visits.add(parent_id)
-        if resolve_ambiguity and already_ok:
-            continue
-        if use_cache and pn_id in cache:
-            sym_results[-1].append(cache[pn_id])
-            continue
-
-        left = pn.left
-        right = pn.right
-        if left is not None and right is not None:
-            lval = data[0] if data else no_data
-            rval = data[1] if len(data) > 1 else no_data
-        elif left is not None:
-            lval = data[0] if data else no_data
-            rval = no_data
-        elif right is not None:
-            lval = no_data
-            rval = data[0] if data else no_data
+                nodes_append(node)
+                exp_append(True)
+                right = node.right
+                if right is not None:
+                    nodes_append(right)
+                    exp_append(False)
+                left = node.left
+                if left is not None:
+                    nodes_append(left)
+                    exp_append(False)
+        elif isinstance(node, symbol_node_cls):
+            in_progress_discard(id(node))
+            val = res_pop()
+            if val is Discard or node.is_intermediate:
+                res_append(val)
+            else:
+                if getattr(val, "data", None) == "_ambig":
+                    collapsed: list[Any] = list(val.children)
+                    val = (
+                        tree_class("_ambig", collapsed)
+                        if len(collapsed) > 1
+                        else (collapsed[0] if collapsed else Discard)
+                    )
+                res_append(val)
         else:
-            lval = no_data
-            rval = no_data
+            rval = res_pop() if node.right is not None else no_data
+            lval = res_pop() if node.left is not None else no_data
+            children_out: list[Any] = []
+            if lval is not no_data and lval is not Discard:
+                if node.left.is_intermediate and isinstance(lval, list):
+                    children_out.extend(lval)
+                else:
+                    children_out.append(lval)
+            if rval is not no_data and rval is not Discard:
+                children_out.append(rval)
+            transformed = (
+                children_out
+                if node.parent.is_intermediate
+                else callbacks[node.rule](children_out)
+            )
+            res_append(transformed)
 
-        p_children: list[Any] = []
-        if lval is not no_data and lval is not Discard:
-            if left.is_intermediate and isinstance(lval, list):
-                p_children += lval
-            else:
-                p_children.append(lval)
-        if rval is not no_data and rval is not Discard:
-            p_children.append(rval)
-
-        transformed = (
-            p_children if parent.is_intermediate else callbacks[pn.rule](p_children)
-        )
-        if use_cache:
-            cache[pn_id] = transformed
-        sym_results[-1].append(transformed)
-
-    return None
+    res = results[0] if results else Discard
+    return None if res is Discard else res
 
 
 def _apply_pr4_chart_optimizations(
@@ -1325,7 +1243,206 @@ def _apply_pr4_chart_optimizations(
                         items_append(ni)
 
     orig_parse = getattr(parser_impl, "_parse", None)
-    if orig_parse is not None:
+    has_xearley = (
+        TokenNode is not None
+        and hasattr(parser_impl, "lexer_conf")
+        and hasattr(parser_impl, "term_matcher")
+        and hasattr(parser_impl, "ignore")
+        and hasattr(parser_impl, "complete_lex")
+        and hasattr(parser_impl, "Set")
+    )
+    if has_xearley:
+        match_fn = parser_impl.term_matcher
+        terminals_by_name = parser_impl.lexer_conf.terminals_by_name
+        ignore_tokens = parser_impl.ignore
+        complete_lex = parser_impl.complete_lex
+        set_cls = parser_impl.Set
+        tok_node_cls: Any = TokenNode
+        fast_item_cls = _FastItem
+        sym_node_cls = symbol_node
+        terms_set = terminals
+        token_cls = Token
+        make_item_fn = make_item
+        get_state_fn = get_state
+
+        def _xearley_parse(
+            stream: Any, columns: Any, to_scan: Any, start_symbol: Any = None
+        ) -> Any:
+            """Aligned ``xearley.Parser._parse`` with PR 4 scan/match_cache/waiting_by_col."""
+            prev_txt: str | None = None
+            if enable_first1:
+                prev_txt = getattr(local_state, "current_text", None)
+                if isinstance(stream, str):
+                    local_state.current_text = stream
+                    parser_impl._asciidoctrine_lookahead_hits = (
+                        getattr(parser_impl, "_asciidoctrine_lookahead_hits", 0) + 1
+                    )
+                else:
+                    local_state.current_text = None
+
+            delayed_matches: dict[int, list[Any]] = defaultdict(list)
+            transitives: list[dict[Any, Any]] = [{}]
+            waiting_by_col: dict[int, dict[int, list[Any]]] = {}
+            text_line = 1
+            text_column = 1
+            i = 0
+            node_cache: dict[Any, Any] = {}
+            pac_fn = parser_impl.predict_and_complete
+            dm_pop = delayed_matches.pop
+
+            try:
+                for token in stream:
+                    pac_fn(i, to_scan, columns, transitives, node_cache, waiting_by_col)
+
+                    node_cache = {}
+                    # 1) Match expected terminals without copying to_scan; memoize per-offset regex calls.
+                    match_cache: dict[int, Any] | None = (
+                        {} if len(to_scan) > 1 else None
+                    )
+                    for item in to_scan:
+                        exp = item.expect
+                        if match_cache is None:
+                            m = match_fn(exp, stream, i)
+                        else:
+                            exp_id = id(exp)
+                            if exp_id in match_cache:
+                                m = match_cache[exp_id]
+                            else:
+                                m = match_cache[exp_id] = match_fn(exp, stream, i)
+                        if m:
+                            t = token_cls(
+                                exp.name, m.group(0), i, text_line, text_column
+                            )
+                            delayed_matches[m.end()].append((item, i, t))
+                            if complete_lex:
+                                s = m.group(0)
+                                for j in range(1, len(s)):
+                                    m2 = match_fn(exp, s[:-j])
+                                    if m2:
+                                        t2 = token_cls(
+                                            exp.name,
+                                            m2.group(0),
+                                            i,
+                                            text_line,
+                                            text_column,
+                                        )
+                                        delayed_matches[i + m2.end()].append(
+                                            (item, i, t2)
+                                        )
+
+                    # 2) Carry over ignored tokens if configured.
+                    if ignore_tokens:
+                        for x in ignore_tokens:
+                            m = match_fn(x, stream, i)
+                            if m:
+                                end = m.end()
+                                bucket = delayed_matches[end]
+                                bucket.extend((item, i, None) for item in to_scan)
+                                bucket.extend(
+                                    (item, i, None)
+                                    for item in columns[i]
+                                    if item.is_complete and item.s == start_symbol
+                                )
+
+                    next_to_scan = set_cls()
+                    next_set = set_cls()
+                    columns.append(next_set)
+                    transitives.append({})
+                    nc_get = node_cache.get
+
+                    # 3) Pop delayed matches for i+1 without allocating/deleting empty buckets.
+                    for item, _start, tok in dm_pop(i + 1, ()):
+                        if tok is not None:
+                            tok.end_line = text_line
+                            tok.end_column = text_column + 1
+                            tok.end_pos = i + 1
+                            new_item = item.advance()
+                            label = (new_item.s, new_item.start, i + 1)
+                            tok_node = tok_node_cls(tok, terminals_by_name[tok.type])
+                            node = nc_get(label)
+                            if node is None:
+                                node = sym_node_cls(*label)
+                                node_cache[label] = node
+                            new_item.node = node
+                            node.add_family(
+                                new_item.s,
+                                item.rule,
+                                new_item.start,
+                                item.node,
+                                tok_node,
+                            )
+                        else:
+                            if item.node is not None:
+                                if type(item) is fast_item_cls:
+                                    new_item = make_item_fn(
+                                        item._state, item.start, item._key
+                                    )
+                                else:
+                                    st_cp = get_state_fn(item.rule, item.ptr)
+                                    new_item = make_item_fn(
+                                        st_cp,
+                                        item.start,
+                                        st_cp.sid_shifted | item.start,
+                                    )
+                                label = (new_item.s, new_item.start, i + 1)
+                                node = nc_get(label)
+                                if node is None:
+                                    node = sym_node_cls(*label)
+                                    node_cache[label] = node
+                                new_item.node = node
+                                for child in item.node.children:
+                                    node.add_family(
+                                        new_item.s,
+                                        child.rule,
+                                        new_item.start,
+                                        child.left,
+                                        child.right,
+                                    )
+                            else:
+                                new_item = item
+
+                        if (
+                            new_item._state.is_term
+                            if type(new_item) is fast_item_cls
+                            else new_item.expect in terms_set
+                        ):
+                            next_to_scan.add(new_item)
+                        else:
+                            next_set.add(new_item)
+
+                    if not next_set and not delayed_matches and not next_to_scan:
+                        considered_rules = sorted(
+                            to_scan, key=lambda key: key.rule.origin.name
+                        )
+                        raise UnexpectedCharacters(  # type: ignore[no-untyped-call]
+                            stream,
+                            i,
+                            text_line,
+                            text_column,
+                            {item.expect.name for item in to_scan},
+                            set(to_scan),
+                            state=frozenset(it.s for it in to_scan),
+                            considered_rules=considered_rules,
+                        )
+
+                    to_scan = next_to_scan
+                    if token == "\n":
+                        text_line += 1
+                        text_column = 1
+                    else:
+                        text_column += 1
+                    i += 1
+
+                pac_fn(i, to_scan, columns, transitives, node_cache, waiting_by_col)
+                assert i == len(columns) - 1
+                return to_scan
+            finally:
+                if enable_first1:
+                    local_state.current_text = prev_txt
+
+        parser_impl._parse = _xearley_parse
+        parser_impl._asciidoctrine_xearley_optimized = True
+    elif orig_parse is not None:
 
         def _parse_wrapper(lexer: Any, *args: Any, **kwargs: Any) -> Any:
             prev_waiting = getattr(local_state, "waiting_by_col", None)
@@ -1360,6 +1477,7 @@ def _apply_pr4_chart_optimizations(
                     local_state.current_text = prev_txt
 
         parser_impl._parse = _parse_wrapper
+        parser_impl._asciidoctrine_xearley_optimized = False
 
     def _seed_start_symbol(
         start_symbol: Any, col0: Any, to_scan: Any, lexer: Any
@@ -1480,7 +1598,11 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
     parser_impl._asciidoctrine_pr1_native = has_pr1
     parser_impl._asciidoctrine_pr1_optimized = pr1_enabled
 
-    first1_enabled = pr4_enabled and not _is_env_flag_set("ASCIIDOCTRINE_NO_FIRST1_OPT")
+    first1_enabled = (
+        pr4_enabled
+        and not _is_env_flag_set("ASCIIDOCTRINE_NO_FIRST1_OPT")
+        and not getattr(parser_impl, "ignore", ())
+    )
     seed_start_symbol = None
     if pr4_enabled:
         seed_start_symbol = _apply_pr4_chart_optimizations(

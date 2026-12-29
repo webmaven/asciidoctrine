@@ -769,3 +769,39 @@ def test_pr4_waiting_by_col_param_and_legacy_five_arg_call() -> None:
     impl.predict_and_complete(0, to_scan, cols, [{}], {})
     # Explicit 6-argument waiting_by_col signature also works
     impl.predict_and_complete(0, to_scan, cols, [{}], {}, {})
+
+
+def test_xearley_opt_ignore_carryover_and_match_cache_parity() -> None:
+    """Aligned _xearley_parse matches stock Lark with %ignore tokens and duplicate terminals."""
+    grammar = r"""
+        start: a | b
+        a: "x" "y"
+        b: "x" "z"
+        %ignore " "
+    """
+    stock = Lark(grammar, parser="earley", propagate_positions=True)
+    opt = Lark(grammar, parser="earley", propagate_positions=True)
+    optimize_earley_parser(opt)
+    assert opt.parser.parser._asciidoctrine_xearley_optimized is True
+
+    for text in ("x y", " x   z ", "x  y"):
+        assert _cst_with_meta(opt.parse(text)) == _cst_with_meta(stock.parse(text))
+
+
+def test_pr3_cycle_fallback_scores_once_with_lazy_priorities() -> None:
+    """Cyclic SPPF under lazy_priorities=True falls back to stock ForestToParseTree cleanly."""
+    from asciidoctrine.earley_optimizer import _fast_forest_to_parse_tree
+
+    grammar = 'start: a? | start start\n!a.1: "a"'
+    stock = Lark(
+        grammar, parser="earley", ambiguity="resolve", propagate_positions=True
+    )
+    forest_p = Lark(
+        grammar, parser="earley", ambiguity="forest", propagate_positions=True
+    )
+    forest = forest_p.parse("a")
+    callbacks = stock.parser.parser.callbacks
+    tree = _fast_forest_to_parse_tree(
+        forest, Tree, callbacks, resolve_ambiguity=True, lazy_priorities=True
+    )
+    assert tree == stock.parse("a")
