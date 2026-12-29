@@ -956,7 +956,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
     - Rename `floatingTitle.html` -> `heading.html`, update `AsciiDoctypeRenderer.render()` per chosen option, audit `golem` themes (`templates/default/` and workspace `themes/malachite/`), and update template unit tests.
     - **Done when:** `DiscreteHeading` renders via `heading.html`, `.\bin\verify.ps1` exits `0` in `asciidoctype` and `golem`, and `golem build --clean` + `golem check --strict` pass.
 
-- [ ] **Task 8.41 — Gate XI Execution (Final Pre-1.0 7-Repo Conformance, Zero-Shim & Seam-Audit Gate & Benchmark Verification -> PAUSE #9):**
+- [x] **Task 8.41 — Gate XI Execution (Final Pre-1.0 7-Repo Conformance, Zero-Shim & Seam-Audit Gate & Benchmark Verification -> PAUSE #9):**
   - **Revises / Supersedes:** **Supersedes** Gate X (Task 8.9, `a61c326`) and **extends** prior unexecuted Gate XI (`Task 8.31`) as the final pre-1.0 release-readiness gate incorporating Tier P0/P1 (`Tasks 8.10–8.23`), v2 polish (`Tasks 8.24–8.30`), and the 2026-12-27 P0–P3 "Forest Despite the Trees" seam remediations (`Tasks 8.31–8.40`).
   - **Why (Architectural Reasoning):** Proves across all 7 repositories simultaneously that zero pre-1.0 shims, unescaped HTML interpolations, private cross-repo context keys, silent `AsciiDocError` swallows, duplicate hooks/literals, or performance regressions remain before merging `refactor/phase8-api` to `main` and cutting coordinated releases.
   - **Concrete Changes & Done-When Criteria:**
