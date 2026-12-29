@@ -32,15 +32,18 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=9.1,<9.2", "ruff", "mypy", "pytest-pyodide", "playwright", "pytest-cov", "pytest-xdist", "pytest-benchmark>=4.0.0"]
-docs = ["golem-docs>=0.2.0a1"]
 bench = ["pytest-benchmark>=4.0.0", "py-spy>=0.3.14", "snakeviz>=2.2.0", "memray>=1.13.0; sys_platform != 'win32'"]
+
+[dependency-groups]
+docs = ["golem-docs>=0.2.0a1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/asciidoctrine"]
 
 [tool.hatch.envs.default]
 installer = "uv"
-features = ["test", "docs"]
+features = ["test"]
+dependency-groups = ["docs"]
 
 [tool.hatch.envs.default.scripts]
 test = "pytest {args}"

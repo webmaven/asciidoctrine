@@ -76,6 +76,6 @@ Designed for documentation preview and visual regression workflows on macOS.
 
 == Prerequisites
 
-* **Python scripts**: Require the project virtual environment (`venv/bin/python3`) with the package installed in editable mode (`pip install -e ".[test,docs]"`).
+* **Python scripts**: Require the project virtual environment (`venv/bin/python3`) with the package installed in editable mode (`pip install -e ".[test]" --group docs`).
 * **Node.js scripts**: Require Node.js >= 20 and the TCK submodule dependencies (`cd vendor/asciidoc-tck && npm ci`).
 * **Shell scripts**: Require a POSIX-compatible shell (bash/zsh) on macOS or Linux.

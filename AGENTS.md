@@ -14,7 +14,7 @@ Technical overview of the local development environment, project structure, and 
 
 ## Local Setup
 
-* **POSIX**: `venv/bin/python3`, `venv/bin/pip`, `venv/bin/pytest` (`pip install -e ".[test,docs]"`)
+* **POSIX**: `venv/bin/python3`, `venv/bin/pip`, `venv/bin/pytest` (`pip install -e ".[test]" --group docs`)
 * **Windows**: use the cross-platform wrapper instead of translating POSIX paths by hand:
   ```powershell
   .\bin\dev.ps1 setup    # create venv + install .[test]

@@ -27,7 +27,7 @@ python3 -m venv venv
 source venv/bin/activate
 
 # 3. Install in editable development mode
-pip install -e ".[test,docs]"
+pip install -e ".[test]" --group docs
 ----
 
 ---

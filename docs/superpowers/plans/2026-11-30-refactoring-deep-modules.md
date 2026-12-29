@@ -906,7 +906,7 @@ Ordered along the release dependency chain (`asciidoctrine` -> `asciidocstring` 
     - Implement chosen A1/A2 and B1/B2 options; add `BuildCache.evict_files()` in `golem/src/golem/cache.py`; add `griffe_log_context()` in `extractor.py`; update `golem/src/golem/renderer.py` docstrings to accurately describe `AsciiDoctypeRenderer(embedded=True)` delegation.
     - **Done when:** `rg "_sha_cache" src/golem/staleness.py` returns zero hits and `.\bin\dev.ps1 verify` + `golem` `.\bin\verify.ps1` exit `0`.
 
-- [ ] **Task 8.38 (All 6 `golem`-Documented Repos — P2-3: Break the 5-Repo `[docs]` Packaging Dependency Cycle):**
+- [x] **Task 8.38 (All 6 `golem`-Documented Repos — P2-3: Break the 5-Repo `[docs]` Packaging Dependency Cycle):**
   - **Revises / Supersedes:** **Revises** Task 5.1 / Post-Phase-8 Golem docs migration (which placed `docs = ["golem-docs>=0.2.0a1"]` into `[project.optional-dependencies]` across `asciidoctrine`, `asciimath2mathml`, `asciidocstring`, `asciidoctest`, `asciidoctype`, plus `docs = ["golem-docs"]` in `golem/pyproject.toml`) and **extends** Task 8.8 (`pyproject.toml` standardization).
   - **Why (Architectural Reasoning):** Because `golem-docs` (`L3`) core-depends on `asciidoctrine`, `asciidocstring`, `asciidoctest`, and `asciidoctype` (`L0`–`L2`), publishing `docs = ["golem-docs>=0.2.0a1"]` inside `[project.optional-dependencies]` creates a 5-repo package-metadata cycle (`asciidoctrine[docs] -> golem-docs -> asciidoctrine`) plus a self-cycle (`golem-docs[docs] -> golem-docs`). Lockfile generators (`uv lock`, `pip-compile`), strict dependency solvers, and clean-room major/minor version bumps choke on mutual optional-dependency cycles published in wheel `METADATA`.
   - **Implementation Alternatives (Owner Decision Required):**
