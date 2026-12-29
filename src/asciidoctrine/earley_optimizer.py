@@ -15,7 +15,7 @@ import re
 import threading
 import warnings
 from collections import defaultdict, deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from lark import Lark
@@ -57,13 +57,16 @@ except ImportError:  # pragma: no cover - Lark internal fallback
     TokenNode = None  # type: ignore[assignment, misc]
 
 
+_EMPTY: tuple[Any, ...] = ()
+
+
 class _FastOrderedSet:
-    """Slotted drop-in for ``lark.utils.OrderedSet`` with empty-init fast-path (PR 1)."""
+    """Slotted drop-in for ``lark.utils.OrderedSet`` with sentinel empty default (PR 1)."""
 
     __slots__ = ("d",)
 
-    def __init__(self, items: Iterable[Any] = ()) -> None:
-        self.d: dict[Any, None] = {} if not items else dict.fromkeys(items)
+    def __init__(self, items: Iterable[Any] = _EMPTY) -> None:
+        self.d: dict[Any, None] = {} if items is _EMPTY else dict.fromkeys(items)
 
     def __contains__(self, item: Any) -> bool:
         return item in self.d
@@ -112,7 +115,7 @@ if StableSymbolNode is not None:
             self.paths_loaded = False
 
         def load_paths(self) -> None:
-            if self.paths is not None:
+            if self.paths:
                 super().load_paths()  # type: ignore[no-untyped-call]
             else:
                 self.paths_loaded = True
@@ -530,14 +533,14 @@ def _fast_compute_priorities(root: Any) -> None:
     stack_append = stack.append
     stack_pop = stack.pop
     visiting_add = visiting.add
-    visiting_remove = visiting.remove
+    visiting_discard = visiting.discard
     packed_node_cls = PackedNode
     token_node_cls = TokenNode
 
     while stack:
         node, is_exit = stack_pop()
         if is_exit:
-            visiting_remove(id(node))
+            visiting_discard(id(node))
             if type(node) is packed_node_cls:
                 rule_opts = node.rule.options
                 p = (
@@ -700,39 +703,10 @@ def _fast_forest_to_parse_tree(
                 data = sym_results.pop()
                 if sn_id not in successful_visits:
                     val: Any = Discard
-                elif on_cycle_retreat:
-                    if sn is cycle_node or sn_id in successful_visits:
+                else:
+                    if on_cycle_retreat:
                         cycle_node = None
                         on_cycle_retreat = False
-                        successful_visits.remove(sn_id)
-                        if sn.is_intermediate:
-                            if len(data) > 1:
-                                val = tree_class(
-                                    "_iambig",
-                                    [tree_class("_inter", c) for c in data],
-                                )
-                            else:
-                                val = data[0]
-                        else:
-                            if len(data) > 1 or (
-                                data and getattr(data[0], "data", None) == "_ambig"
-                            ):
-                                collapsed: list[Any] = []
-                                for ch in data:
-                                    if getattr(ch, "data", None) == "_ambig":
-                                        collapsed += ch.children
-                                    else:
-                                        collapsed.append(ch)
-                                data = collapsed
-                            if len(data) > 1:
-                                val = tree_class("_ambig", data)
-                            elif data:
-                                val = data[0]
-                            else:
-                                val = Discard
-                    else:
-                        val = Discard
-                else:
                     successful_visits.remove(sn_id)
                     if sn.is_intermediate:
                         if len(data) > 1:
@@ -746,7 +720,7 @@ def _fast_forest_to_parse_tree(
                         if len(data) > 1 or (
                             data and getattr(data[0], "data", None) == "_ambig"
                         ):
-                            collapsed = []
+                            collapsed: list[Any] = []
                             for ch in data:
                                 if getattr(ch, "data", None) == "_ambig":
                                     collapsed += ch.children
@@ -762,8 +736,7 @@ def _fast_forest_to_parse_tree(
 
                 if not stack:
                     return None if val is Discard else val
-                if val is not Discard:
-                    packed_results[-1].append(val)
+                packed_results[-1].append(val)
                 continue
 
             pn = children[idx]
@@ -823,24 +796,27 @@ def _fast_forest_to_parse_tree(
             continue
 
         left = pn.left
-        if data:
-            if left is not None:
-                lval = data[0]
-                rval = data[1] if len(data) > 1 else no_data
-            else:
-                lval = no_data
-                rval = data[0]
+        right = pn.right
+        if left is not None and right is not None:
+            lval = data[0] if data else no_data
+            rval = data[1] if len(data) > 1 else no_data
+        elif left is not None:
+            lval = data[0] if data else no_data
+            rval = no_data
+        elif right is not None:
+            lval = no_data
+            rval = data[0] if data else no_data
         else:
             lval = no_data
             rval = no_data
 
         p_children: list[Any] = []
-        if lval is not no_data:
+        if lval is not no_data and lval is not Discard:
             if left.is_intermediate and isinstance(lval, list):
                 p_children += lval
             else:
                 p_children.append(lval)
-        if rval is not no_data:
+        if rval is not no_data and rval is not Discard:
             p_children.append(rval)
 
         transformed = (
@@ -853,8 +829,13 @@ def _fast_forest_to_parse_tree(
     return None
 
 
-def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
-    """Install precomputed Earley states, FIRST1 lookahead, and originator-indexed completion (PR 4)."""
+def _apply_pr4_chart_optimizations(
+    lark_parser: Lark,
+    parser_impl: Any,
+    *,
+    enable_first1: bool = True,
+) -> Callable[[Any, Any, Any, Any], None]:
+    """Install precomputed Earley states, lazy originator indexing, and optional FIRST1 lookahead (PR 4)."""
 
     terminals = parser_impl.TERMINALS
     non_terminals = parser_impl.NON_TERMINALS
@@ -900,74 +881,77 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
             prev_st = cur
         return state_map[k]
 
-    # Precompute conservative static FIRST1 sets for terminals and non-terminals
+    # Precompute conservative static FIRST1 sets only when FIRST1 lookahead is enabled.
     term_first: dict[str, frozenset[str] | None] = {}
-    for tdef in getattr(lark_parser, "terminals", ()):
-        pat = tdef.pattern.to_regexp()
-        fl = 0
-        for f in tdef.pattern.flags:
-            fl |= getattr(re, f.upper(), 0)
-        term_first[tdef.name] = regex_first_chars(pat, fl)
+    nullable: dict[Any, bool] = {}
+    nt_first: dict[Any, frozenset[str] | None] = {}
+    if enable_first1:
+        for tdef in getattr(lark_parser, "terminals", ()):
+            pat = tdef.pattern.to_regexp()
+            fl = 0
+            for f in tdef.pattern.flags:
+                fl |= getattr(re, f.upper(), 0)
+            term_first[tdef.name] = regex_first_chars(pat, fl)
 
-    nullable: dict[Any, bool] = {nt: False for nt in predictions}
-    changed = True
-    while changed:
-        changed = False
-        for nt, rules in predictions.items():
-            if nullable[nt]:
-                continue
-            for r in rules:
-                if all((s in nullable and nullable[s]) for s in r.expansion):
-                    nullable[nt] = True
-                    changed = True
-                    break
+        nullable = {nt: False for nt in predictions}
+        changed = True
+        while changed:
+            changed = False
+            for nt, rules in predictions.items():
+                if nullable[nt]:
+                    continue
+                for r in rules:
+                    if all((s in nullable and nullable[s]) for s in r.expansion):
+                        nullable[nt] = True
+                        changed = True
+                        break
 
-    nt_first: dict[Any, frozenset[str] | None] = {nt: frozenset() for nt in predictions}
-    changed = True
-    while changed:
-        changed = False
-        for nt, rules in predictions.items():
-            if nt_first[nt] is None:
-                continue
-            cur = set(nt_first[nt])  # type: ignore[arg-type]
-            became_any = False
-            for r in rules:
-                if not r.expansion:
-                    became_any = True
-                    break
-                all_null = True
-                for s in r.expansion:
-                    if s in predictions:
-                        sf = nt_first[s]
-                        if sf is None:
-                            became_any = True
-                            break
-                        cur.update(sf)
-                        if not nullable[s]:
+        nt_first = {nt: frozenset() for nt in predictions}
+        changed = True
+        while changed:
+            changed = False
+            for nt, rules in predictions.items():
+                if nt_first[nt] is None:
+                    continue
+                cur = set(nt_first[nt])  # type: ignore[arg-type]
+                became_any = False
+                for r in rules:
+                    if not r.expansion:
+                        became_any = True
+                        break
+                    all_null = True
+                    for s in r.expansion:
+                        if s in predictions:
+                            sf = nt_first[s]
+                            if sf is None:
+                                became_any = True
+                                break
+                            cur.update(sf)
+                            if not nullable[s]:
+                                all_null = False
+                                break
+                        else:
+                            tf = term_first.get(s.name, None)
+                            if tf is None:
+                                became_any = True
+                                break
+                            cur.update(tf)
                             all_null = False
                             break
-                    else:
-                        tf = term_first.get(s.name, None)
-                        if tf is None:
-                            became_any = True
-                            break
-                        cur.update(tf)
-                        all_null = False
+                    if became_any or all_null:
+                        became_any = True
                         break
-                if became_any or all_null:
-                    became_any = True
-                    break
-            if became_any:
-                nt_first[nt] = None
-                changed = True
-            else:
-                new_fs = frozenset(cur)
-                if new_fs != nt_first[nt]:
-                    nt_first[nt] = new_fs
+                if became_any:
+                    nt_first[nt] = None
                     changed = True
+                else:
+                    new_fs = frozenset(cur)
+                    if new_fs != nt_first[nt]:
+                        nt_first[nt] = new_fs
+                        changed = True
 
     def _rule_first(rule: Any) -> frozenset[str] | None:
-        if not rule.expansion:
+        if not enable_first1 or not rule.expansion:
             return None
         acc: set[str] = set()
         for s in rule.expansion:
@@ -1063,34 +1047,25 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
         columns: list[Any],
         transitives: list[Any],
         node_cache: dict[Any, Any],
+        waiting_by_col: dict[int, dict[int, list[Any]]] | None = None,
     ) -> None:
-        waiting_cache: dict[int, dict[int, list[Any]]] | None = getattr(
-            local_state, "waiting_cache", None
-        )
-        if waiting_cache is None:
-            waiting_cache = {}
-            local_state.waiting_cache = waiting_cache
-            local_state.last_columns_id = 0
-            local_state.current_text = None
-
-        cols_id = id(columns)
-        if i == 0 or cols_id != local_state.last_columns_id:
-            waiting_cache.clear()
-            local_state.last_columns_id = cols_id
-
         column = columns[i]
         if not column:
             return
 
-        txt: str | None = getattr(local_state, "current_text", None)
-        if txt is not None:
-            lookahead: str | None = txt[i] if i < len(txt) else ""
+        if waiting_by_col is None:
+            waiting_by_col = getattr(local_state, "waiting_by_col", None)
+
+        if enable_first1:
+            txt: str | None = getattr(local_state, "current_text", None)
+            lookahead: str | None = (
+                (txt[i] if i < len(txt) else "") if txt is not None else None
+            )
         else:
             lookahead = None
 
         held_completions: dict[int, Any] = {}
         predicted: set[int] = set()
-        col_waiting: dict[int, list[Any]] = defaultdict(list)
         col_seen: set[int] = set()
         scan_seen: set[int] = set()
 
@@ -1103,7 +1078,6 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
         non_terms = non_terminals
         node_cache_get = node_cache.get
         pred_cache_get = pred_cache.get
-        waiting_get = waiting_cache.get
         col_seen_add = col_seen.add
         scan_seen_add = scan_seen.add
         predicted_add = predicted.add
@@ -1118,14 +1092,9 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
 
         for it in column:
             if type(it) is fast_item_type:
-                st = it._state
                 col_seen_add(it._key)
             else:
-                st = get_state_fn(it.rule, it.ptr)
-                col_seen_add(st.sid_shifted | it.start)
-            if st.expect_sid >= 0:
-                col_waiting[st.expect_sid].append(it)
-        waiting_cache[i] = col_waiting
+                col_seen_add(get_state_fn(it.rule, it.ptr).sid_shifted | it.start)
 
         items = deque(column)
         items_pop = items.pop
@@ -1145,6 +1114,32 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
                     item.node = item_node
                     item_node.add_family(item.s, item.rule, item.start, None, None)
 
+                # Joop Leo right-recursion completer guard (matches upstream PR 4)
+                if (
+                    transitives[item.start]
+                    and item.rule.origin in transitives[item.start]
+                ):
+                    transitive = transitives[item.start][item.s]
+                    if transitive.previous in transitives[transitive.column]:
+                        root_transitive = transitives[transitive.column][
+                            transitive.previous
+                        ]
+                    else:
+                        root_transitive = transitive
+                    new_item = Item(transitive.rule, transitive.ptr, transitive.start)
+                    label = (root_transitive.s, root_transitive.start, i)
+                    new_item.node = node_cache_get(label)
+                    if new_item.node is None:
+                        new_item.node = sym_node(*label)
+                        node_cache[label] = new_item.node
+                    new_item.node.add_path(root_transitive, item_node)
+                    if new_item.expect in terminals:
+                        scan_add(new_item)
+                    elif new_item not in column:
+                        col_add(new_item)
+                        items_append(new_item)
+                    continue
+
                 is_empty_item = item.start == i
                 if is_empty_item:
                     orig_sid = (
@@ -1154,46 +1149,78 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
                     )
                     held_completions[orig_sid] = item_node
 
-                start_waiting = waiting_get(item.start)
-                if start_waiting is not None:
-                    s_sid = (
-                        item._state.s_sid
-                        if type(item) is fast_item_type
-                        else get_sym_id_fn(item.s)
-                    )
-                    originators = start_waiting.get(s_sid)
-                    if originators:
-                        if is_empty_item:
-                            originators = list(originators)
-                        for originator in originators:
-                            if type(originator) is fast_item_type:
-                                next_st = originator._state.next_state
-                                if next_st is None:
-                                    continue
-                                st = next_st
-                            else:
-                                st = get_state_fn(originator.rule, originator.ptr + 1)
-                            orig_start = originator.start
-                            label = (st.s, orig_start, i)
-                            node = node_cache_get(label)
-                            if node is None:
-                                node = sym_node(*label)
-                                node_cache[label] = node
-                            node.add_family(
-                                st.s, st.rule, i, originator.node, item_node
+                s_sid = (
+                    item._state.s_sid
+                    if type(item) is fast_item_type
+                    else get_sym_id_fn(item.s)
+                )
+                start_col = columns[item.start]
+                # Align with PR 4: lazily index completed columns >= 64 items.
+                if (
+                    waiting_by_col is not None
+                    and not is_empty_item
+                    and len(start_col) >= 64
+                ):
+                    start_waiting = waiting_by_col.get(item.start)
+                    if start_waiting is None:
+                        start_waiting = {}
+                        for orig in start_col:
+                            exp_id = (
+                                orig._state.expect_sid
+                                if type(orig) is fast_item_type
+                                else (
+                                    get_sym_id_fn(orig.expect)
+                                    if orig.expect is not None
+                                    else -1
+                                )
                             )
-                            key = st.sid_shifted | orig_start
-                            if st.is_term:
-                                if key not in scan_seen:
-                                    scan_seen_add(key)
-                                    scan_add(make_item_fn(st, orig_start, key, node))
-                            elif key not in col_seen:
-                                col_seen_add(key)
-                                ni = make_item_fn(st, orig_start, key, node)
-                                col_add(ni)
-                                if st.expect_sid >= 0:
-                                    col_waiting[st.expect_sid].append(ni)
-                                items_append(ni)
+                            if exp_id >= 0:
+                                bucket = start_waiting.get(exp_id)
+                                if bucket is None:
+                                    start_waiting[exp_id] = [orig]
+                                else:
+                                    bucket.append(orig)
+                        waiting_by_col[item.start] = start_waiting
+                    originators: Any = start_waiting.get(s_sid, ())
+                else:
+                    originators = [
+                        orig
+                        for orig in start_col
+                        if (
+                            orig._state.expect_sid == s_sid
+                            if type(orig) is fast_item_type
+                            else (
+                                orig.expect is not None
+                                and get_sym_id_fn(orig.expect) == s_sid
+                            )
+                        )
+                    ]
+
+                for originator in originators:
+                    if type(originator) is fast_item_type:
+                        next_st = originator._state.next_state
+                        if next_st is None:
+                            continue
+                        st = next_st
+                    else:
+                        st = get_state_fn(originator.rule, originator.ptr + 1)
+                    orig_start = originator.start
+                    label = (st.s, orig_start, i)
+                    node = node_cache_get(label)
+                    if node is None:
+                        node = sym_node(*label)
+                        node_cache[label] = node
+                    node.add_family(st.s, st.rule, i, originator.node, item_node)
+                    key = st.sid_shifted | orig_start
+                    if st.is_term:
+                        if key not in scan_seen:
+                            scan_seen_add(key)
+                            scan_add(make_item_fn(st, orig_start, key, node))
+                    elif key not in col_seen:
+                        col_seen_add(key)
+                        ni = make_item_fn(st, orig_start, key, node)
+                        col_add(ni)
+                        items_append(ni)
 
             elif (
                 item._state.is_nt
@@ -1205,7 +1232,8 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
                     if type(item) is fast_item_type
                     else get_sym_id_fn(item.expect)
                 )
-                if exp_sid not in predicted:
+                # Align with PR 4: ptr == 0 items entered via full prediction closure.
+                if item.ptr and exp_sid not in predicted:
                     predicted_add(exp_sid)
                     cached_pred = pred_cache_get(exp_sid)
                     if cached_pred is not None:
@@ -1237,8 +1265,6 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
                                     col_seen_add(key)
                                     ni = make_item_fn(st, i, key)
                                     col_add(ni)
-                                    if st.expect_sid >= 0:
-                                        col_waiting[st.expect_sid].append(ni)
                                     items_append(ni)
                             nt_extra = nt_by_char.get(lookahead)
                             if nt_extra is not None:
@@ -1248,8 +1274,6 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
                                         col_seen_add(key)
                                         ni = make_item_fn(st, i, key)
                                         col_add(ni)
-                                        if st.expect_sid >= 0:
-                                            col_waiting[st.expect_sid].append(ni)
                                         items_append(ni)
                         else:
                             for st in t_all:
@@ -1263,8 +1287,6 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
                                     col_seen_add(key)
                                     ni = make_item_fn(st, i, key)
                                     col_add(ni)
-                                    if st.expect_sid >= 0:
-                                        col_waiting[st.expect_sid].append(ni)
                                     items_append(ni)
                         for st in e_states:
                             key = st.sid_shifted | i
@@ -1300,20 +1322,62 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
                         col_seen_add(key)
                         ni = make_item_fn(st, it_start, key, node)
                         col_add(ni)
-                        if st.expect_sid >= 0:
-                            col_waiting[st.expect_sid].append(ni)
                         items_append(ni)
 
     orig_parse = getattr(parser_impl, "_parse", None)
     if orig_parse is not None:
 
-        def _parse_with_lookahead(lexer: Any, *args: Any, **kwargs: Any) -> Any:
-            prev_txt: str | None = getattr(local_state, "current_text", None)
+        def _parse_wrapper(lexer: Any, *args: Any, **kwargs: Any) -> Any:
+            prev_waiting = getattr(local_state, "waiting_by_col", None)
+            local_state.waiting_by_col = {}
+            prev_txt: str | None = None
+            if enable_first1:
+                prev_txt = getattr(local_state, "current_text", None)
+                if isinstance(lexer, str):
+                    local_state.current_text = lexer
+                    parser_impl._asciidoctrine_lookahead_hits = (
+                        getattr(parser_impl, "_asciidoctrine_lookahead_hits", 0) + 1
+                    )
+                else:
+                    st_obj = getattr(lexer, "state", None)
+                    t_val = (
+                        getattr(st_obj, "text", None)
+                        if st_obj is not None
+                        else getattr(lexer, "text", None)
+                    )
+                    if isinstance(t_val, str):
+                        local_state.current_text = t_val
+                        parser_impl._asciidoctrine_lookahead_hits = (
+                            getattr(parser_impl, "_asciidoctrine_lookahead_hits", 0) + 1
+                        )
+                    else:
+                        local_state.current_text = None
+            try:
+                return orig_parse(lexer, *args, **kwargs)
+            finally:
+                local_state.waiting_by_col = prev_waiting
+                if enable_first1:
+                    local_state.current_text = prev_txt
+
+        parser_impl._parse = _parse_wrapper
+
+    def _seed_start_symbol(
+        start_symbol: Any, col0: Any, to_scan: Any, lexer: Any
+    ) -> None:
+        p_pair = pred_cache.get(get_sym_id(start_symbol))
+        if p_pair is None:
+            for rule in predictions[start_symbol]:
+                item = Item(rule, 0, 0)
+                if item.expect in terminals:
+                    to_scan.add(item)
+                else:
+                    col0.add(item)
+            return
+        t_all, nt_all, e_states, t_always, t_by_char, nt_always, nt_by_char = p_pair
+        # Seed start_symbol using precomputed states (matches PR 4).
+        if enable_first1:
             if isinstance(lexer, str):
-                local_state.current_text = lexer
-                parser_impl._asciidoctrine_lookahead_hits = (
-                    getattr(parser_impl, "_asciidoctrine_lookahead_hits", 0) + 1
-                )
+                ch: str | None = lexer[0] if lexer else ""
             else:
                 st_obj = getattr(lexer, "state", None)
                 t_val = (
@@ -1321,32 +1385,44 @@ def _apply_pr4_chart_optimizations(lark_parser: Lark, parser_impl: Any) -> None:
                     if st_obj is not None
                     else getattr(lexer, "text", None)
                 )
-                if isinstance(t_val, str):
-                    local_state.current_text = t_val
-                    parser_impl._asciidoctrine_lookahead_hits = (
-                        getattr(parser_impl, "_asciidoctrine_lookahead_hits", 0) + 1
-                    )
-                else:
-                    local_state.current_text = None
-            try:
-                return orig_parse(lexer, *args, **kwargs)
-            finally:
-                local_state.current_text = prev_txt
-
-        parser_impl._parse = _parse_with_lookahead
+                ch = (t_val[0] if t_val else "") if isinstance(t_val, str) else None
+        else:
+            ch = None
+        if ch is not None:
+            for st in t_always:
+                to_scan.add(make_item(st, 0, st.sid_shifted))
+            t_extra = t_by_char.get(ch)
+            if t_extra is not None:
+                for st in t_extra:
+                    to_scan.add(make_item(st, 0, st.sid_shifted))
+            for st in nt_always:
+                col0.add(make_item(st, 0, st.sid_shifted))
+            nt_extra = nt_by_char.get(ch)
+            if nt_extra is not None:
+                for st in nt_extra:
+                    col0.add(make_item(st, 0, st.sid_shifted))
+        else:
+            for st in t_all:
+                to_scan.add(make_item(st, 0, st.sid_shifted))
+            for st in nt_all:
+                col0.add(make_item(st, 0, st.sid_shifted))
+        for st in e_states:
+            col0.add(make_item(st, 0, st.sid_shifted))
 
     parser_impl.predict_and_complete = fast_predict_and_complete
     parser_impl._asciidoctrine_optimized = True
     parser_impl._asciidoctrine_lookahead_hits = 0
+    return _seed_start_symbol
 
 
 def optimize_earley_parser(lark_parser: Lark) -> None:
     """
     Apply lossless prediction memoization, originator indexing, and precomputed states.
 
-    Per-parse mutable state (`waiting_cache`, `last_columns_id`, `current_text`) is
-    stored on `threading.local()` so cached `Lark` parsers can be shared safely
-    across concurrent threads.
+    Per-parse mutable state (`waiting_by_col`, `current_text`) is stored on
+    `threading.local()` so cached `Lark` parsers can be shared safely across
+    concurrent threads (`predict_and_complete()` also accepts an explicit
+    6th `waiting_by_col` argument matching upstream PR 4).
 
     *Parameters:*
 
@@ -1404,12 +1480,18 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
     parser_impl._asciidoctrine_pr1_native = has_pr1
     parser_impl._asciidoctrine_pr1_optimized = pr1_enabled
 
+    first1_enabled = pr4_enabled and not _is_env_flag_set("ASCIIDOCTRINE_NO_FIRST1_OPT")
+    seed_start_symbol = None
     if pr4_enabled:
-        _apply_pr4_chart_optimizations(lark_parser, parser_impl)
+        seed_start_symbol = _apply_pr4_chart_optimizations(
+            lark_parser, parser_impl, enable_first1=first1_enabled
+        )
         parser_impl._asciidoctrine_pr4_optimized = True
+        parser_impl._asciidoctrine_first1_optimized = first1_enabled
     else:
         parser_impl._asciidoctrine_optimized = False
         parser_impl._asciidoctrine_pr4_optimized = False
+        parser_impl._asciidoctrine_first1_optimized = False
         parser_impl._asciidoctrine_lookahead_hits = 0
 
     sppf_incompat = _check_sppf_capabilities(parser_impl)
@@ -1448,12 +1530,15 @@ def optimize_earley_parser(lark_parser: Lark) -> None:
         start_symbol = NonTerminal(start)
         columns = [parser_impl.Set()]
         to_scan = parser_impl.Set()
-        for rule in predictions[start_symbol]:
-            item = Item(rule, 0, 0)
-            if item.expect in terminals:
-                to_scan.add(item)
-            else:
-                columns[0].add(item)
+        if seed_start_symbol is not None:
+            seed_start_symbol(start_symbol, columns[0], to_scan, lexer)
+        else:
+            for rule in predictions[start_symbol]:
+                item = Item(rule, 0, 0)
+                if item.expect in terminals:
+                    to_scan.add(item)
+                else:
+                    columns[0].add(item)
         to_scan = parser_impl._parse(lexer, columns, to_scan, start_symbol)
         solutions = dedup_list(
             n.node

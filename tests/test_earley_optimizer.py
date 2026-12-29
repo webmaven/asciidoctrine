@@ -669,3 +669,103 @@ def test_pr4_earley_chart_tripwire_and_bypass(
     assert parser.parser.parser._asciidoctrine_optimized is False
     assert parser.parse("ab").data == "start"
     clear_caches()
+
+
+def test_fast_ordered_set_preserves_falsey_iterable_items() -> None:
+    """_FastOrderedSet uses a sentinel empty default so falsey iterables are still consumed."""
+    from asciidoctrine.earley_optimizer import _FastOrderedSet
+
+    class _FalseyIterable:
+        def __bool__(self) -> bool:
+            return False
+
+        def __iter__(self):
+            yield "b"
+            yield "a"
+            yield "b"
+
+    assert list(_FastOrderedSet(_FalseyIterable())) == ["b", "a"]
+
+
+def test_fast_forest_to_parse_tree_discard_left_preserves_right_slot() -> None:
+    """Discarding the left intermediate child must not shift a list right child into left."""
+    from lark.grammar import NonTerminal, Rule
+    from lark.parsers.earley_forest import SymbolNode
+    from lark.visitors import Discard
+
+    from asciidoctrine.earley_optimizer import _fast_forest_to_parse_tree
+
+    nt_s = NonTerminal("s")
+    nt_left = NonTerminal("left")
+    nt_right = NonTerminal("right")
+    rule_s = Rule(nt_s, [nt_left, nt_right])
+    rule_right = Rule(nt_right, [])
+
+    # Empty intermediate left child yields Discard; right child returns a list.
+    root = SymbolNode(nt_s, 0, 1)
+    left_inter = SymbolNode((rule_s, 1), 0, 0)
+    right_sym = SymbolNode(nt_right, 0, 1)
+    right_sym.add_family(nt_right, rule_right, 0, None, None)
+    root.add_family(nt_s, rule_s, 0, left_inter, right_sym)
+
+    # Non-intermediate left child whose callback returns Discard directly.
+    rule_left = Rule(nt_left, [])
+    root2 = SymbolNode(nt_s, 0, 1)
+    left_sym = SymbolNode(nt_left, 0, 0)
+    left_sym.add_family(nt_left, rule_left, 0, None, None)
+    root2.add_family(nt_s, rule_s, 0, left_sym, right_sym)
+
+    callbacks = {
+        rule_left: lambda _children: Discard,
+        rule_right: lambda _children: ["r1", "r2"],
+        rule_s: lambda children: Tree("s", children),
+    }
+
+    res1 = _fast_forest_to_parse_tree(
+        root, Tree, callbacks, resolve_ambiguity=True, lazy_priorities=False
+    )
+    res2 = _fast_forest_to_parse_tree(
+        root2, Tree, callbacks, resolve_ambiguity=True, lazy_priorities=False
+    )
+    assert res1 == Tree("s", [["r1", "r2"]])
+    assert res2 == Tree("s", [["r1", "r2"]])
+
+
+def test_first1_lookahead_env_flag_toggle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ASCIIDOCTRINE_NO_FIRST1_OPT disables FIRST1 lookahead while keeping PR 4 active."""
+    sample = "= Title\n\nParagraph with *bold*, _italic_, and `code`.\n"
+
+    monkeypatch.delenv("ASCIIDOCTRINE_NO_FIRST1_OPT", raising=False)
+    clear_caches()
+    dp_on = _get_document_parser()
+    assert dp_on.parser.parser._asciidoctrine_pr4_optimized is True
+    assert dp_on.parser.parser._asciidoctrine_first1_optimized is True
+    ast_on = parse_ast(sample)
+    assert dp_on.parser.parser._asciidoctrine_lookahead_hits > 0
+
+    monkeypatch.setenv("ASCIIDOCTRINE_NO_FIRST1_OPT", "1")
+    clear_caches()
+    dp_off = _get_document_parser()
+    assert dp_off.parser.parser._asciidoctrine_pr4_optimized is True
+    assert dp_off.parser.parser._asciidoctrine_first1_optimized is False
+    ast_off = parse_ast(sample)
+    assert dp_off.parser.parser._asciidoctrine_lookahead_hits == 0
+    assert serialize_to_asg(ast_off) == serialize_to_asg(ast_on)
+    clear_caches()
+
+
+def test_pr4_waiting_by_col_param_and_legacy_five_arg_call() -> None:
+    """Aligned predict_and_complete accepts optional waiting_by_col and legacy 5-arg calls."""
+    grammar = " | ".join(f"r{k}" for k in range(70))
+    rules = "\n".join(f'r{k}: w{k}\nw{k}: "a" "b"' for k in range(70))
+    p = Lark(f"start: {grammar}\n{rules}", parser="earley", propagate_positions=True)
+    optimize_earley_parser(p)
+    assert p.parse("ab") is not None
+
+    impl = p.parser.parser
+    cols = [impl.Set()]
+    to_scan = impl.Set()
+    # Legacy 5-argument signature remains callable
+    impl.predict_and_complete(0, to_scan, cols, [{}], {})
+    # Explicit 6-argument waiting_by_col signature also works
+    impl.predict_and_complete(0, to_scan, cols, [{}], {}, {})
