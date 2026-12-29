@@ -134,8 +134,16 @@ def build_repo_corpus(
         "repo_complex_lists": root / "examples" / "complex_lists.adoc",
         "repo_readme": root / "README.adoc",
         "repo_docs_index": root / "docs" / "index.adoc",
-        "repo_docs_arch": root / "docs" / "architecture.adoc",
-        "repo_docs_matrix": root / "docs" / "feature-matrix.adoc",
+        "repo_docs_arch": (
+            root / "docs" / "explanation" / "architecture.adoc"
+            if (root / "docs" / "explanation" / "architecture.adoc").exists()
+            else root / "docs" / "architecture.adoc"
+        ),
+        "repo_docs_matrix": (
+            root / "docs" / "reference" / "feature-matrix.adoc"
+            if (root / "docs" / "reference" / "feature-matrix.adoc").exists()
+            else root / "docs" / "feature-matrix.adoc"
+        ),
         "repo_changelog": root / "CHANGELOG.adoc",
     }
     corpus: dict[str, str] = {}
